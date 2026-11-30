@@ -1,0 +1,110 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+
+# Builds fbmcp-c and runs every test against PostgreSQL 17 with pgvector, on macOS and on Windows.
+# The Windows job also installs fbmcp-c as a real Windows service and checks /health/ready.
+# Both jobs download the embedding model (docs/deploy.md 6), so the real-model tests run too.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  MODEL_URL: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main
+
+jobs:
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL 17 with pgvector
+        run: |
+          brew install postgresql@17 pgvector
+          brew services start postgresql@17
+          for i in $(seq 1 30); do "$(brew --prefix postgresql@17)/bin/pg_isready" && break; sleep 1; done
+      - name: Embedding model
+        run: |
+          mkdir -p models/all-minilm-l6-v2
+          curl -fsSL -o models/all-minilm-l6-v2/model.onnx "$MODEL_URL/onnx/model.onnx"
+          curl -fsSL -o models/all-minilm-l6-v2/vocab.txt "$MODEL_URL/vocab.txt"
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build --logger "console;verbosity=normal"
+        env:
+          FBMCPC_TEST_POSTGRES: Host=localhost;Username=runner
+
+  windows:
+    runs-on: windows-2022
+    env:
+      PGPASSWORD: postgres
+      PGROOT: C:\Program Files\PostgreSQL\17
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL 17
+        shell: pwsh
+        run: |
+          # The runner's own PostgreSQL service is stopped; this one gets port 5432.
+          choco install postgresql17 --no-progress -y --params '/Password:postgres'
+          & "$env:PGROOT\bin\pg_isready.exe" -h localhost -t 60
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Build and install pgvector
+        shell: cmd
+        run: |
+          git clone --depth 1 --branch v0.8.1 https://github.com/pgvector/pgvector.git "%RUNNER_TEMP%\pgvector"
+          cd /d "%RUNNER_TEMP%\pgvector"
+          nmake /F Makefile.win
+          nmake /F Makefile.win install
+      - name: Embedding model
+        shell: bash
+        run: |
+          mkdir -p models/all-minilm-l6-v2
+          curl -fsSL -o models/all-minilm-l6-v2/model.onnx "$MODEL_URL/onnx/model.onnx"
+          curl -fsSL -o models/all-minilm-l6-v2/vocab.txt "$MODEL_URL/vocab.txt"
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build --logger "console;verbosity=normal"
+        env:
+          FBMCPC_TEST_POSTGRES: Host=localhost;Username=postgres;Password=postgres
+
+      - name: Run as a Windows service
+        shell: pwsh
+        run: |
+          dotnet publish src/Fbmcp.Api -c Release -r win-x64 --self-contained -o C:\fbmcp-c
+          Copy-Item -Recurse models C:\fbmcp-c\models
+          & "$env:PGROOT\bin\createdb.exe" -h localhost -U postgres fbmcpc_service
+          @{
+            ConnectionStrings = @{ Database = "Host=localhost;Database=fbmcpc_service;Username=postgres;Password=postgres" }
+            Database = @{ MigrateOnStartup = $true }
+            Kestrel = @{ Endpoints = @{ Http = @{ Url = "http://127.0.0.1:5199" } } }
+            Embeddings = @{ ModelPath = "models\all-minilm-l6-v2" }
+          } | ConvertTo-Json -Depth 5 | Set-Content C:\fbmcp-c\appsettings.Local.json
+          sc.exe create fbmcp-c binPath= "C:\fbmcp-c\Fbmcp.Api.exe" start= demand
+          sc.exe start fbmcp-c
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            Start-Sleep -Seconds 2
+            try { $ok = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5199/health/ready).StatusCode -eq 200 } catch { }
+          }
+          sc.exe query fbmcp-c
+          # The embedding job registers the model shortly after start (docs/plan.md 5.9).
+          $n = 0
+          for ($i = 0; $i -lt 30 -and $ok -and [int]$n -lt 1; $i++) {
+            Start-Sleep -Seconds 2
+            $n = & "$env:PGROOT\bin\psql.exe" -h localhost -U postgres -d fbmcpc_service -tAc "select count(*) from embedding_models"
+          }
+          Get-WinEvent -LogName Application -MaxEvents 50 -ErrorAction SilentlyContinue |
+            Where-Object ProviderName -like '*fbmcp*' | Format-List TimeCreated, Message
+          sc.exe stop fbmcp-c
+          if (-not $ok) { throw "the service did not become ready" }
+          Write-Host "embedding models registered: $n"
+          if ([int]$n -lt 1) { throw "the service did not load the embedding model" }

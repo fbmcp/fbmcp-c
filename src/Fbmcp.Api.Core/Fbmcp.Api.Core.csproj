@@ -1,0 +1,22 @@
+<!-- Copyright (c) 2026 Ioannis Brant-Ioannidis -->
+<!-- SPDX-License-Identifier: MIT -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="System.IO.Hashing" Version="$(AspNetPatch)" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="3.0.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Fbmcp.Api.Data/Fbmcp.Api.Data.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Fbmcp.Api" />
+    <InternalsVisibleTo Include="Fbmcp.Api.Tests" />
+    <InternalsVisibleTo Include="Fbmcp.Api.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

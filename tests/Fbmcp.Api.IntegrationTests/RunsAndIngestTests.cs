@@ -1,0 +1,161 @@
+// Copyright (c) 2026 Ioannis Brant-Ioannidis
+// SPDX-License-Identifier: MIT
+
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Fbmcp.Api.Core;
+using Fbmcp.Api.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fbmcp.Api.IntegrationTests;
+
+public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
+{
+    private static string NewRun() => Ids.NewUlid(DateTimeOffset.UtcNow);
+
+    private async Task<(HttpClient Agent, string WorkId)> ClaimedWork(string agent, string workflow)
+    {
+        HttpClient a = await api.AgentClient(agent);
+        await Helpers.CreateWorkflow(a, workflow);
+        await Helpers.Register(a, agent, "s", workflow);
+        string workId = (await Helpers.CreateWork(api.PortalClient("operator"), workflow))["workId"].S();
+        await Helpers.Poll(a, agent);
+        Assert.Equal(HttpStatusCode.OK, (await Helpers.Claim(a, agent, workId)).Status);
+        return (a, workId);
+    }
+
+    private static object Event(long seq, string type, JsonObject? data = null) =>
+        new { seq, type, time = DateTimeOffset.UtcNow, data = data ?? new JsonObject() };
+
+    [Fact]
+    public async Task Events_and_the_result_finish_the_work_once()
+    {
+        (HttpClient a, string workId) = await ClaimedWork("ev-a", "wf-ev");
+        string runId = NewRun();
+        var result = new JsonObject
+        {
+            ["runId"] = runId, ["status"] = "partiallySucceeded", ["revision"] = 1, ["configHash"] = "h1", ["instanceId"] = "ev-a",
+            ["summary"] = new JsonArray(
+                new JsonObject { ["group"] = new JsonObject { ["terminal"] = "T1" }, ["matched"] = 3, ["firstTs"] = 1796032800000000000, ["lastTs"] = 1796036400000000000 },
+                new JsonObject { ["group"] = new JsonObject { ["terminal"] = "T2" }, ["matched"] = 0 }),
+        };
+        object batch1 = new { agentId = "ev-a", workId, events = new[] { Event(1, "run.started"), Event(2, "stage.started") } };
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events", batch1)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events", batch1)).StatusCode); // A resend.
+        object batch2 = new { agentId = "ev-a", workId, events = new[] { Event(3, "run.finished"), Event(4, "run.result", result) } };
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events", batch2)).StatusCode);
+
+        Assert.Equal(4, await api.WithDb(db => db.RunEvents.CountAsync(e => e.RunId == runId)));
+        WorkItem w = await api.WithDb(db => db.WorkItems.AsNoTracking().FirstAsync(x => x.WorkId == workId));
+        Assert.Equal((WorkStatus.Finished, "partiallySucceeded", runId), (w.Status, w.ResultStatus, w.RunId));
+        Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal((RunOrigins.Work, 4L, "h1"), (run.Origin, run.LastSeq, run.ConfigHash));
+        List<RunSummary> summaries = await api.WithDb(db => db.RunSummaries.AsNoTracking().Where(s => s.RunId == runId).OrderBy(s => s.Terminal).ToListAsync());
+        Assert.Equal([3L, 0L], summaries.Select(s => s.Matched));
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1796032800), summaries[0].FirstTs);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonObject detail = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/runs/{runId}"))!;
+        Assert.Equal("partiallySucceeded", detail["result"]!["status"].S());
+    }
+
+    [Fact]
+    public async Task Events_of_unknown_or_foreign_work_are_refused()
+    {
+        (HttpClient a, string workId) = await ClaimedWork("ev-b", "wf-ev2");
+        using HttpClient other = await api.AgentClient("ev-c");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.NotFound, (await a.PostAsJsonAsync($"/runs/{runId}/events",
+            new { agentId = "ev-b", workId = "nope", events = new[] { Event(1, "run.started") } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.PostAsJsonAsync($"/runs/{runId}/events",
+            new { agentId = "ev-c", workId, events = new[] { Event(1, "run.started") } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/runs/not-a-ulid/events",
+            new { agentId = "ev-b", workId, events = new[] { Event(1, "run.started") } })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Rows_are_stored_once_with_their_hash_checked()
+    {
+        using HttpClient a = await api.AgentClient("in-a");
+        string runId = NewRun();
+        JsonObject batch = Rows.Batch(0,
+            Rows.Detail("in-a", runId, "timeout after 30s", line: 1),
+            Rows.Detail("in-a", runId, "timeout after 45s", line: 2),
+            Rows.Detail("in-a", runId, "disk full", line: 3, tamperedHash: new string('a', 64)));
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", batch)).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", batch)).StatusCode); // fbmdr retried.
+
+        List<ReportRow> rows = await api.WithDb(db => db.ReportRows.AsNoTracking().Where(r => r.RunId == runId).OrderBy(r => r.Line).ToListAsync());
+        Assert.Equal(3, rows.Count);
+        Assert.Equal([true, true, false], rows.Select(r => r.HashOk));
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1796032800), rows[0].Ts);
+        Assert.Equal(rows[0].EmbeddingTextId, rows[1].EmbeddingTextId); // Same statement, one embedding text.
+        Assert.Contains("\"msg\"", rows[0].Fields, StringComparison.Ordinal);
+
+        Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal((RunOrigins.Local, 3L, 1L, RunStatus.Unknown), (run.Origin, run.RowCount, run.HashMismatchCount, run.Status));
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonObject failed = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}&hashFailed=true"))!;
+        Assert.Equal(1, failed["total"]!.GetValue<int>());
+        JsonObject byAttr = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}&attrs={Uri.EscapeDataString("{\"level\":\"ERROR\"}")}&text=TIMEOUT"))!;
+        Assert.Equal(2, byAttr["total"]!.GetValue<int>());
+        string csv = await viewer.GetStringAsync($"/api/v1/rows/export?runId={runId}");
+        Assert.Equal(4, csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
+    }
+
+    [Fact]
+    public async Task Rows_of_another_agent_or_of_mixed_runs_are_refused()
+    {
+        using HttpClient a = await api.AgentClient("in-b");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.Forbidden, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("in-other", runId, "x")))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/rows",
+            Rows.Batch(0, Rows.Detail("in-b", runId, "x"), Rows.Detail("in-b", NewRun(), "y")))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/rows", new JsonObject { ["rows"] = new JsonArray() })).StatusCode);
+
+        // A run that belongs to another agent.
+        using HttpClient c = await api.AgentClient("in-c");
+        Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("in-c", runId, "x")))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(1, Rows.Detail("in-b", runId, "x")))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Summaries_from_the_reporter_and_from_the_result_meet_in_one_row()
+    {
+        (HttpClient a, string workId) = await ClaimedWork("sm-a", "wf-sm");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/summaries",
+            Rows.Batch(0, Rows.Summary("sm-a", runId, "T1", 5), Rows.Summary("sm-a", runId, "T2", 0)))).StatusCode);
+        Run early = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal(RunOrigins.Local, early.Origin);
+
+        var result = new JsonObject
+        {
+            ["status"] = "succeeded",
+            ["summary"] = new JsonArray(new JsonObject { ["group"] = new JsonObject { ["terminal"] = "T1" }, ["matched"] = 5 }),
+        };
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events",
+            new { agentId = "sm-a", workId, events = new[] { Event(1, "run.result", result) } })).StatusCode);
+
+        List<RunSummary> s = await api.WithDb(db => db.RunSummaries.AsNoTracking().Where(x => x.RunId == runId).ToListAsync());
+        Assert.Equal(2, s.Count);
+        Run late = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal((RunOrigins.Work, workId), (late.Origin, late.WorkId));
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonArray totals = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/summaries/totals?workflow=wf-rows&by=terminal"))!;
+        Assert.Contains(totals, t => t!["terminal"].S() == "T1" && t["matched"]!.GetValue<long>() >= 5);
+    }
+
+    [Fact]
+    public async Task Cycle_rows_make_a_cycle_run()
+    {
+        using HttpClient a = await api.AgentClient("cy-a");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("cy-a", runId, "x", cycleId: "CYC1")))).StatusCode);
+        Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal((RunOrigins.Cycle, "CYC1"), (run.Origin, run.CycleId));
+    }
+}

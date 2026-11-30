@@ -1,0 +1,307 @@
+# Copy of fbmcp-w's docs/api/openapi.yaml, commit 5e6a31b8e6ce9123d47fe656cb9839f16fad5094 (2026-11-30).
+# fbmcp-c shares no code with fbmcp-w (docs/plan.md, Q9). When fbmcp-w changes its contract, copy the
+# file again by hand; the contract tests then show what fbmcp-c must change.
+# The remote API that fbmcp-w calls (docs/plan.md, section 6).
+# fbmcp-w only makes outbound calls; the API never calls fbmcp-w (Q1).
+# This file is the contract the separate API implementation must follow.
+openapi: 3.1.0
+info:
+  title: fbmcp-w remote API
+  version: 1.0.0
+  description: |
+    Config sync, work distribution, run reporting and audit shipping for fbmcp-w agents.
+
+    - Every request carries `Authorization: Bearer <token>`, or an API key header
+      (default `X-Api-Key`), as configured in `remote.auth` (Q5).
+    - JSON bodies use camelCase. Times are ISO 8601 in UTC.
+    - Workflow configs are sent with `${env:NAME}` references unexpanded; they never carry secret values.
+    - fbmcp-w retries 408, 429 and 5xx responses with backoff and honors `Retry-After`.
+servers:
+  - url: https://api.example.test
+security:
+  - bearer: []
+  - apiKey: []
+
+paths:
+  /workflows/{workflowId}/config:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowId'
+    get:
+      summary: The latest config of a workflow.
+      operationId: getWorkflowConfig
+      responses:
+        '200':
+          description: The latest revision. The ETag identifies it for If-Match.
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkflowConfigDocument' }
+        '404': { description: The API has no config for this workflow yet. }
+    put:
+      summary: Store a new revision of a workflow config.
+      operationId: putWorkflowConfig
+      description: |
+        Optimistic concurrency: send `If-Match` with the ETag of the revision the change is based on,
+        or `If-None-Match: *` to create the first revision. A mismatch returns 412 and changes nothing.
+      parameters:
+        - { name: If-Match, in: header, schema: { type: string } }
+        - { name: If-None-Match, in: header, schema: { type: string, enum: ['*'] } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PutWorkflowConfigRequest' }
+      responses:
+        '200':
+          description: Stored.
+          headers:
+            ETag: { schema: { type: string } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkflowConfigDocument' }
+        '412': { description: The remote revision changed since the one given in If-Match. }
+
+  /workflows/{workflowId}/config/{revision}:
+    parameters:
+      - $ref: '#/components/parameters/WorkflowId'
+      - { name: revision, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+    get:
+      summary: One exact revision of a workflow config.
+      operationId: getWorkflowConfigRevision
+      responses:
+        '200':
+          description: The revision.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkflowConfigDocument' }
+        '404': { description: No such revision. }
+
+  /agents/{agentId}/register:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    post:
+      summary: Announce an agent when `fbmcp serve` starts.
+      operationId: registerAgent
+      description: |
+        The agent id is the instance's `instanceId`, unique per fbmcp-w instance (docs/plan.md, 10.1). Each process
+        sends a new random `sessionId`. When another session of the same agent id is still active (it registered,
+        polled or renewed a lease within its last lease time), the API answers 409: two instances share one id.
+        The agent then records `agent.duplicate` and stops. A restart of the same instance after its session went
+        quiet registers normally.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentRegistration' }
+      responses:
+        '204': { description: Registered. }
+        '409': { description: Another instance is active with this agent id. }
+
+  /agents/{agentId}/work:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      summary: Long-poll for a work item.
+      operationId: pollWork
+      parameters:
+        - { name: wait, in: query, schema: { type: integer, minimum: 0, maximum: 60, default: 30 }, description: Seconds to wait for work before answering 204. }
+      responses:
+        '200':
+          description: A work item offered to this agent. It must be claimed before it runs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkItem' }
+        '204': { description: No work. }
+
+  /work/{workId}/claim:
+    parameters:
+      - $ref: '#/components/parameters/WorkId'
+    post:
+      summary: Claim a work item and get a lease.
+      operationId: claimWork
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClaimRequest' }
+      responses:
+        '200':
+          description: Claimed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lease' }
+        '409': { description: Another agent holds it, or it is finished. }
+
+  /work/{workId}/lease:
+    parameters:
+      - $ref: '#/components/parameters/WorkId'
+    post:
+      summary: Renew the lease while the run is active.
+      operationId: renewLease
+      description: |
+        The agent renews at a third of the lease time. If the lease expires, the API may offer the item again.
+        `cancelRequested: true` asks the agent to cancel the run.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RenewRequest' }
+      responses:
+        '200':
+          description: Renewed.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Lease' }
+        '409': { description: The lease was lost; the agent cancels the run. }
+
+  /runs/{runId}/events:
+    parameters:
+      - { name: runId, in: path, required: true, schema: { type: string, pattern: '^[0-9A-HJKMNP-TV-Z]{26}$' }, description: A ULID chosen by the agent. }
+    post:
+      summary: Progress and the final result of a run.
+      operationId: postRunEvents
+      description: |
+        Events come in order, in batches. The last batch of a run has a `run.result` event whose data is the full
+        RunResult (the same as run.json in the agent's work folder). Batches may be sent again after a failure;
+        `seq` makes them idempotent.
+
+        Besides the run's status and stats, a RunResult carries (docs/plan.md, 10): `instanceId`, `cycleId` (empty
+        outside a cycle), `backupDir`, each archive's `terminal`, `terminals` (per archive: terminal, source,
+        holding archive and file, error) and `summary` (one entry per group: `group` columns, `matched`,
+        `firstTs`, `lastTs` in epoch nanoseconds), plus `summaryReport` when the workflow has summary reporters.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RunEventBatch' }
+      responses:
+        '204': { description: Accepted. }
+
+  /audit/batches:
+    post:
+      summary: A copy of the agent's audit entries, kept off the agent's machine.
+      operationId: postAuditBatch
+      description: |
+        Entries are sent in seq order, exactly as written in the agent's trail, so the API can verify the
+        hash chain itself. A batch may be sent again; the API keeps each seq once.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AuditBatch' }
+      responses:
+        '200':
+          description: Accepted.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [acceptedThroughSeq]
+                properties:
+                  acceptedThroughSeq: { type: integer, format: int64 }
+
+components:
+  securitySchemes:
+    bearer: { type: http, scheme: bearer }
+    apiKey: { type: apiKey, in: header, name: X-Api-Key }
+  parameters:
+    WorkflowId: { name: workflowId, in: path, required: true, schema: { type: string, pattern: '^[a-z0-9][a-z0-9_-]{0,63}$' } }
+    AgentId: { name: agentId, in: path, required: true, schema: { type: string, maxLength: 128 } }
+    WorkId: { name: workId, in: path, required: true, schema: { type: string, maxLength: 128 } }
+  schemas:
+    WorkflowConfigDocument:
+      type: object
+      required: [workflowId, revision, config]
+      properties:
+        workflowId: { type: string }
+        revision: { type: integer, format: int64 }
+        config: { type: object, description: 'A workflow config (docs/schema/workflow.schema.json).' }
+        updatedAt: { type: string, format: date-time }
+        updatedBy: { type: string }
+    PutWorkflowConfigRequest:
+      type: object
+      required: [config]
+      properties:
+        config: { type: object, description: 'A workflow config (docs/schema/workflow.schema.json).' }
+        hash: { type: string, description: The agent's SHA-256 of the canonical config (docs/plan.md, 4.3). }
+        agentId: { type: string }
+        actor: { type: string }
+    AgentRegistration:
+      type: object
+      required: [agentId]
+      properties:
+        agentId: { type: string, description: 'The instanceId: 1-128 letters, digits, ".", "_", "-".' }
+        sessionId: { type: string, description: Random per agent process; tells a restart from a second instance with the same id. }
+        host: { type: string }
+        fbmcpVersion: { type: string }
+        native:
+          type: object
+          properties:
+            fbme: { type: string }
+            fbmp: { type: string }
+            fbmdr: { type: string }
+            fbmdrFeatures: { type: string }
+        workflows: { type: array, items: { type: string } }
+        maxConcurrentRuns: { type: integer }
+    WorkItem:
+      type: object
+      required: [workId, workflowId, archives]
+      properties:
+        workId: { type: string, description: Also the idempotency key; an agent never runs the same workId twice. }
+        workflowId: { type: string }
+        revision: { type: [integer, 'null'], format: int64, description: The config revision to use; null means the latest. }
+        archives:
+          type: array
+          items: { type: string }
+          description: Paths the agent can read (local disk or a mounted share), under runtime.allowedInputRoots (Q4).
+        sets:
+          type: array
+          items: { type: string }
+          description: Per-run overrides, "path=value", as with --set.
+        requestedBy: { type: string, description: Who asked for the run; recorded in the audit trail. }
+        requestId: { type: string }
+    ClaimRequest:
+      type: object
+      required: [agentId]
+      properties:
+        agentId: { type: string }
+    RenewRequest:
+      type: object
+      required: [agentId, leaseId]
+      properties:
+        agentId: { type: string }
+        leaseId: { type: string }
+        runId: { type: string }
+    Lease:
+      type: object
+      required: [leaseId, leaseSeconds]
+      properties:
+        leaseId: { type: string }
+        leaseSeconds: { type: integer, minimum: 1 }
+        expiresAt: { type: string, format: date-time }
+        cancelRequested: { type: boolean, default: false }
+    RunEventBatch:
+      type: object
+      required: [agentId, workId, events]
+      properties:
+        agentId: { type: string }
+        workId: { type: string }
+        events:
+          type: array
+          items:
+            type: object
+            required: [seq, type, time, data]
+            properties:
+              seq: { type: integer, description: Per run, from 1. }
+              type: { type: string, description: 'run.started, archive.checked, terminal.resolved, stage.started, stage.finished, file.finished, run.finished, run.result, ...' }
+              time: { type: string, format: date-time }
+              data: { type: object }
+    AuditBatch:
+      type: object
+      required: [agentId, entries]
+      properties:
+        agentId: { type: string }
+        entries:
+          type: array
+          items: { type: object, description: One audit entry, exactly as the agent's trail holds it (docs/plan.md, 7). }

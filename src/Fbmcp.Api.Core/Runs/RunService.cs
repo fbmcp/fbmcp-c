@@ -1,0 +1,128 @@
+// Copyright (c) 2026 Ioannis Brant-Ioannidis
+// SPDX-License-Identifier: MIT
+
+using System.Text.Json.Nodes;
+using Fbmcp.Api.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fbmcp.Api.Core.Runs;
+
+internal sealed record IncomingEvent(long Seq, string Type, DateTimeOffset Time, JsonObject Data);
+
+internal enum EventsOutcome
+{
+    Accepted,
+    Forbidden,
+    NotFound,
+}
+
+/// <summary>Run events and results (docs/plan.md 5.5).</summary>
+internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
+{
+    public const string ResultType = "run.result";
+
+    public async Task<EventsOutcome> PostEventsAsync(string runId, string agentId, string workId, IReadOnlyList<IncomingEvent> events, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(events);
+        DateTimeOffset now = time.GetUtcNow();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        WorkItem? work = await db.WorkItems.AsNoTracking().FirstOrDefaultAsync(w => w.WorkId == workId, ct);
+        if (work is null)
+        {
+            return EventsOutcome.NotFound;
+        }
+        if (work.ClaimedBy != agentId)
+        {
+            return EventsOutcome.Forbidden;
+        }
+        Run run = await RunStore.EnsureLockedAsync(db, new Run
+        {
+            RunId = runId,
+            Origin = RunOrigins.Work,
+            WorkId = workId,
+            AgentId = agentId,
+            WorkflowId = work.WorkflowId,
+            Revision = work.Revision,
+            Status = RunStatus.Running,
+            CreatedAt = now,
+            FirstEventAt = now,
+            LastEventAt = now,
+        }, ct);
+        if (run.AgentId != agentId || (run.WorkId is not null && run.WorkId != workId))
+        {
+            return EventsOutcome.Forbidden;
+        }
+        if (run.WorkId is null)
+        {
+            // Rows came first (ingest created the run); now we know it is remote work.
+            run.WorkId = workId;
+            run.Origin = RunOrigins.Work;
+        }
+        run.FirstEventAt ??= now;
+        run.LastEventAt = now;
+
+        if (events.Count > 0)
+        {
+            long[] seqs = events.Select(e => e.Seq).ToArray();
+            string[] types = events.Select(e => e.Type).ToArray();
+            DateTimeOffset[] times = events.Select(e => e.Time.ToUniversalTime()).ToArray();
+            string[] data = events.Select(e => e.Data.ToJsonString()).ToArray();
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO run_events (run_id, seq, type, time, data, received_at)
+                SELECT {runId}, s, t, tm, d::jsonb, {now}
+                FROM unnest({seqs}::bigint[], {types}::text[], {times}::timestamptz[], {data}::text[]) AS x(s, t, tm, d)
+                ON CONFLICT (run_id, seq) DO NOTHING
+                """, ct);
+            run.LastSeq = Math.Max(run.LastSeq, seqs.Max());
+        }
+
+        if (events.LastOrDefault(e => e.Type == ResultType) is { } result)
+        {
+            await ApplyResultAsync(run, work, result.Data, now, ct);
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return EventsOutcome.Accepted;
+    }
+
+    private async Task ApplyResultAsync(Run run, WorkItem work, JsonObject data, DateTimeOffset now, CancellationToken ct)
+    {
+        run.Result = data.ToJsonString();
+        run.Status = JsonValues.String(JsonValues.Get(data, "status")) ?? RunStatus.Unknown;
+        run.FinishedAt = JsonValues.Time(JsonValues.Get(data, "finishedAt", "finished_at")) ?? now;
+        run.Revision = JsonValues.Long(JsonValues.Get(data, "revision")) ?? run.Revision;
+        run.ConfigHash = JsonValues.String(JsonValues.Get(data, "configHash", "config_hash")) ?? run.ConfigHash;
+        string? cycle = JsonValues.String(JsonValues.Get(data, "cycleId", "cycle_id"));
+        run.CycleId = string.IsNullOrEmpty(cycle) ? run.CycleId : cycle;
+
+        // The work item keeps the first result it gets (5.5).
+        await db.WorkItems
+            .Where(w => w.WorkId == work.WorkId && w.Status != WorkStatus.Finished)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(w => w.Status, WorkStatus.Finished)
+                .SetProperty(w => w.ResultStatus, run.Status)
+                .SetProperty(w => w.RunId, run.RunId)
+                .SetProperty(w => w.FinishedAt, now)
+                .SetProperty(w => w.LeaseId, (string?)null)
+                .SetProperty(w => w.LeaseExpiresAt, (DateTimeOffset?)null)
+                .SetProperty(w => w.OfferedTo, (string?)null)
+                .SetProperty(w => w.OfferedUntil, (DateTimeOffset?)null)
+                .SetProperty(w => w.UpdatedAt, now), ct);
+
+        if (JsonValues.Get(data, "summary") is JsonArray summary)
+        {
+            string instance = JsonValues.String(JsonValues.Get(data, "instanceId", "instance_id")) ?? run.AgentId;
+            foreach (JsonObject entry in summary.OfType<JsonObject>())
+            {
+                JsonObject group = JsonValues.Get(entry, "group") as JsonObject ?? [];
+                RunSummary s = RunStore.Summary(
+                    run.RunId, (JsonObject)group.DeepClone(),
+                    JsonValues.Long(JsonValues.Get(entry, "matched")) ?? 0,
+                    JsonValues.Time(JsonValues.Get(entry, "firstTs", "first_ts")),
+                    JsonValues.Time(JsonValues.Get(entry, "lastTs", "last_ts")),
+                    run.WorkflowId, run.Revision, run.ConfigHash ?? "", instance, run.CycleId ?? "", SummarySources.Result, now);
+                await RunStore.UpsertSummaryAsync(db, s, ct);
+            }
+        }
+    }
+}

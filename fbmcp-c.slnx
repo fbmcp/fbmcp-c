@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Fbmcp.Api.Core/Fbmcp.Api.Core.csproj" />
+    <Project Path="src/Fbmcp.Api.Data/Fbmcp.Api.Data.csproj" />
+    <Project Path="src/Fbmcp.Api/Fbmcp.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Fbmcp.Api.ContractTests/Fbmcp.Api.ContractTests.csproj" />
+    <Project Path="tests/Fbmcp.Api.IntegrationTests/Fbmcp.Api.IntegrationTests.csproj" />
+    <Project Path="tests/Fbmcp.Api.Tests/Fbmcp.Api.Tests.csproj" />
+  </Folder>
+</Solution>

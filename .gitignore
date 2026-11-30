@@ -1,0 +1,15 @@
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+
+# Editors / OS
+.vs/
+.vscode/
+.idea/
+.DS_Store
+
+# Local settings and embedding models (large binary files)
+src/Fbmcp.Api/appsettings.Local.json
+/models/

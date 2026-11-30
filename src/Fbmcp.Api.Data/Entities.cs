@@ -1,0 +1,341 @@
+// Copyright (c) 2026 Ioannis Brant-Ioannidis
+// SPDX-License-Identifier: MIT
+
+// The tables of docs/plan.md, section 4. JSON columns are strings mapped to jsonb, so the
+// services decide how to read and write them. Times are always UTC.
+using Pgvector;
+
+namespace Fbmcp.Api.Data;
+
+public sealed class Workflow
+{
+    public string Id { get; set; } = "";
+    public long LatestRevision { get; set; }
+    public string? Description { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class WorkflowRevision
+{
+    public string WorkflowId { get; set; } = "";
+    public long Revision { get; set; }
+
+    /// <summary>jsonb.</summary>
+    public string Config { get; set; } = "{}";
+
+    public string? Hash { get; set; }
+    public int? SchemaVersion { get; set; }
+
+    /// <summary>jsonb array of strings, or null.</summary>
+    public string? Warnings { get; set; }
+
+    public string Source { get; set; } = RevisionSources.Portal;
+    public string? AgentId { get; set; }
+    public string UpdatedBy { get; set; } = "";
+    public string? UserId { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public static class RevisionSources
+{
+    public const string Agent = "agent";
+    public const string Portal = "portal";
+}
+
+public sealed class Agent
+{
+    public string Id { get; set; } = "";
+    public string? DisplayName { get; set; }
+    public string? SessionId { get; set; }
+    public string? Host { get; set; }
+    public string? FbmcpVersion { get; set; }
+
+    /// <summary>jsonb.</summary>
+    public string? NativeVersions { get; set; }
+
+    public List<string> Workflows { get; set; } = [];
+    public int? MaxConcurrentRuns { get; set; }
+    public DateTimeOffset? RegisteredAt { get; set; }
+    public DateTimeOffset? LastSeenAt { get; set; }
+    public bool Disabled { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+}
+
+public sealed class AgentCredential
+{
+    public Guid Id { get; set; }
+    public string AgentId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public byte[] TokenHash { get; set; } = [];
+    public string TokenPrefix { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset? ExpiresAt { get; set; }
+    public DateTimeOffset? RevokedAt { get; set; }
+    public DateTimeOffset? LastUsedAt { get; set; }
+}
+
+public sealed class WorkItem
+{
+    public string WorkId { get; set; } = "";
+    public string WorkflowId { get; set; } = "";
+    public long? Revision { get; set; }
+    public List<string> Archives { get; set; } = [];
+
+    /// <summary>"path=value" overrides. May hold secrets: never logged.</summary>
+    public List<string> Sets { get; set; } = [];
+
+    public string? TargetAgentId { get; set; }
+    public string RequestedBy { get; set; } = "";
+    public string? RequestedByUserId { get; set; }
+    public string? RequestId { get; set; }
+    public string Status { get; set; } = WorkStatus.Pending;
+    public string? OfferedTo { get; set; }
+    public DateTimeOffset? OfferedUntil { get; set; }
+    public string? ClaimedBy { get; set; }
+    public string? LeaseId { get; set; }
+    public DateTimeOffset? LeaseExpiresAt { get; set; }
+    public bool CancelRequested { get; set; }
+    public int Attempts { get; set; }
+    public int MaxAttempts { get; set; }
+    public string? RunId { get; set; }
+    public string? ResultStatus { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ClaimedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    /// <summary>PostgreSQL's xmin, the concurrency token.</summary>
+    public uint Version { get; set; }
+}
+
+public static class WorkStatus
+{
+    public const string Pending = "pending";
+    public const string Claimed = "claimed";
+    public const string Finished = "finished";
+    public const string Cancelled = "cancelled";
+    public const string Abandoned = "abandoned";
+
+    public static readonly IReadOnlyList<string> All = [Pending, Claimed, Finished, Cancelled, Abandoned];
+}
+
+public sealed class Run
+{
+    public string RunId { get; set; } = "";
+    public string Origin { get; set; } = RunOrigins.Work;
+    public string? WorkId { get; set; }
+    public string? CycleId { get; set; }
+    public string AgentId { get; set; } = "";
+    public string WorkflowId { get; set; } = "";
+    public long? Revision { get; set; }
+    public string? ConfigHash { get; set; }
+    public long RowCount { get; set; }
+    public long HashMismatchCount { get; set; }
+    public string Status { get; set; } = RunStatus.Running;
+    public long LastSeq { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? FirstEventAt { get; set; }
+    public DateTimeOffset? LastEventAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+
+    /// <summary>jsonb: the run.result data.</summary>
+    public string? Result { get; set; }
+}
+
+public static class RunOrigins
+{
+    public const string Work = "work";
+    public const string Cycle = "cycle";
+    public const string Local = "local";
+}
+
+public static class RunStatus
+{
+    public const string Running = "running";
+    public const string Unknown = "unknown";
+}
+
+public sealed class RunEvent
+{
+    public string RunId { get; set; } = "";
+    public long Seq { get; set; }
+    public string Type { get; set; } = "";
+    public DateTimeOffset Time { get; set; }
+
+    /// <summary>jsonb.</summary>
+    public string Data { get; set; } = "{}";
+
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
+/// <summary>One filtered detail row (Q14). The table is partitioned by month on <see cref="ReceivedAt"/>.</summary>
+public sealed class ReportRow
+{
+    public long Id { get; set; }
+    public DateTimeOffset ReceivedAt { get; set; }
+    public string RunId { get; set; } = "";
+    public long Request { get; set; }
+    public string Instance { get; set; } = "";
+    public string CycleId { get; set; } = "";
+    public string BackupDir { get; set; } = "";
+    public string Workflow { get; set; } = "";
+    public long? WorkflowRevision { get; set; }
+    public string ConfigHash { get; set; } = "";
+    public string Terminal { get; set; } = "";
+    public string Archive { get; set; } = "";
+    public string File { get; set; } = "";
+    public long Line { get; set; }
+    public string Raw { get; set; } = "";
+    public string InnerArchive { get; set; } = "";
+    public long? EventTs { get; set; }
+
+    /// <summary>Generated from <see cref="EventTs"/>.</summary>
+    public DateTimeOffset? Ts { get; set; }
+
+    public string? EventDate { get; set; }
+    public string? EventTime { get; set; }
+
+    /// <summary>jsonb.</summary>
+    public string Attrs { get; set; } = "{}";
+
+    /// <summary>jsonb.</summary>
+    public string Fields { get; set; } = "{}";
+
+    public byte[] RowHash { get; set; } = [];
+    public long RowSimhash { get; set; }
+
+    /// <summary>Generated: the four 16-bit bands of <see cref="RowSimhash"/>.</summary>
+    public int SimhashB0 { get; set; }
+
+    public int SimhashB1 { get; set; }
+    public int SimhashB2 { get; set; }
+    public int SimhashB3 { get; set; }
+    public short HashVersion { get; set; }
+    public bool? HashOk { get; set; }
+    public byte[]? EmbeddingTextId { get; set; }
+}
+
+public sealed class RunSummary
+{
+    public string RunId { get; set; } = "";
+    public string GroupKey { get; set; } = "";
+
+    /// <summary>jsonb.</summary>
+    public string GroupValues { get; set; } = "{}";
+
+    public string? Terminal { get; set; }
+    public string Workflow { get; set; } = "";
+    public long? WorkflowRevision { get; set; }
+    public string ConfigHash { get; set; } = "";
+    public string Instance { get; set; } = "";
+    public string CycleId { get; set; } = "";
+    public long Matched { get; set; }
+    public DateTimeOffset? FirstTs { get; set; }
+    public DateTimeOffset? LastTs { get; set; }
+    public string Source { get; set; } = SummarySources.Result;
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
+public static class SummarySources
+{
+    public const string Result = "result";
+    public const string Reporter = "reporter";
+}
+
+public sealed class IngestRequest
+{
+    public string RunId { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public long Request { get; set; }
+    public int RowCount { get; set; }
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
+public static class IngestKinds
+{
+    public const string Rows = "rows";
+    public const string Summaries = "summaries";
+}
+
+public sealed class EmbeddingModel
+{
+    public string Id { get; set; } = "";
+    public int Dimensions { get; set; }
+    public string FileSha256 { get; set; } = "";
+    public string Status { get; set; } = EmbeddingModelStatus.Indexing;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ActivatedAt { get; set; }
+}
+
+public static class EmbeddingModelStatus
+{
+    public const string Indexing = "indexing";
+    public const string Active = "active";
+    public const string Retired = "retired";
+}
+
+public sealed class EmbeddingText
+{
+    public byte[] Id { get; set; } = [];
+    public string Text { get; set; } = "";
+    public long RowCount { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class Embedding
+{
+    public byte[] TextId { get; set; } = [];
+    public string ModelId { get; set; } = "";
+    public Vector Vector { get; set; } = new(new float[1]);
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class AuditEntryCopy
+{
+    public string AgentId { get; set; } = "";
+    public long Seq { get; set; }
+
+    /// <summary>The entry as one canonical NDJSON line (keys sorted), byte for byte what the agent wrote.</summary>
+    public string Raw { get; set; } = "";
+
+    public string Hash { get; set; } = "";
+    public string PrevHash { get; set; } = "";
+    public string Type { get; set; } = "";
+    public DateTimeOffset Time { get; set; }
+    public string? RunId { get; set; }
+    public string? Actor { get; set; }
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
+public sealed class AuditChain
+{
+    public string AgentId { get; set; } = "";
+    public long VerifiedThroughSeq { get; set; }
+    public string LastHash { get; set; } = AuditGenesis.Hash;
+    public long? BrokenAtSeq { get; set; }
+    public string? BrokenReason { get; set; }
+    public DateTimeOffset? BrokenAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public static class AuditGenesis
+{
+    public const string Hash = "0000000000000000000000000000000000000000000000000000000000000000";
+}
+
+public sealed class PortalAction
+{
+    public long Id { get; set; }
+    public DateTimeOffset Time { get; set; }
+    public string UserId { get; set; } = "";
+    public string UserName { get; set; } = "";
+    public string Action { get; set; } = "";
+    public string TargetType { get; set; } = "";
+    public string TargetId { get; set; } = "";
+
+    /// <summary>jsonb. Never token values or `sets` values.</summary>
+    public string? Data { get; set; }
+}
