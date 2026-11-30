@@ -85,7 +85,9 @@ In the realm (for example `fbmcp`):
 
 ## 6. The embedding model
 
-A relative `ModelPath` is read next to the program (the service starts in `System32`). Download `all-MiniLM-L6-v2` in ONNX form (for example from the `sentence-transformers/all-MiniLM-L6-v2` repository:
+A relative `ModelPath` is read next to the program (the service starts in `System32`). Each GitHub release has the
+model as its own asset, `fbmcp-c-<version>-model-all-minilm-l6-v2.zip`: unzip it into `C:\fbmcp-c` and it lands in
+`models\all-minilm-l6-v2`, the `ModelPath` of section 3. Or download `all-MiniLM-L6-v2` in ONNX form (for example from the `sentence-transformers/all-MiniLM-L6-v2` repository:
 `onnx/model.onnx` and `vocab.txt`) into the `Embeddings:ModelPath` folder, as `model.onnx` and `vocab.txt`.
 Without a model, everything works except similar-meaning search; rows still get their embedding texts and are
 indexed once a model is set. Changing the model later: put the new one in another folder, set `ModelPath` and a new

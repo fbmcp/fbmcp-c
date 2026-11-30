@@ -1,0 +1,71 @@
+# Copyright (c) 2026 Ioannis Brant-Ioannidis
+# SPDX-License-Identifier: MIT
+
+# Publishes a GitHub release for a tag vX.Y.Z, with the Windows service build attached (docs/deploy.md 2).
+# It starts when the ci workflow finishes for that tag, and only releases when every ci job passed,
+# so a tag whose tests fail never gets a release.
+name: release
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+
+permissions:
+  contents: write
+
+env:
+  # The same source as ci, so the release carries the model the tests ran with.
+  MODEL_URL: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main
+
+jobs:
+  release:
+    # ci runs only for vX.Y.Z tags, so a push run here is always a tag push; the tag is checked again below.
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ github.event.workflow_run.head_branch }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check the tag
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "not a release tag: $TAG"
+            exit 1
+          fi
+          echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          # The exact commit ci tested, not whatever the tag points to now.
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Publish the Windows service build
+        run: |
+          dotnet publish src/Fbmcp.Api -c Release -r win-x64 --self-contained \
+            -p:Version="$VERSION" -o "out/fbmcp-c-$VERSION-win-x64"
+          mkdir -p dist
+          (cd out && zip -qr "../dist/fbmcp-c-$VERSION-win-x64.zip" "fbmcp-c-$VERSION-win-x64")
+      - name: Package the embedding model
+        run: |
+          # A separate asset: it is large and changes far less often than the service.
+          # Unzipped next to Fbmcp.Api.exe it gives models\all-minilm-l6-v2, the ModelPath in docs/deploy.md 3.
+          mkdir -p model/models/all-minilm-l6-v2
+          curl -fsSL -o model/models/all-minilm-l6-v2/model.onnx "$MODEL_URL/onnx/model.onnx"
+          curl -fsSL -o model/models/all-minilm-l6-v2/vocab.txt "$MODEL_URL/vocab.txt"
+          (cd model && zip -qr "../dist/fbmcp-c-$VERSION-model-all-minilm-l6-v2.zip" models)
+      - name: Add the API documents and checksums
+        run: |
+          # The API documents this build serves; the portal generates its client from the operator one.
+          for api in operator agent ingest; do
+            cp "docs/api/$api.openapi.json" "dist/fbmcp-c-$VERSION-$api.openapi.json"
+          done
+          (cd dist && sha256sum -- * > "fbmcp-c-$VERSION-SHA256SUMS.txt")
+      - name: Create the release
+        run: |
+          gh release create "$TAG" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "fbmcp-c $VERSION" \
+            --generate-notes \
+            --verify-tag

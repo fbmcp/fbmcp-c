@@ -4,13 +4,13 @@
 # Builds fbmcp-c and runs every test against PostgreSQL 17 with pgvector, on macOS and on Windows.
 # The Windows job also installs fbmcp-c as a real Windows service and checks /health/ready.
 # Both jobs download the embedding model (docs/deploy.md 6), so the real-model tests run too.
+# It runs only when a release tag vX.Y.Z is pushed.
 name: ci
 
 on:
   push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions:
   contents: read
