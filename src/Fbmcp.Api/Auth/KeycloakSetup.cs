@@ -16,6 +16,9 @@ internal sealed class KeycloakOptions
     /// <summary>The realm URL, for example https://keycloak.example/realms/fbmcp.</summary>
     public string Authority { get; set; } = "";
 
+    /// <summary>Optional backchannel OIDC discovery URL when the container network address differs from <see cref="Authority"/>.</summary>
+    public string? MetadataAddress { get; set; }
+
     /// <summary>The audience of access tokens for this API.</summary>
     public string Audience { get; set; } = "fbmcp-c";
 
@@ -35,6 +38,10 @@ internal static class KeycloakSetup
         if (!string.IsNullOrEmpty(k.Authority))
         {
             o.Authority = k.Authority;
+        }
+        if (!string.IsNullOrEmpty(k.MetadataAddress))
+        {
+            o.MetadataAddress = k.MetadataAddress;
         }
         o.Audience = k.Audience;
         o.RequireHttpsMetadata = k.RequireHttpsMetadata;

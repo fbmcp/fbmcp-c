@@ -17,6 +17,7 @@
     <InternalsVisibleTo Include="Fbmcp.Api" />
     <InternalsVisibleTo Include="Fbmcp.Api.Tests" />
     <InternalsVisibleTo Include="Fbmcp.Api.IntegrationTests" />
+    <InternalsVisibleTo Include="Fbmcp.Api.Bench" />
   </ItemGroup>
 
 </Project>

@@ -25,6 +25,8 @@ internal static class DataEndpoints
 
         RouteGroupBuilder rows = api.MapGroup("/rows").WithTags("Rows").RequireAuthorization(Policies.Viewer);
         rows.MapGet("", SearchRows).WithName("searchRows");
+        rows.MapGet("/histogram", Histogram).WithName("getRowHistogram");
+        rows.MapGet("/series", Series).WithName("getRowSeries");
         rows.MapGet("/export", ExportRows).WithName("exportRows").Produces(StatusCodes.Status200OK, contentType: "text/csv");
         rows.MapGet("/{id:long}", GetRow).WithName("getRow");
         rows.MapGet("/{id:long}/same-event", SameEvent).WithName("listSameEventRows");
@@ -68,6 +70,54 @@ internal static class DataEndpoints
     {
         (IReadOnlyList<ReportRow> items, int total) = await search.SearchAsync(q.ToFilter(), q.P, q.Size, ct);
         return TypedResults.Ok(new PageOf<RowDto>(items.Select(r => RowDto.From(r)).ToList(), q.P, q.Size, total));
+    }
+
+    private static async Task<Results<Ok<RowHistogramDto>, ValidationProblem>> Histogram(
+        [AsParameters] RowHistogramQuery q, RowHistogramService histograms, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (q.From is null) errors["from"] = ["required"];
+        if (q.To is null) errors["to"] = ["required"];
+        if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
+        if (q.Buckets is < 1 or > RowHistogramService.MaxBuckets) errors["buckets"] = [$"1-{RowHistogramService.MaxBuckets}"];
+        if (q.MaxSeries is < 1 or > RowHistogramService.MaxSeries) errors["maxSeries"] = [$"1-{RowHistogramService.MaxSeries}"];
+        HistogramSplit? split = q.By switch
+        {
+            null or "" => HistogramSplit.None,
+            "terminal" => HistogramSplit.Terminal,
+            "workflow" => HistogramSplit.Workflow,
+            "archive" => HistogramSplit.Archive,
+            "file" => HistogramSplit.File,
+            _ => null,
+        };
+        if (split is null) errors["by"] = ["terminal, workflow, archive, file or empty"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+
+        RowHistogram h = await histograms.CountAsync(q.ToFilter(), q.Buckets ?? 200, split!.Value, q.MaxSeries ?? 8, ct);
+        return TypedResults.Ok(new RowHistogramDto(h.Start, h.BucketSeconds, h.Buckets, h.Total,
+            h.Series.Select(s => new HistogramSeriesDto(s.Key, s.Total, s.Counts)).ToList()));
+    }
+
+    private static async Task<Results<Ok<RowSeriesDto>, ValidationProblem>> Series(
+        [AsParameters] RowSeriesQuery q, RowSeriesService series, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (q.From is null) errors["from"] = ["required"];
+        if (q.To is null) errors["to"] = ["required"];
+        if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
+        if (q.Field is null || !RowSeriesService.FieldName().IsMatch(q.Field)) errors["field"] = ["1-128 letters, digits, '_', '.', '-'"];
+        if (q.Buckets is < 1 or > RowSeriesService.MaxBuckets) errors["buckets"] = [$"1-{RowSeriesService.MaxBuckets}"];
+        SeriesSource? source = q.Source switch
+        {
+            null or "" or "fields" => SeriesSource.Fields,
+            "attrs" => SeriesSource.Attrs,
+            _ => null,
+        };
+        if (source is null) errors["source"] = ["fields or attrs"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+
+        RowSeries s = await series.ReadAsync(q.ToFilter(), q.Field!, source!.Value, q.Buckets ?? 400, ct);
+        return TypedResults.Ok(new RowSeriesDto(s.Start, s.BucketSeconds, s.Buckets, s.Total, s.Counts, s.Min, s.Max, s.Avg, s.First, s.Last));
     }
 
     /// <summary>The rows of a search as CSV: the standard columns, then attrs and fields as JSON.</summary>

@@ -1,0 +1,16 @@
+<!-- Copyright (c) 2026 Ioannis Brant-Ioannidis -->
+<!-- SPDX-License-Identifier: MIT -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- A console tool: plain console output (CA1303), Random for test data (CA5394), no ConfigureAwait (CA2007). -->
+    <NoWarn>$(NoWarn);CA1303;CA5394;CA2007;CA1515;CA1031;CA1849</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/Fbmcp.Api.Core/Fbmcp.Api.Core.csproj" />
+  </ItemGroup>
+
+</Project>

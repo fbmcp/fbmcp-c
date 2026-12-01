@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/bench/">
+    <Project Path="bench/Fbmcp.Api.Bench/Fbmcp.Api.Bench.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/Fbmcp.Api.Core/Fbmcp.Api.Core.csproj" />
     <Project Path="src/Fbmcp.Api.Data/Fbmcp.Api.Data.csproj" />

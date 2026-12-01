@@ -72,6 +72,8 @@ s.AddScoped<AuditChainService>();
 s.AddScoped<EmbeddingIndexer>();
 s.AddScoped<RowSearchService>();
 s.AddScoped<SummaryQueries>();
+s.AddScoped<RowHistogramService>();
+s.AddScoped<RowSeriesService>();
 s.AddScoped<PartitionService>();
 s.AddScoped<RetentionService>();
 s.AddScoped<PortalActionLog>();

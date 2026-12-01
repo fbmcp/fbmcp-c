@@ -47,6 +47,13 @@ jobs:
             -p:Version="$VERSION" -o "out/fbmcp-c-$VERSION-win-x64"
           mkdir -p dist
           (cd out && zip -qr "../dist/fbmcp-c-$VERSION-win-x64.zip" "fbmcp-c-$VERSION-win-x64")
+      - name: Publish the Linux builds
+        run: |
+          for rid in linux-x64 linux-arm64; do
+            dotnet publish src/Fbmcp.Api -c Release -r "$rid" --self-contained \
+              -p:Version="$VERSION" -o "out/fbmcp-c-$VERSION-$rid"
+            tar -C out -czf "dist/fbmcp-c-$VERSION-$rid.tar.gz" "fbmcp-c-$VERSION-$rid"
+          done
       - name: Package the embedding model
         run: |
           # A separate asset: it is large and changes far less often than the service.

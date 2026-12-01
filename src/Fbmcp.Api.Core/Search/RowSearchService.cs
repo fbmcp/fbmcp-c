@@ -193,7 +193,7 @@ internal sealed class RowSearchService(FbmcpDbContext db, EmbeddingIndexer index
 
     internal static int BitDistance(long a, long b) => System.Numerics.BitOperations.PopCount(unchecked((ulong)(a ^ b)));
 
-    private static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+    internal static string EscapeLike(string s) => s.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     public static string HashHex(ReportRow r)
     {

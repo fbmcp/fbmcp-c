@@ -193,13 +193,103 @@ internal sealed record SummaryDto(
         s.ConfigHash, s.Instance, s.CycleId, s.Matched, s.FirstTs, s.LastTs, s.Source, s.ReceivedAt);
 }
 
+/// <summary>The row filters, a time range (required) and how to bucket it.</summary>
+internal sealed record RowHistogramQuery
+{
+    public string? RunId { get; init; }
+    public string? Workflow { get; init; }
+    public string? Terminal { get; init; }
+    public string? Archive { get; init; }
+    public string? File { get; init; }
+
+    /// <summary>Event time, required.</summary>
+    public DateTimeOffset? From { get; init; }
+
+    /// <summary>Event time, exclusive, required.</summary>
+    public DateTimeOffset? To { get; init; }
+
+    public string? Text { get; init; }
+    public string? Attrs { get; init; }
+    public string? Fields { get; init; }
+    public bool? HashFailed { get; init; }
+
+    /// <summary>The most buckets wanted (1-2000, default 200). The width is picked from a fixed ladder.</summary>
+    public int? Buckets { get; init; }
+
+    /// <summary>"terminal", "workflow", "archive" or "file"; empty for one series.</summary>
+    public string? By { get; init; }
+
+    /// <summary>The most series (1-20, default 8); the rest are added up in one series with a null key.</summary>
+    public int? MaxSeries { get; init; }
+
+    public RowFilter ToFilter() => new()
+    {
+        RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
+        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Fields = RowQuery.ValidObject(Fields), HashFailed = HashFailed,
+    };
+}
+
+/// <summary>The row filters, a time range (required), and the numeric field to read.</summary>
+internal sealed record RowSeriesQuery
+{
+    public string? RunId { get; init; }
+    public string? Workflow { get; init; }
+    public string? Terminal { get; init; }
+    public string? Archive { get; init; }
+    public string? File { get; init; }
+
+    /// <summary>Event time, required.</summary>
+    public DateTimeOffset? From { get; init; }
+
+    /// <summary>Event time, exclusive, required.</summary>
+    public DateTimeOffset? To { get; init; }
+
+    public string? Text { get; init; }
+    public string? Attrs { get; init; }
+    public string? Fields { get; init; }
+    public bool? HashFailed { get; init; }
+
+    /// <summary>The value's name, required: letters, digits, '_', '.', '-'.</summary>
+    public string? Field { get; init; }
+
+    /// <summary>"fields" (default) or "attrs".</summary>
+    public string? Source { get; init; }
+
+    /// <summary>The most buckets wanted (1-4000, default 400), usually about one per pixel.</summary>
+    public int? Buckets { get; init; }
+
+    public RowFilter ToFilter() => new()
+    {
+        RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
+        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Fields = RowQuery.ValidObject(Fields), HashFailed = HashFailed,
+    };
+}
+
+/// <summary>
+/// A numeric value per bucket: bucket i covers [start + i × bucketSeconds, start + (i + 1) × bucketSeconds).
+/// Empty buckets have a count of 0 and null values.
+/// </summary>
+internal sealed record RowSeriesDto(
+    DateTimeOffset Start, long BucketSeconds, int Buckets, long Total, IReadOnlyList<long> Counts,
+    IReadOnlyList<double?> Min, IReadOnlyList<double?> Max, IReadOnlyList<double?> Avg,
+    IReadOnlyList<double?> First, IReadOnlyList<double?> Last);
+
+internal sealed record HistogramSeriesDto(string? Key, long Total, IReadOnlyList<long> Counts);
+
+/// <summary>Bucket i covers [start + i × bucketSeconds, start + (i + 1) × bucketSeconds).</summary>
+internal sealed record RowHistogramDto(DateTimeOffset Start, long BucketSeconds, int Buckets, long Total, IReadOnlyList<HistogramSeriesDto> Series);
+
 internal sealed record SummaryQuery : PageQuery
 {
     public string? RunId { get; init; }
     public string? Workflow { get; init; }
     public string? Terminal { get; init; }
     public string? ConfigHash { get; init; }
+
+    /// <summary>Event time: summaries whose events (first_ts to last_ts) overlap [From, To).</summary>
     public DateTimeOffset? From { get; init; }
+
+    /// <summary>Event time, exclusive. See <see cref="From"/>.</summary>
     public DateTimeOffset? To { get; init; }
 
     /// <summary>For totals: "terminal", "day" or "terminal,day".</summary>

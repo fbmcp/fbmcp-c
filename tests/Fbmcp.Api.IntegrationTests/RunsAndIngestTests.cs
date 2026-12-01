@@ -110,6 +110,88 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task The_row_histogram_counts_rows_per_bucket_and_terminal()
+    {
+        using HttpClient a = await api.AgentClient("hist-a");
+        string runId = NewRun();
+        const long At10 = 1796032800000000000; // 2026-11-30T10:00:00Z
+        const long Second = 1_000_000_000;
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0,
+            Rows.Detail("hist-a", runId, "a", terminal: "T1", line: 1, ts: At10),
+            Rows.Detail("hist-a", runId, "b", terminal: "T1", line: 2, ts: At10 + 30 * Second),
+            Rows.Detail("hist-a", runId, "c", terminal: "T1", line: 3, ts: At10 + 300 * Second),
+            Rows.Detail("hist-a", runId, "d", terminal: "T2", line: 4, ts: At10 + 60 * Second),
+            Rows.Detail("hist-a", runId, "e", terminal: "T2", line: 5, ts: At10 + 7200 * Second),
+            Rows.Detail("hist-a", runId, "f", terminal: "T2", line: 6, ts: null)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        string range = $"runId={runId}&from=2026-11-30T10:00:00Z&to=2026-11-30T11:00:00Z&buckets=12";
+        JsonObject h = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/histogram?{range}&by=terminal"))!;
+        Assert.Equal(300, h["bucketSeconds"]!.GetValue<long>());
+        Assert.Equal(12, h["buckets"]!.GetValue<int>());
+        Assert.Equal(new DateTimeOffset(2026, 11, 30, 10, 0, 0, TimeSpan.Zero), h["start"]!.GetValue<DateTimeOffset>());
+        Assert.Equal(4, h["total"]!.GetValue<long>()); // Outside the range or without a time: not counted.
+        JsonArray series = h["series"]!.AsArray();
+        Assert.Equal(["T1", "T2"], series.Select(x => x!["key"].S()));
+        Assert.Equal([2L, 1L, 0L], series[0]!["counts"]!.AsArray().Take(3).Select(c => c!.GetValue<long>()));
+        Assert.Equal([1L, 0L], series[1]!["counts"]!.AsArray().Take(2).Select(c => c!.GetValue<long>()));
+
+        // Series past maxSeries are added up in one series without a key.
+        JsonObject one = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/histogram?{range}&by=terminal&maxSeries=1"))!;
+        JsonNode other = one["series"]!.AsArray().Single()!;
+        Assert.Null(other["key"]);
+        Assert.Equal(4, other["total"]!.GetValue<long>());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/histogram?runId={runId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/histogram?{range}&by=colour")).StatusCode);
+    }
+
+    [Fact]
+    public async Task The_row_series_reduces_a_numeric_field_per_bucket()
+    {
+        using HttpClient a = await api.AgentClient("ser-a");
+        string runId = NewRun();
+        const long At10 = 1796032800000000000; // 2026-11-30T10:00:00Z
+        const long Second = 1_000_000_000;
+        JsonObject Row(string raw, int line, long ts, JsonNode? duration, string? latency)
+        {
+            var attrs = new JsonObject { ["level"] = "ERROR" };
+            if (latency is not null) attrs["latency"] = latency;
+            JsonObject d = Rows.Detail("ser-a", runId, raw, line: line, ts: ts, attrs: attrs);
+            d["duration_ms"] = duration;
+            return d;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0,
+            Row("a", 1, At10, 10, "35"),
+            Row("b", 2, At10 + 30 * Second, 30.5, "40"),
+            Row("c", 3, At10 + 60 * Second, 20, "x"),
+            Row("d", 4, At10 + 310 * Second, 5, null),
+            Row("e", 5, At10 + 320 * Second, "n/a", null)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        string range = $"runId={runId}&from=2026-11-30T10:00:00Z&to=2026-11-30T11:00:00Z&buckets=12";
+        JsonObject s = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/series?{range}&field=duration_ms"))!;
+        Assert.Equal(300, s["bucketSeconds"]!.GetValue<long>());
+        Assert.Equal(12, s["buckets"]!.GetValue<int>());
+        Assert.Equal(4, s["total"]!.GetValue<long>()); // "n/a" is not a number.
+        double? At(string key, int i) => s[key]![i]?.GetValue<double>();
+        Assert.Equal(3, s["counts"]![0]!.GetValue<long>());
+        Assert.Equal((10.0, 30.5, 20.17, 10.0, 20.0), (At("min", 0), At("max", 0), At("avg", 0)!.Value is var v ? Math.Round(v, 2) : 0, At("first", 0), At("last", 0)));
+        Assert.Equal(1, s["counts"]![1]!.GetValue<long>());
+        Assert.Equal(0, s["counts"]![2]!.GetValue<long>());
+        Assert.Null(s["min"]![2]);
+
+        // Parsed attributes are text; numeric text counts, other text does not.
+        JsonObject attrs = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/series?{range}&field=latency&source=attrs"))!;
+        Assert.Equal(2, attrs["total"]!.GetValue<long>());
+        Assert.Equal(40.0, attrs["max"]![0]!.GetValue<double>());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/series?{range}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/series?{range}&field=a;drop")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/series?{range}&field=x&source=raw")).StatusCode);
+    }
+
+    [Fact]
     public async Task Rows_of_another_agent_or_of_mixed_runs_are_refused()
     {
         using HttpClient a = await api.AgentClient("in-b");
@@ -151,6 +233,73 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         using HttpClient viewer = api.PortalClient("viewer");
         JsonArray totals = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/summaries/totals?workflow=wf-rows&by=terminal"))!;
         Assert.Contains(totals, t => t!["terminal"].S() == "T1" && t["matched"]!.GetValue<long>() >= 5);
+    }
+
+    [Fact]
+    public async Task Daily_totals_use_the_day_the_events_happened()
+    {
+        using HttpClient a = await api.AgentClient("day-a");
+        string run1 = NewRun(), run2 = NewRun();
+        static JsonObject OnDay(string runId, string terminal, string day, long matched)
+        {
+            JsonObject s = Rows.Summary("day-a", runId, terminal, matched);
+            s["day"] = day;
+            return s;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/summaries", Rows.Batch(0,
+            OnDay(run1, "T1", "2026-11-28", 4), OnDay(run1, "T1", "2026-11-29", 6), OnDay(run1, "T2", "", 0)))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/summaries", Rows.Batch(1,
+            OnDay(run2, "T1", "2026-11-29", 1), Rows.Summary("day-a", run2, "T3", 2)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonArray byDay = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/summaries/totals?runId={run1}&by=day"))!;
+        // Received today, but counted on the days the events happened. The terminal with nothing found has no day.
+        Assert.Equal(["null:0", "2026-11-28:4", "2026-11-29:6"],
+            byDay.Select(t => $"{t!["day"]?.GetValue<string>() ?? "null"}:{t["matched"]!.GetValue<long>()}"));
+
+        JsonArray both = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/summaries/totals?workflow=wf-rows&by=terminal,day"))!;
+        JsonNode t1 = both.Single(t => t!["terminal"].S() == "T1" && t["day"]?.GetValue<string>() == "2026-11-29")!;
+        Assert.True(t1["matched"]!.GetValue<long>() >= 7);
+        Assert.True(t1["runs"]!.GetValue<int>() >= 2);
+        // A summary not grouped by day has no day.
+        Assert.Contains(both, t => t!["terminal"].S() == "T3" && t["day"] is null);
+    }
+
+    [Fact]
+    public async Task Summary_time_filters_use_the_event_time()
+    {
+        using HttpClient a = await api.AgentClient("evt-a");
+        string runId = NewRun();
+        static JsonObject OnDay(string runId, string terminal, string day, long matched)
+        {
+            JsonObject s = Rows.Summary("evt-a", runId, terminal, matched);
+            s["day"] = day;
+            s["first_ts"] = day == "" ? null : $"{day}T08:00:00Z";
+            s["last_ts"] = day == "" ? null : $"{day}T09:00:00Z";
+            return s;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/summaries", Rows.Batch(0,
+            OnDay(runId, "T1", "2026-11-28", 4), OnDay(runId, "T1", "2026-11-29", 6), OnDay(runId, "T2", "", 0)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        string Range(DateTimeOffset from, DateTimeOffset to) =>
+            $"runId={runId}&from={Uri.EscapeDataString(from.ToString("O"))}&to={Uri.EscapeDataString(to.ToString("O"))}";
+
+        // All three were received now; only the one whose events happened on the 29th is in the range.
+        string nov29 = Range(new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero));
+        JsonArray totals = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/summaries/totals?{nov29}&by=day"))!;
+        Assert.Equal(["2026-11-29:6"], totals.Select(t => $"{t!["day"]?.GetValue<string>()}:{t["matched"]!.GetValue<long>()}"));
+        JsonObject list = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/summaries?{nov29}"))!;
+        Assert.Equal(1, list["total"]!.GetValue<int>());
+
+        // A range with an offset other than UTC means the same instant.
+        string nov29Athens = Range(new DateTimeOffset(2026, 11, 29, 2, 0, 0, TimeSpan.FromHours(2)), new DateTimeOffset(2026, 11, 30, 2, 0, 0, TimeSpan.FromHours(2)));
+        Assert.Single((await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/summaries/totals?{nov29Athens}&by=day"))!);
+
+        // "Nothing found" has no event times, so it falls in the range it was received in.
+        DateTimeOffset now = api.Time.GetUtcNow();
+        JsonArray recent = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/summaries/totals?{Range(now.AddHours(-1), now.AddHours(1))}&by=terminal"))!;
+        Assert.Equal(["T2:0"], recent.Select(t => $"{t!["terminal"].S()}:{t["matched"]!.GetValue<long>()}"));
     }
 
     [Fact]

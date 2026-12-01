@@ -41,6 +41,42 @@ jobs:
         env:
           FBMCPC_TEST_POSTGRES: Host=localhost;Username=runner
 
+  linux:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+          - os: ubuntu-24.04-arm
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Embedding model
+        run: |
+          mkdir -p models/all-minilm-l6-v2
+          curl -fsSL -o models/all-minilm-l6-v2/model.onnx "$MODEL_URL/onnx/model.onnx"
+          curl -fsSL -o models/all-minilm-l6-v2/vocab.txt "$MODEL_URL/vocab.txt"
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build -c Release
+      - run: dotnet test -c Release --no-build --logger "console;verbosity=normal"
+        env:
+          FBMCPC_TEST_POSTGRES: Host=localhost;Username=postgres;Password=postgres
+
   windows:
     runs-on: windows-2022
     env:

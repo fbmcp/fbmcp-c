@@ -32,6 +32,7 @@ dotnet test                      # needs PostgreSQL with pgvector; see below
 | `src/Fbmcp.Api.Data/` | Entities, `FbmcpDbContext` (snake_case names), migrations. `Migrations/InitialSql.cs` holds what EF Core cannot generate: the partitioned `report_rows` table and the append-only triggers. |
 | `src/Fbmcp.Api.Core/` | The rules: configs and the envelope check, agents and tokens, work and leases, runs and events, ingest of rows and summaries, row hashes, the audit chain check, embeddings, search, partitions, retention. |
 | `src/Fbmcp.Api/` | The host: the agent contract endpoints (`Agents/`), ingest (`Ingest/`), the operator API and SSE (`Operator/`), auth (`Auth/`), background jobs (`Jobs/`), OpenAPI (`Hosting/`). |
+| `bench/Fbmcp.Api.Bench/` | Loads millions of generated rows into a throwaway database (`fbmcpc_bench`) and times the portal's queries: `dotnet run -c Release --project bench/Fbmcp.Api.Bench -- --rows 30000000 --days 30`. |
 | `tests/Fbmcp.Api.Tests/` | Unit tests: hash vectors, masking, SimHash, the audit chain on a real fbmcp-w trail, the envelope. |
 | `tests/Fbmcp.Api.IntegrationTests/` | Every endpoint against real PostgreSQL (`ApiFactory`), with test Keycloak tokens and a test embedder. |
 | `tests/Fbmcp.Api.ContractTests/` | The served agent API against `docs/api/agent-contract.yaml`. |

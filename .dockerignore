@@ -1,0 +1,9 @@
+.git
+.github
+.idea
+**/bin
+**/bin?*
+**/obj
+**/appsettings.Local.json
+dist
+out

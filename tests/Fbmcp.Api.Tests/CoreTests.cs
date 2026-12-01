@@ -120,3 +120,15 @@ public class SmallPartsTests
     public void Timestamps_are_read_in_any_unit(string json) =>
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1796032800), JsonValues.Time(JsonNode.Parse(json)));
 }
+
+public class RowHistogramWidthTests
+{
+    [Theory]
+    [InlineData(3600, 12, 300)]          // An hour in 12 buckets: 5 minutes.
+    [InlineData(86400, 200, 600)]        // A day in 200: 288 five-minute buckets is too many, so 10 minutes.
+    [InlineData(365 * 86400, 200, 172800)] // A year: two days.
+    [InlineData(10 * 365 * 86400, 200, 3 * 604800)] // Past the ladder: whole weeks.
+    [InlineData(1, 200, 1)]
+    public void The_narrowest_width_that_fits_is_picked(long rangeSeconds, int buckets, long expected) =>
+        Assert.Equal(expected, Fbmcp.Api.Core.Search.RowHistogramService.WidthFor(TimeSpan.FromSeconds(rangeSeconds), buckets));
+}
