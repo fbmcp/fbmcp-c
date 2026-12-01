@@ -3,6 +3,7 @@
 
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Embeddings;
+using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Maintenance;
 using Fbmcp.Api.Core.Work;
 using Microsoft.Extensions.Options;
@@ -116,5 +117,38 @@ internal sealed partial class EmbeddingJob(
     private static partial void LogModel(ILogger log, string modelId, int dimensions);
 
     [LoggerMessage(LogLevel.Error, "The embedding job failed; it tries again shortly.")]
+    private static partial void LogFailed(ILogger log, Exception ex);
+}
+
+/// <summary>Verifies row_hash in the background when Ingest:VerifyHashOnIngest is false.</summary>
+internal sealed partial class HashVerificationJob(
+    IServiceScopeFactory scopes, TimeProvider time, IOptions<IngestOptions> options, ILogger<HashVerificationJob> log)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        await Task.Yield();
+        IngestOptions o = options.Value;
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            int done = 0;
+            try
+            {
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+                done = await scope.ServiceProvider.GetRequiredService<HashVerifier>()
+                    .VerifyBatchAsync(Math.Max(1, o.HashVerifyBatchSize), stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogFailed(log, ex);
+            }
+            if (done == 0)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, o.HashVerifyIdleSeconds)), time, stoppingToken);
+            }
+        }
+    }
+
+    [LoggerMessage(LogLevel.Error, "The hash verification job failed; it tries again shortly.")]
     private static partial void LogFailed(ILogger log, Exception ex);
 }

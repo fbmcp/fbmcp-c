@@ -39,7 +39,8 @@ internal static class InitialSql
             simhash_b3 integer GENERATED ALWAYS AS (((row_simhash >> 0) & 65535)::integer) STORED,
             hash_version smallint NOT NULL,
             hash_ok boolean NULL,
-            embedding_text_id bytea NULL REFERENCES embedding_texts (id) ON DELETE SET NULL,
+            -- No FK constraint: IngestService.EnsureTextsAsync guarantees existence before COPY and RetentionService only deletes unreferenced texts.
+            embedding_text_id bytea NULL,
             CONSTRAINT pk_report_rows PRIMARY KEY (id, received_at)
         ) PARTITION BY RANGE (received_at);
 
@@ -49,14 +50,10 @@ internal static class InitialSql
         CREATE INDEX ix_report_rows_terminal_ts ON report_rows (terminal, ts);
         CREATE INDEX ix_report_rows_archive_file ON report_rows (archive, file);
         CREATE INDEX ix_report_rows_row_hash ON report_rows (row_hash);
-        CREATE INDEX ix_report_rows_simhash_b0 ON report_rows (simhash_b0);
-        CREATE INDEX ix_report_rows_simhash_b1 ON report_rows (simhash_b1);
-        CREATE INDEX ix_report_rows_simhash_b2 ON report_rows (simhash_b2);
-        CREATE INDEX ix_report_rows_simhash_b3 ON report_rows (simhash_b3);
         CREATE INDEX ix_report_rows_hash_failed ON report_rows (run_id) WHERE hash_ok = false;
-        CREATE INDEX ix_report_rows_attrs ON report_rows USING gin (attrs jsonb_path_ops);
-        CREATE INDEX ix_report_rows_fields ON report_rows USING gin (fields jsonb_path_ops);
-        CREATE INDEX ix_report_rows_raw_trgm ON report_rows USING gin (raw gin_trgm_ops);
+        CREATE INDEX ix_report_rows_hash_unverified ON report_rows (id) WHERE hash_ok IS NULL;
+        -- Trigram indexing is placed on deduplicated embedding_texts rather than every raw row.
+        CREATE INDEX ix_embedding_texts_text_trgm ON embedding_texts USING gin (text gin_trgm_ops);
         """;
 
     /// <summary>

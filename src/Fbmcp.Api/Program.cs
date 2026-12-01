@@ -38,11 +38,12 @@ builder.Host.UseWindowsService(o => o.ServiceName = "fbmcp-c");
 // Kestrel: long-polls wait up to 60 s, SSE streams stay open; batches of events, audit entries and rows are large.
 builder.WebHost.ConfigureKestrel(k =>
 {
-    k.Limits.MaxRequestBodySize = 16 * 1024 * 1024;
+    k.Limits.MaxRequestBodySize = 32 * 1024 * 1024;
     k.Limits.KeepAliveTimeout = TimeSpan.FromMinutes(3);
 });
 
 IServiceCollection s = builder.Services;
+s.AddRequestDecompression();
 s.ConfigureHttpJsonOptions(o =>
 {
     o.SerializerOptions.DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull;
@@ -55,6 +56,7 @@ s.Configure<WorkOptions>(builder.Configuration.GetSection(WorkOptions.Section));
 s.Configure<ConfigsOptions>(builder.Configuration.GetSection(ConfigsOptions.Section));
 s.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
 s.Configure<EmbeddingsOptions>(builder.Configuration.GetSection(EmbeddingsOptions.Section));
+s.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.Section));
 
 string connection = builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("ConnectionStrings:Database is not set.");
@@ -65,6 +67,7 @@ s.AddScoped<CredentialService>();
 s.AddScoped<WorkService>();
 s.AddScoped<RunService>();
 s.AddScoped<IngestService>();
+s.AddScoped<HashVerifier>();
 s.AddScoped<AuditChainService>();
 s.AddScoped<EmbeddingIndexer>();
 s.AddScoped<RowSearchService>();
@@ -76,6 +79,7 @@ s.AddSingleton<IEmbedderProvider, OnnxEmbedderProvider>();
 s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
 s.AddHostedService<EmbeddingJob>();
+s.AddHostedService<HashVerificationJob>();
 
 var keycloak = builder.Configuration.GetSection(KeycloakOptions.Section).Get<KeycloakOptions>() ?? new KeycloakOptions();
 s.AddAuthentication()
@@ -117,6 +121,7 @@ if (portalFiles is not null)
 }
 
 app.UseCors();
+app.UseRequestDecompression();
 app.UseAuthentication();
 app.UseAuthorization();
 

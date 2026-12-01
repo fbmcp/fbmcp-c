@@ -1,9 +1,13 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using System.Buffers;
 using System.Globalization;
 using System.IO.Hashing;
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Json;
 
@@ -17,6 +21,100 @@ internal sealed record RowEvent(
 internal static class RowHashes
 {
     public const int Version = 1;
+
+    private static readonly JsonWriterOptions CanonicalWriterOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        Indented = false,
+        SkipValidation = true,
+    };
+
+    /// <summary>SHA-256 (32 bytes) of the canonical JSON of the event, written directly without JsonNode allocations.</summary>
+    public static byte[] RowHashBytes(
+        JsonElement attrs, string? date, string file, string inner, long line, string raw, string terminal, string? time, long? ts,
+        ArrayBufferWriter<byte> scratch)
+    {
+        scratch.ResetWrittenCount();
+        using (var w = new Utf8JsonWriter(scratch, CanonicalWriterOptions))
+        {
+            // Keys are written in exact ordinal order: attrs, date, file, inner, line, raw, terminal, time, ts.
+            w.WriteStartObject();
+            w.WritePropertyName("attrs"u8);
+            CanonicalJson.WriteCanonical(w, attrs);
+            WriteNullableString(w, "date"u8, date);
+            w.WriteString("file"u8, file);
+            w.WriteString("inner"u8, inner);
+            w.WriteNumber("line"u8, line);
+            w.WriteString("raw"u8, raw);
+            w.WriteString("terminal"u8, terminal);
+            WriteNullableString(w, "time"u8, time);
+            if (ts is { } tsVal) w.WriteNumber("ts"u8, tsVal);
+            else w.WriteNull("ts"u8);
+            w.WriteEndObject();
+        }
+        return SHA256.HashData(scratch.WrittenSpan);
+    }
+
+    private static void WriteNullableString(Utf8JsonWriter w, ReadOnlySpan<byte> name, string? value)
+    {
+        if (value is null) w.WriteNull(name);
+        else w.WriteString(name, value);
+    }
+
+    /// <summary>Embedding text directly from a JsonElement without allocating JsonNode trees.</summary>
+    public static string EmbeddingText(
+        JsonElement attrs, string file, string raw, string terminal, Dictionary<string, string>? maskCache = null, int maxLength = 2000)
+    {
+        var parts = new List<string>();
+        if (terminal.Length > 0)
+        {
+            parts.Add("terminal: " + terminal);
+        }
+        string name = FileName(file);
+        if (name.Length > 0)
+        {
+            parts.Add("file: " + name);
+        }
+        if (attrs.ValueKind == JsonValueKind.Object)
+        {
+            var props = new List<JsonProperty>();
+            foreach (JsonProperty p in attrs.EnumerateObject())
+            {
+                props.Add(p);
+            }
+            if (props.Count > 1)
+            {
+                props.Sort(static (a, b) => string.CompareOrdinal(a.Name, b.Name));
+            }
+            for (int i = 0; i < props.Count; i++)
+            {
+                JsonProperty p = props[i];
+                if (p.Value.ValueKind == JsonValueKind.Array)
+                {
+                    var vals = new List<string>();
+                    foreach (JsonElement item in p.Value.EnumerateArray())
+                    {
+                        vals.Add(Masker.MaskCached(ElementText(item), maskCache));
+                    }
+                    parts.Add(p.Name + ": " + string.Join(", ", vals));
+                }
+                else
+                {
+                    parts.Add(p.Name + ": " + Masker.MaskCached(ElementText(p.Value), maskCache));
+                }
+            }
+        }
+        parts.Add(Masker.MaskCached(raw, maskCache));
+        string text = string.Join(" | ", parts);
+        return text.Length <= maxLength ? text : text[..maxLength];
+    }
+
+    private static string ElementText(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.Null or JsonValueKind.Undefined => "",
+        JsonValueKind.String => v.GetString() ?? "",
+        _ => v.GetRawText(),
+    };
 
     /// <summary>SHA-256 (lowercase hex) of the canonical JSON of the event's details.</summary>
     public static string RowHash(RowEvent e)

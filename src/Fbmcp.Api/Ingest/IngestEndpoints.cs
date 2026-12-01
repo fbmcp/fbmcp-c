@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Security.Claims;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Agents;
 using Fbmcp.Api.Auth;
@@ -23,13 +24,27 @@ internal static class IngestEndpoints
     {
         RouteGroupBuilder g = app.MapGroup("/ingest").WithGroupName(Group).RequireAuthorization(Policies.Agent).WithTags("Ingest")
             .WithMetadata(new ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized), new ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
-        g.MapPost("/rows", Rows).WithName("ingestRows");
+        g.MapPost("/rows", Rows).WithName("ingestRows").Accepts<JsonObject>("application/json");
         g.MapPost("/summaries", Summaries).WithName("ingestSummaries");
     }
 
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rows(
-        [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
-        Answer(await ingest.IngestRowsAsync(Claims.AgentOf(user), body, ct));
+        HttpRequest request, ClaimsPrincipal user, IngestService ingest, CancellationToken ct)
+    {
+        JsonDocument doc;
+        try
+        {
+            doc = await JsonDocument.ParseAsync(request.Body, cancellationToken: ct);
+        }
+        catch (JsonException)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = ["invalid json"] });
+        }
+        using (doc)
+        {
+            return Answer(await ingest.IngestRowsAsync(Claims.AgentOf(user), doc.RootElement, ct));
+        }
+    }
 
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Summaries(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>

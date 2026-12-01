@@ -1,12 +1,16 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace Fbmcp.Api.IntegrationTests;
 
@@ -158,4 +162,111 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
         Assert.Equal((RunOrigins.Cycle, "CYC1"), (run.Origin, run.CycleId));
     }
+
+    [Fact]
+    public async Task Gzip_compressed_row_batches_are_ingested()
+    {
+        using HttpClient a = await api.AgentClient("gz-a");
+        string runId = NewRun();
+        JsonObject batch = Rows.Batch(0, Enumerable.Range(1, 80).Select(i => Rows.Detail("gz-a", runId, $"gzip event {i}", line: i)).ToArray());
+        using var ms = new MemoryStream();
+        await using (var gz = new GZipStream(ms, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            await gz.WriteAsync(Encoding.UTF8.GetBytes(batch.ToJsonString()));
+        }
+        using var content = new ByteArrayContent(ms.ToArray());
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+        content.Headers.ContentEncoding.Add("gzip");
+        HttpResponseMessage resp = await a.PostAsync("/ingest/rows", content);
+        Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
+
+        Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal((80L, 0L), (run.RowCount, run.HashMismatchCount));
+    }
+
+    [Fact]
+    public async Task Concurrent_row_batches_for_same_run_ingest_without_deadlock()
+    {
+        using HttpClient a = await api.AgentClient("conc-a");
+        string runId = NewRun();
+        Task<HttpResponseMessage>[] posts = Enumerable.Range(0, 8).Select(req =>
+        {
+            JsonObject[] rows = Enumerable.Range(1, 70)
+                .Select(i => Rows.Detail("conc-a", runId, $"shared timeout {(i % 3) + 1}s on req {req}", line: req * 100 + i))
+                .ToArray();
+            return a.PostAsJsonAsync("/ingest/rows", Rows.Batch(req, rows));
+        }).ToArray();
+
+        HttpResponseMessage[] responses = await Task.WhenAll(posts);
+        Assert.All(responses, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
+
+        Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal((560L, 0L), (run.RowCount, run.HashMismatchCount));
+        Assert.Equal(560L, await TextRowCount(runId));
+    }
+
+    [Fact]
+    public async Task A_batch_does_not_wait_for_another_batch_that_shares_its_texts()
+    {
+        using HttpClient a = await api.AgentClient("wait-a");
+        string runId = NewRun();
+        JsonObject Batch(int request, int line) => Rows.Batch(request, Rows.Detail("wait-a", runId, "text shared by two batches", line: line));
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Batch(0, 1))).StatusCode);
+        // The row with line 999999 stops in the middle of its COPY until the test releases the advisory lock.
+        await api.WithDb(db => db.Database.ExecuteSqlAsync($"""
+            CREATE FUNCTION test_hold_row() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.line = 999999 THEN PERFORM pg_advisory_xact_lock(999999); END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER tr_test_hold_row BEFORE INSERT ON report_rows FOR EACH ROW EXECUTE FUNCTION test_hold_row();
+            """));
+        await using var gate = new NpgsqlConnection(api.ConnectionString);
+        await gate.OpenAsync();
+        await using NpgsqlTransaction hold = await gate.BeginTransactionAsync();
+        await using (var cmd = new NpgsqlCommand("SELECT pg_advisory_xact_lock(999999)", gate, hold))
+        {
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        Task<HttpResponseMessage> held = a.PostAsJsonAsync("/ingest/rows", Batch(1, 999999));
+        Task<HttpResponseMessage>? other = null;
+        try
+        {
+            for (int i = 0; i < 200 && await api.WithDb(AdvisoryWaiters) == 0; i++)
+            {
+                await Task.Delay(50);
+            }
+            Assert.Equal(1, await api.WithDb(AdvisoryWaiters));
+            other = a.PostAsJsonAsync("/ingest/rows", Batch(2, 2));
+            Assert.Same(other, await Task.WhenAny(other, Task.Delay(TimeSpan.FromSeconds(10))));
+            Assert.False(held.IsCompleted);
+        }
+        finally
+        {
+            await hold.RollbackAsync();
+            await held;
+            if (other is not null)
+            {
+                await other;
+            }
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await held).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await other!).StatusCode);
+        Assert.Equal(3L, await TextRowCount(runId));
+    }
+
+    private static Task<int> AdvisoryWaiters(FbmcpDbContext db) =>
+        db.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            """).SingleAsync();
+
+    /// <summary>The summed row counts of the texts the run's rows point at.</summary>
+    private Task<long> TextRowCount(string runId) =>
+        api.WithDb(async db =>
+        {
+            List<byte[]?> ids = await db.ReportRows.Where(r => r.RunId == runId).Select(r => r.EmbeddingTextId).Distinct().ToListAsync();
+            return await db.EmbeddingTexts.Where(t => ids.Contains(t.Id)).SumAsync(t => t.RowCount);
+        });
 }

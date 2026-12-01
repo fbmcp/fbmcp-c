@@ -11,6 +11,33 @@ namespace Fbmcp.Api.Core.Runs;
 /// <summary>Creating and locking runs, and writing summary rows. Callers hold a transaction.</summary>
 internal static class RunStore
 {
+    /// <summary>Inserts the run when it is not there (race-free) and returns its agent id without locking the row.</summary>
+    public static async Task<string> EnsureExistsAsync(FbmcpDbContext db, Run proposed, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO runs (run_id, origin, work_id, cycle_id, agent_id, workflow_id, revision, config_hash,
+                              row_count, hash_mismatch_count, status, last_seq, created_at, first_event_at, last_event_at)
+            VALUES ({proposed.RunId}, {proposed.Origin}, {proposed.WorkId}, {proposed.CycleId}, {proposed.AgentId},
+                    {proposed.WorkflowId}, {proposed.Revision}, {proposed.ConfigHash}, 0, 0, {proposed.Status}, 0,
+                    {proposed.CreatedAt}, {proposed.FirstEventAt}, {proposed.LastEventAt})
+            ON CONFLICT (run_id) DO NOTHING
+            """, ct);
+        return await db.Runs.AsNoTracking().Where(r => r.RunId == proposed.RunId).Select(r => r.AgentId).FirstAsync(ct);
+    }
+
+    /// <summary>Atomically adds ingested row counts at the end of a transaction so concurrent COPYs do not serialize.</summary>
+    public static Task RecordIngestAsync(
+        FbmcpDbContext db, string runId, int rowCount, int hashMismatchCount, long? revision, string configHash, string cycleId, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"""
+            UPDATE runs SET
+                row_count = row_count + {rowCount},
+                hash_mismatch_count = hash_mismatch_count + {hashMismatchCount},
+                revision = COALESCE(revision, {revision}),
+                config_hash = COALESCE(config_hash, {configHash}),
+                cycle_id = CASE WHEN cycle_id IS NULL AND {cycleId} <> '' THEN {cycleId} ELSE cycle_id END
+            WHERE run_id = {runId}
+            """, ct);
+
     /// <summary>Inserts the run when it is not there (race-free), then locks and returns it.</summary>
     public static async Task<Run> EnsureLockedAsync(FbmcpDbContext db, Run proposed, CancellationToken ct)
     {

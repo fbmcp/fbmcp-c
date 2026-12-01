@@ -74,3 +74,14 @@ public sealed class EmbeddingsOptions
     public int MaxTokens { get; set; } = 256;
     public int IdleSeconds { get; set; } = 5;
 }
+
+public sealed class IngestOptions
+{
+    public const string Section = "Ingest";
+
+    /// <summary>When true (default), verify row_hash synchronously on HTTP ingest; when false, store NULL and verify asynchronously.</summary>
+    public bool VerifyHashOnIngest { get; set; } = true;
+
+    public int HashVerifyBatchSize { get; set; } = 2000;
+    public int HashVerifyIdleSeconds { get; set; } = 2;
+}
