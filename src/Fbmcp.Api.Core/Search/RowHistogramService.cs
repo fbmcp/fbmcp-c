@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
-using System.Linq.Expressions;
-using Fbmcp.Api.Data;
-using Microsoft.EntityFrameworkCore;
+using Fbmcp.Api.Core.Segments;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace Fbmcp.Api.Core.Search;
 
@@ -27,9 +27,11 @@ internal sealed record RowHistogram(DateTimeOffset Start, long BucketSeconds, in
 
 /// <summary>
 /// Matched rows counted per time bucket, for the portal's charts below the day level that summaries cover.
-/// The database does the counting, so a range with millions of rows returns only a few hundred numbers.
+/// Whole minutes come from the per-minute rollups (docs/segments.md); only the partial minutes at the edges, buckets
+/// narrower than a minute, and text or attribute filters decode segments. A range with millions of rows returns a
+/// few hundred numbers without reading the rows.
 /// </summary>
-internal sealed class RowHistogramService(FbmcpDbContext db)
+internal sealed class RowHistogramService(SegmentQuery segments)
 {
     public const int MaxBuckets = 2000;
     public const int MaxSeries = 20;
@@ -65,29 +67,41 @@ internal sealed class RowHistogramService(FbmcpDbContext db)
 
         long width = WidthFor(to - from, buckets);
         long widthNs = width * 1_000_000_000L;
+        long fromNs = from.ToUnixTimeMilliseconds() * 1_000_000L;
         // Bucket edges are aligned to the Unix epoch, so they are the same for every request.
-        long startNs = FloorDiv(from.ToUnixTimeMilliseconds() * 1_000_000L, widthNs) * widthNs;
+        long startNs = SegmentFormat.FloorDiv(fromNs, widthNs) * widthNs;
         long endNs = to.ToUnixTimeMilliseconds() * 1_000_000L;
         int n = (int)Math.Max(1, (endNs - startNs + widthNs - 1) / widthNs);
 
-        IQueryable<ReportRow> q = RowSearchService.Apply(db.ReportRows.AsNoTracking(), f with { From = from, To = to })
-            .Where(r => r.EventTs != null);
-        var counts = await q
-            .GroupBy(KeyOf(split, startNs, widthNs))
-            .Select(g => new { g.Key.Bucket, g.Key.Key, Count = g.LongCount() })
-            .ToListAsync(ct);
+        CompiledFilter cf = await segments.CompileAsync(f with { From = from, To = to }, ct);
+        var counts = new Dictionary<string, long[]>(StringComparer.Ordinal);
+        void Add(string key, long bucket, long count)
+        {
+            if (bucket < 0 || bucket >= n) return;
+            lock (counts)
+            {
+                if (!counts.TryGetValue(key, out long[]? values)) counts[key] = values = new long[n];
+                values[bucket] += count;
+            }
+        }
+
+        if (!cf.Nothing)
+        {
+            long innerFrom = CeilMinute(fromNs), innerTo = SegmentFormat.MinuteOf(endNs) * SegmentFormat.NsPerMinute;
+            if (!cf.HasRowFilter && width >= 60 && innerFrom < innerTo)
+            {
+                await RollupsAsync(cf, split, startNs, widthNs, innerFrom, innerTo, Add, ct);
+                if (fromNs < innerFrom) await DecodeAsync(cf.WithTime(fromNs, innerFrom), split, startNs, widthNs, Add, ct);
+                if (innerTo < endNs) await DecodeAsync(cf.WithTime(innerTo, endNs), split, startNs, widthNs, Add, ct);
+            }
+            else
+            {
+                await DecodeAsync(cf, split, startNs, widthNs, Add, ct);
+            }
+        }
 
         var series = counts
-            .GroupBy(c => c.Key)
-            .Select(g =>
-            {
-                long[] values = new long[n];
-                foreach (var c in g)
-                {
-                    if (c.Bucket >= 0 && c.Bucket < n) values[c.Bucket] += c.Count;
-                }
-                return new HistogramSeries(split == HistogramSplit.None ? null : g.Key, values.Sum(), values);
-            })
+            .Select(c => new HistogramSeries(split == HistogramSplit.None ? null : c.Key, c.Value.Sum(), c.Value))
             .OrderByDescending(s => s.Total).ThenBy(s => s.Key, StringComparer.Ordinal)
             .ToList();
 
@@ -105,16 +119,75 @@ internal sealed class RowHistogramService(FbmcpDbContext db)
             series.Sum(s => s.Total), series);
     }
 
-    private sealed record BucketKey(long Bucket, string Key);
+    internal static long CeilMinute(long ns) => -SegmentFormat.FloorDiv(-ns, SegmentFormat.NsPerMinute) * SegmentFormat.NsPerMinute;
 
-    private static Expression<Func<ReportRow, BucketKey>> KeyOf(HistogramSplit split, long startNs, long widthNs) => split switch
+    private async Task RollupsAsync(
+        CompiledFilter cf, HistogramSplit split, long startNs, long widthNs, long fromNs, long toNs,
+        Action<string, long, long> add, CancellationToken ct)
     {
-        HistogramSplit.Terminal => r => new BucketKey((r.EventTs!.Value - startNs) / widthNs, r.Terminal),
-        HistogramSplit.Workflow => r => new BucketKey((r.EventTs!.Value - startNs) / widthNs, r.Workflow),
-        HistogramSplit.Archive => r => new BucketKey((r.EventTs!.Value - startNs) / widthNs, r.Archive),
-        HistogramSplit.File => r => new BucketKey((r.EventTs!.Value - startNs) / widthNs, r.File),
-        _ => r => new BucketKey((r.EventTs!.Value - startNs) / widthNs, ""),
-    };
+        RowFilter f = cf.Filter;
+        string key = split switch
+        {
+            HistogramSplit.Terminal => "src.terminal",
+            HistogramSplit.Archive => "src.archive",
+            HistogramSplit.File => "src.file",
+            HistogramSplit.Workflow => "r.workflow::text",
+            _ => "''",
+        };
+        NpgsqlConnection conn = await segments.ConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand { Connection = conn };
+        string P(object v, NpgsqlDbType t)
+        {
+            cmd.Parameters.Add(new NpgsqlParameter { Value = v, NpgsqlDbType = t });
+            return "$" + cmd.Parameters.Count;
+        }
+        var where = new System.Text.StringBuilder();
+        where.Append("r.minute >= ").Append(P(fromNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint))
+             .Append(" AND r.minute < ").Append(P(toNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint));
+        if (f.RunId is not null) where.Append(" AND r.run_id = ").Append(P(f.RunId, NpgsqlDbType.Char));
+        if (f.Workflow is not null) where.Append(" AND r.workflow = ").Append(P(f.Workflow, NpgsqlDbType.Varchar));
+        if (cf.SourceKeys is not null) where.Append(" AND r.source_key = ANY(").Append(P(cf.SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');
+        string bucket = $"(r.minute * {SegmentFormat.NsPerMinute} - {P(startNs, NpgsqlDbType.Bigint)}) / {P(widthNs, NpgsqlDbType.Bigint)}";
+#pragma warning disable CA2100 // Built from constants and numbered parameters only.
+        cmd.CommandText = $"""
+            SELECT {bucket} AS b, {key} AS k, sum(r.n)::bigint
+            FROM row_rollup_1m r {(split is HistogramSplit.Terminal or HistogramSplit.Archive or HistogramSplit.File ? "JOIN sources src ON src.source_key = r.source_key" : "")}
+            WHERE {where} GROUP BY 1, 2
+            """;
+#pragma warning restore CA2100
+        await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct)) add(r.GetString(1), r.GetInt64(0), r.GetInt64(2));
+    }
 
-    private static long FloorDiv(long a, long b) => a / b - (a % b != 0 && (a < 0) != (b < 0) ? 1 : 0);
+    private async Task DecodeAsync(
+        CompiledFilter cf, HistogramSplit split, long startNs, long widthNs, Action<string, long, long> add, CancellationToken ct)
+    {
+        var keys = new Dictionary<int, string>();
+        if (split is HistogramSplit.Terminal or HistogramSplit.Archive or HistogramSplit.File)
+        {
+            await segments.Catalog.LoadSourcesAsync(await segments.ConnectionAsync(ct), ct);
+        }
+        await segments.ScanAsync(cf, null, _ => true, (s, d) =>
+        {
+            SourceKey? src = split is HistogramSplit.Terminal or HistogramSplit.Archive or HistogramSplit.File ? segments.Catalog.Source(s.SourceKey) : null;
+            string key = split switch
+            {
+                HistogramSplit.Terminal => src?.Terminal ?? "",
+                HistogramSplit.Archive => src?.Archive ?? "",
+                HistogramSplit.File => src?.File ?? "",
+                HistogramSplit.Workflow => s.Workflow,
+                _ => "",
+            };
+            int[] idx = cf.AttrIndex(d!);
+            var local = new Dictionary<long, long>();
+            for (int i = 0; i < d!.Count; i++)
+            {
+                if (!d.HasTime(i) || !cf.Matches(d, i, idx)) continue;
+                long b = SegmentFormat.FloorDiv(d.Ts(i) - startNs, widthNs);
+                local[b] = local.GetValueOrDefault(b) + 1;
+            }
+            foreach ((long b, long c) in local) add(key, b, c);
+            return true;
+        }, ct);
+    }
 }

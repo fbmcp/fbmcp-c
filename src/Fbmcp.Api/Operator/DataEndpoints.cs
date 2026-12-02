@@ -65,8 +65,8 @@ internal static class DataEndpoints
         return TypedResults.Ok(new PageOf<RowDto>(items.Select(r => RowDto.From(r)).ToList(), q.P, q.Size, total));
     }
 
-    private static async Task<Results<Ok<RowHistogramDto>, ValidationProblem>> Histogram(
-        [AsParameters] RowHistogramQuery q, RowHistogramService histograms, CancellationToken ct)
+    private static async Task<Results<Ok<RowHistogramDto>, ValidationProblem, StatusCodeHttpResult>> Histogram(
+        [AsParameters] RowHistogramQuery q, RowHistogramService histograms, ChartCache cache, HttpContext http, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (q.From is null) errors["from"] = ["required"];
@@ -86,13 +86,18 @@ internal static class DataEndpoints
         if (split is null) errors["by"] = ["terminal, workflow, archive, file or empty"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
-        RowHistogram h = await histograms.CountAsync(q.ToFilter(), q.Buckets ?? 200, split!.Value, q.MaxSeries ?? 8, ct);
-        return TypedResults.Ok(new RowHistogramDto(h.Start, h.BucketSeconds, h.Buckets, h.Total,
-            h.Series.Select(s => new HistogramSeriesDto(s.Key, s.Total, s.Counts)).ToList()));
+        string etag = cache.ETag(http.Request);
+        if (ChartCache.NotModified(http, etag)) return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+        return TypedResults.Ok(await cache.GetAsync(etag, async () =>
+        {
+            RowHistogram h = await histograms.CountAsync(q.ToFilter(), q.Buckets ?? 200, split!.Value, q.MaxSeries ?? 8, ct);
+            return new RowHistogramDto(h.Start, h.BucketSeconds, h.Buckets, h.Total,
+                h.Series.Select(s => new HistogramSeriesDto(s.Key, s.Total, s.Counts)).ToList());
+        }));
     }
 
-    private static async Task<Results<Ok<RowSeriesDto>, ValidationProblem>> Series(
-        [AsParameters] RowSeriesQuery q, RowSeriesService series, CancellationToken ct)
+    private static async Task<Results<Ok<RowSeriesDto>, ValidationProblem, StatusCodeHttpResult>> Series(
+        [AsParameters] RowSeriesQuery q, RowSeriesService series, ChartCache cache, HttpContext http, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (q.From is null) errors["from"] = ["required"];
@@ -102,8 +107,13 @@ internal static class DataEndpoints
         if (q.Buckets is < 1 or > RowSeriesService.MaxBuckets) errors["buckets"] = [$"1-{RowSeriesService.MaxBuckets}"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
-        RowSeries s = await series.ReadAsync(q.ToFilter(), q.Attr!, q.Buckets ?? 400, ct);
-        return TypedResults.Ok(new RowSeriesDto(s.Start, s.BucketSeconds, s.Buckets, s.Total, s.Counts, s.Min, s.Max, s.Avg, s.First, s.Last));
+        string etag = cache.ETag(http.Request);
+        if (ChartCache.NotModified(http, etag)) return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+        return TypedResults.Ok(await cache.GetAsync(etag, async () =>
+        {
+            RowSeries s = await series.ReadAsync(q.ToFilter(), q.Attr!, q.Buckets ?? 400, ct);
+            return new RowSeriesDto(s.Start, s.BucketSeconds, s.Buckets, s.Total, s.Counts, s.Min, s.Max, s.Avg, s.First, s.Last);
+        }));
     }
 
     private static async Task<Results<Ok<RowDto>, NotFound>> GetRow(long id, RowSearchService search, CancellationToken ct) =>

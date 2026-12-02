@@ -30,14 +30,19 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
         }
         if (o.RunResultsDays > 0)
         {
-            // Finished runs only; their events, rows, summaries and ingest records go with them (cascade).
+            // Finished runs only; their events, summaries and ingest records go with them (cascade). Their rows have
+            // no foreign key (it cost 6.1 µs per stored row), so they are deleted here, in the same statement.
             DateTimeOffset before = now.AddDays(-o.RunResultsDays);
             runs = await InBatches(() => db.Database.ExecuteSqlAsync($"""
-                DELETE FROM runs WHERE run_id IN (
+                WITH doomed AS (
                     SELECT r.run_id FROM runs r
                     WHERE COALESCE(r.finished_at, r.last_event_at, r.created_at) < {before}
                       AND NOT EXISTS (SELECT 1 FROM work_items w WHERE w.work_id = r.work_id AND w.status = 'claimed')
-                    LIMIT {Batch})
+                    LIMIT {Batch}),
+                s AS (DELETE FROM row_segments WHERE run_id IN (SELECT run_id FROM doomed)),
+                c AS (DELETE FROM row_rollup_1m WHERE run_id IN (SELECT run_id FROM doomed)),
+                v AS (DELETE FROM row_rollup_num_1m WHERE run_id IN (SELECT run_id FROM doomed))
+                DELETE FROM runs WHERE run_id IN (SELECT run_id FROM doomed)
                 """, ct));
         }
         if (o.SummariesDays > 0)

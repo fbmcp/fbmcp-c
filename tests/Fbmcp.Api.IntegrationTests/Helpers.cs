@@ -5,6 +5,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.IntegrationTests;
 
@@ -58,4 +59,8 @@ internal static class Helpers
     }
 
     public static string S(this JsonNode? n) => n!.GetValue<string>();
+
+    /// <summary>The rows stored for a run, counted from its segments.</summary>
+    public static Task<int> StoredRows(Fbmcp.Api.Data.FbmcpDbContext db, string runId) =>
+        db.Database.SqlQuery<int>($"SELECT COALESCE(sum(row_count), 0)::int AS \"Value\" FROM row_segments WHERE run_id = {runId}").SingleAsync();
 }

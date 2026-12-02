@@ -55,3 +55,14 @@ public sealed class RetentionOptions
     /// <summary>How often the maintenance job (partitions, retention) runs.</summary>
     public int IntervalHours { get; set; } = 24;
 }
+
+public sealed class IngestOptions
+{
+    public const string Section = "Ingest";
+
+    /// <summary>
+    /// Concurrent COPY sessions. Four sessions used only 2.3-2.5 cores in the probe (docs/plan.md 12), so more
+    /// mostly add contention; requests beyond this wait.
+    /// </summary>
+    public int Writers { get; set; } = 4;
+}

@@ -14,24 +14,18 @@ namespace Fbmcp.Api.IntegrationTests;
 public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     [Fact]
-    public async Task Partitions_exist_for_today_and_the_next_two_months()
+    public async Task Ingest_creates_the_month_of_partitions_of_an_event_day()
     {
-        DateTime now = DateTime.UtcNow;
-        var today = new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Utc);
-        // The maintenance job creates the partitions one by one after startup, so wait for the last one.
-        List<string> names = [];
-        for (int i = 0; i < 100 && !names.Contains(PartitionService.Name(today.AddMonths(2))); i++)
-        {
-            if (i > 0)
-            {
-                await Task.Delay(100);
-            }
-            names = await api.WithDb(db => db.Database.SqlQueryRaw<string>(
-                "SELECT relname AS \"Value\" FROM pg_class WHERE relname ~ '^report_rows_p[0-9]{{8}}$' ORDER BY 1").ToListAsync());
-        }
-        Assert.Contains(PartitionService.Name(today), names);
-        Assert.Contains(PartitionService.Name(today.AddDays(1)), names);
-        Assert.Contains(PartitionService.Name(today.AddMonths(2)), names);
+        using HttpClient a = await api.AgentClient("part-a");
+        string runId = Ids.NewUlid(DateTimeOffset.UtcNow);
+        const long March3 = 1551571200000000000; // 2019-03-03T00:00:00Z
+        Assert.Equal(System.Net.HttpStatusCode.NoContent,
+            (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("part-a", runId, "old line", ts: March3)))).StatusCode);
+        List<string> names = await api.WithDb(db => db.Database.SqlQueryRaw<string>(
+            "SELECT relname AS \"Value\" FROM pg_class WHERE relname ~ '^row_segments_p201903[0-9]{{2}}$' ORDER BY 1").ToListAsync());
+        Assert.Equal(31, names.Count);
+        Assert.Equal("row_segments_p20190301", names[0]);
+        Assert.Equal(1, await api.WithDb(db => Helpers.StoredRows(db, runId)));
     }
 
     [Fact]
@@ -60,7 +54,7 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
         Assert.True(r.RunEvents >= 1);
         Assert.Equal(2, r.AuditEntries);
         Assert.Equal(0, await api.WithDb(db => db.RunEvents.CountAsync(e => e.RunId == runId)));
-        Assert.Equal(1, await api.WithDb(db => db.ReportRows.CountAsync(x => x.RunId == runId)));
+        Assert.Equal(1, await api.WithDb(db => Helpers.StoredRows(db, runId)));
         Assert.Equal(2, await api.WithDb(db => db.AuditChains.Where(c => c.AgentId == "ret-a").Select(c => c.VerifiedThroughSeq).FirstAsync()));
     }
 
@@ -68,11 +62,11 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
     public async Task Old_row_partitions_are_dropped_whole()
     {
         await api.WithDb(db => db.Database.ExecuteSqlRawAsync(
-            "CREATE TABLE report_rows_p20200131 PARTITION OF report_rows FOR VALUES FROM ('2020-01-31T00:00:00Z') TO ('2020-02-01T00:00:00Z');" +
-            "CREATE TABLE report_rows_p20200201 PARTITION OF report_rows FOR VALUES FROM ('2020-02-01T00:00:00Z') TO ('2020-02-02T00:00:00Z')"));
+            "CREATE TABLE row_segments_p20200131 PARTITION OF row_segments FOR VALUES FROM ('2020-01-31') TO ('2020-02-01');" +
+            "CREATE TABLE row_segments_p20200201 PARTITION OF row_segments FOR VALUES FROM ('2020-02-01') TO ('2020-02-02')"));
         IReadOnlyList<string> dropped = await api.WithScope(sp => sp.GetRequiredService<PartitionService>()
             .DropBeforeAsync(new DateTimeOffset(2020, 3, 1, 0, 0, 0, TimeSpan.Zero), default));
-        Assert.Equal(["report_rows_p20200131", "report_rows_p20200201"], dropped);
+        Assert.Equal(["row_segments_p20200131", "row_segments_p20200201"], dropped);
     }
 
     [Fact]

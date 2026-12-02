@@ -41,7 +41,7 @@ internal sealed partial class LeaseExpiryJob(IServiceScopeFactory scopes, TimePr
     private static partial void LogFailed(ILogger log, Exception ex);
 }
 
-/// <summary>Partitions of report_rows and retention (docs/plan.md 4.4 and 5.7). Runs at startup, then every IntervalHours.</summary>
+/// <summary>Statistics of the segment store and retention (docs/plan.md 1.5 and 5.7). Runs at startup, then every IntervalHours.</summary>
 internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<RetentionOptions> options, ILogger<MaintenanceJob> log)
     : BackgroundService
 {
@@ -53,7 +53,7 @@ internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimePr
             try
             {
                 await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<PartitionService>().EnsureAsync(2, stoppingToken);
+                await scope.ServiceProvider.GetRequiredService<PartitionService>().AnalyzeAsync(stoppingToken);
                 RetentionReport r = await scope.ServiceProvider.GetRequiredService<RetentionService>().RunAsync(stoppingToken);
                 LogRetention(log, r.RunEvents, r.Runs, r.Summaries, r.AuditEntries, r.Partitions.Count);
             }

@@ -90,16 +90,24 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", batch)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", batch)).StatusCode); // fbmdr retried.
 
-        List<ReportRow> rows = await api.WithDb(db => db.ReportRows.AsNoTracking().Where(r => r.RunId == runId).OrderBy(r => r.Line).ToListAsync());
-        Assert.Equal(3, rows.Count);
-        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1796032800), rows[0].Ts);
-        Assert.Contains("\"msg\"", rows[0].Attrs, StringComparison.Ordinal);
-        Assert.Contains("\"level\"", rows[0].Attrs, StringComparison.Ordinal);
-
+        Assert.Equal(3, await api.WithDb(db => Helpers.StoredRows(db, runId)));
         Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
         Assert.Equal((RunOrigins.Local, 3L, RunStatus.Unknown), (run.Origin, run.RowCount, run.Status));
 
+        // Rows come back from their segment as they were sent.
         using HttpClient viewer = api.PortalClient("viewer");
+        JsonObject page = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}&size=10"))!;
+        JsonArray items = page["items"]!.AsArray();
+        Assert.Equal(3, page["total"]!.GetValue<int>());
+        JsonObject first = items.Select(i => i!.AsObject()).Single(i => i["line"]!.GetValue<long>() == 1);
+        Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1796032800), first["ts"]!.GetValue<DateTimeOffset>());
+        Assert.Equal("timeout after 30s", first["raw"]!.GetValue<string>());
+        Assert.Equal("ERROR", first["attrs"]!["level"]!.GetValue<string>());
+        Assert.Equal("timeout after 30s", first["attrs"]!["msg"]!.GetValue<string>());
+        Assert.Equal(("T42", "/data/in/a.zip", "logs/app.log"), (first["terminal"]!.GetValue<string>(), first["archive"]!.GetValue<string>(), first["file"]!.GetValue<string>()));
+        JsonObject one = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/{first["id"]!.GetValue<long>()}"))!;
+        Assert.Equal("timeout after 30s", one["raw"]!.GetValue<string>());
+
         JsonObject byAttr = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}&attrs={Uri.EscapeDataString("{\"level\":\"ERROR\"}")}&text=TIMEOUT"))!;
         Assert.Equal(2, byAttr["total"]!.GetValue<int>());
     }
@@ -354,14 +362,14 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         string runId = NewRun();
         JsonObject Batch(int request, int line) => Rows.Batch(request, Rows.Detail("wait-a", runId, "line of one run", line: line));
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Batch(0, 1))).StatusCode);
-        // The row with line 999999 stops in the middle of its COPY until the test releases the advisory lock.
+        // Request 1 stops in the middle of its COPY until the test releases the advisory lock.
         await api.WithDb(db => db.Database.ExecuteSqlAsync($"""
             CREATE FUNCTION test_hold_row() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
-                IF NEW.line = 999999 THEN PERFORM pg_advisory_xact_lock(999999); END IF;
+                IF NEW.request = 1 THEN PERFORM pg_advisory_xact_lock(999999); END IF;
                 RETURN NEW;
             END $$;
-            CREATE TRIGGER tr_test_hold_row BEFORE INSERT ON report_rows FOR EACH ROW EXECUTE FUNCTION test_hold_row();
+            CREATE TRIGGER tr_test_hold_row BEFORE INSERT ON row_segments FOR EACH ROW EXECUTE FUNCTION test_hold_row();
             """));
         await using var gate = new NpgsqlConnection(api.ConnectionString);
         await gate.OpenAsync();
@@ -395,7 +403,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         }
         Assert.Equal(HttpStatusCode.NoContent, (await held).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await other!).StatusCode);
-        Assert.Equal(3, await api.WithDb(db => db.ReportRows.CountAsync(r => r.RunId == runId)));
+        Assert.Equal(3, await api.WithDb(db => Helpers.StoredRows(db, runId)));
     }
 
     private static Task<int> AdvisoryWaiters(FbmcpDbContext db) =>

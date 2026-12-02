@@ -7,14 +7,15 @@ using System.Text.Json.Nodes;
 using Fbmcp.Api.Agents;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Ingest;
+using Fbmcp.Api.Core.Segments;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Fbmcp.Api.Ingest;
 
 /// <summary>
-/// Rows and summaries from fbmdr's http reporter (Q14, docs/plan.md 5.8), with the agent's own token.
-/// The body is {"request": n, "rows": [...]}, made by the reporter's body template.
+/// Rows and summaries from the agent (Q14, docs/plan.md 5.8), with the agent's own token. Rows come as segments
+/// (/ingest/segments) or, from fbmdr's http reporter, as {"request": n, "rows": [...]} (/ingest/rows).
 /// </summary>
 internal static class IngestEndpoints
 {
@@ -26,6 +27,7 @@ internal static class IngestEndpoints
             .WithMetadata(new ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized), new ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
         g.MapPost("/rows", Rows).WithName("ingestRows").Accepts<JsonObject>("application/json");
         g.MapPost("/summaries", Summaries).WithName("ingestSummaries");
+        g.MapPost("/segments", Segments).WithName("ingestSegments").Accepts<byte[]>(SegmentFormat.MediaType);
     }
 
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rows(
@@ -45,6 +47,17 @@ internal static class IngestEndpoints
             return Answer(await ingest.IngestRowsAsync(Claims.AgentOf(user), doc.RootElement, ct));
         }
     }
+
+    /// <summary>The agent's compressed segments (docs/segments.md): stored as they arrive, never parsed as JSON.</summary>
+    private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Segments(
+        HttpRequest request, ClaimsPrincipal user, IngestService ingest, CancellationToken ct)
+    {
+        using var body = new MemoryStream(request.ContentLength is > 0 and < MaxSegmentBody ? (int)request.ContentLength : 1 << 16);
+        await request.Body.CopyToAsync(body, ct);
+        return Answer(await ingest.IngestSegmentsAsync(Claims.AgentOf(user), body.GetBuffer().AsMemory(0, (int)body.Length), ct));
+    }
+
+    private const int MaxSegmentBody = 32 * 1024 * 1024;
 
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Summaries(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>

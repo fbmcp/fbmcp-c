@@ -9,6 +9,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Runs;
+using Fbmcp.Api.Core.Segments;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -30,10 +31,11 @@ internal enum IngestOutcome
 internal sealed record IngestResult(IngestOutcome Outcome, int Rows = 0, string? Error = null);
 
 /// <summary>
-/// Rows and summaries sent by fbmdr's http reporter (Q14, docs/plan.md 5.8). One request holds the
-/// rows of one run; it is stored whole or not at all, and a repeated request changes nothing.
+/// Rows and summaries from the agent (Q14, docs/plan.md 5.8). Rows arrive as segments (docs/segments.md) or, from
+/// fbmdr's http reporter, as JSON that is turned into segments here. One request holds the rows of one run; it is
+/// stored whole or not at all, and a repeated request changes nothing.
 /// </summary>
-internal sealed class IngestService(FbmcpDbContext db, TimeProvider time)
+internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, SegmentCatalog catalog)
 {
     /// <summary>The run columns on every detail and summary row (fbmcp-w's ReportColumns.Run).</summary>
     private static readonly string[] RunColumns = ["instance", "cycle_id", "backup_dir", "workflow", "workflow_revision", "config_hash", "run_id"];
@@ -46,78 +48,155 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time)
 
     private static readonly HashSet<string> SummaryKnown = new([.. RunColumns, "matched", "first_ts", "last_ts"], StringComparer.Ordinal);
 
-    private static readonly JsonWriterOptions AttrsWriterOptions = new()
+    /// <summary>/ingest/segments: the agent's own encoding, stored as it arrives.</summary>
+    public async Task<IngestResult> IngestSegmentsAsync(string agentId, ReadOnlyMemory<byte> body, CancellationToken ct)
     {
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        Indented = false,
-        SkipValidation = true,
-    };
+        (SegmentRequestHeader? header, List<SegmentMeta>? segments, string? error) = SegmentRequest.Read(body.Span);
+        if (header is null || segments is null)
+        {
+            return new IngestResult(IngestOutcome.Invalid, Error: error);
+        }
+        if (header.Instance != agentId)
+        {
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the request's instance is not this agent");
+        }
+        return await StoreAsync(header, segments, IngestKinds.Segments, agentId, time.GetUtcNow(), ct);
+    }
 
-    /// <summary>/ingest/rows, read with JsonElement so no JsonNode tree is built.</summary>
+    /// <summary>/ingest/rows, read with JsonElement so no JsonNode tree is built, then stored as segments.</summary>
     public async Task<IngestResult> IngestRowsAsync(string agentId, JsonElement body, CancellationToken ct)
     {
         if (ParseElementBatch(body, agentId) is not { } batch)
         {
             return InvalidElement(body, agentId);
         }
-        DateTimeOffset now = time.GetUtcNow();
-        int count = batch.Rows.Count;
-        var parsedRows = new ReportRow?[count];
-
-        void ProcessRange(int start, int end)
+        List<SegmentMeta>? segments = ToSegments(batch.Rows);
+        if (segments is null)
         {
-            var attrsScratch = new ArrayBufferWriter<byte>(1024);
-            for (int i = start; i < end; i++)
-            {
-                parsedRows[i] = ToRowFromElement(batch.Rows[i], batch, now, attrsScratch);
-            }
+            return new IngestResult(IngestOutcome.Invalid, Error: "a row is missing a standard column");
         }
-
-        if (count >= 64)
-        {
-            Parallel.ForEach(Partitioner.Create(0, count), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount },
-                range => ProcessRange(range.Item1, range.Item2));
-        }
-        else
-        {
-            ProcessRange(0, count);
-        }
-
-        return await CommitRowsAsync(batch.RunId, batch.Request, batch.Workflow, batch.Revision, batch.ConfigHash, batch.CycleId, agentId, now, parsedRows, ct);
+        var header = new SegmentRequestHeader(batch.Request, batch.RunId, agentId, batch.CycleId, batch.BackupDir,
+            batch.Workflow, batch.Revision, batch.ConfigHash);
+        return await StoreAsync(header, segments, IngestKinds.Rows, agentId, time.GetUtcNow(), ct);
     }
 
-    private async Task<IngestResult> CommitRowsAsync(
-        string runId, long request, string workflow, long? revision, string configHash, string cycleId,
-        string agentId, DateTimeOffset now, ReportRow?[] parsedRows, CancellationToken ct)
+    private async Task<IngestResult> StoreAsync(
+        SegmentRequestHeader h, List<SegmentMeta> segments, string kind, string agentId, DateTimeOffset now, CancellationToken ct)
     {
-        int count = parsedRows.Length;
-        var rows = new List<ReportRow>(count);
-        for (int i = 0; i < count; i++)
-        {
-            if (parsedRows[i] is not { } item)
-            {
-                return new IngestResult(IngestOutcome.Invalid, Error: "a row is missing a standard column");
-            }
-            rows.Add(item);
-        }
-
-        // Check run ownership outside the COPY transaction so concurrent HTTP batches for the same run can COPY in parallel.
-        if (!await EnsureRunOwnedAsync(runId, workflow, revision, configHash, cycleId, agentId, now, ct))
+        // Run ownership is checked once per request, outside the COPY transaction; there is no per-row foreign key.
+        if (!await EnsureRunOwnedAsync(h.RunId, h.Workflow, h.Revision, h.ConfigHash, h.CycleId, agentId, now, ct))
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent");
         }
+        await db.Database.OpenConnectionAsync(ct);
+        var conn = (NpgsqlConnection)db.Database.GetDbConnection();
+        int[] sourceKeys = await catalog.KeysAsync(conn,
+            [.. segments.Select(m => new SourceKey(m.Terminal, m.Archive, m.InnerArchive, m.File))], ct);
+        await catalog.EnsureDaysAsync(conn, segments.Select(m => m.EventDay), ct);
+        long[] ids = await SegmentStore.NextIdsAsync(conn, segments.Count, ct);
+        int rows = segments.Sum(m => m.Rows);
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (!await ClaimRequestAsync(runId, request, IngestKinds.Rows, rows.Count, now, ct))
+        await catalog.Writers.WaitAsync(ct);
+        try
         {
-            return new IngestResult(IngestOutcome.Duplicate);
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            if (!await ClaimRequestAsync(h.RunId, h.Request, kind, rows, now, ct))
+            {
+                return new IngestResult(IngestOutcome.Duplicate);
+            }
+            await SegmentStore.CopyAsync(conn, h, segments, ids, sourceKeys, now, ct);
+            await RunStore.RecordIngestAsync(db, h.RunId, rows, h.Revision, h.ConfigHash, h.CycleId, ct);
+            await tx.CommitAsync(ct);
         }
+        finally
+        {
+            catalog.Writers.Release();
+        }
+        catalog.Bump();
+        return new IngestResult(IngestOutcome.Stored, rows);
+    }
 
-        await CopyRowsAsync(rows, ct);
+    /// <summary>
+    /// JSON rows as segments: consecutive rows of one source, up to 1,000 and one UTC day each. Null when a row
+    /// lacks raw or line.
+    /// </summary>
+    internal static List<SegmentMeta>? ToSegments(IReadOnlyList<JsonElement> rows)
+    {
+        var parsed = new List<JsonRow>(rows.Count);
+        foreach (JsonElement r in rows)
+        {
+            if (JsonRow.Parse(r) is not { } row) return null;
+            parsed.Add(row);
+        }
+        var segments = new List<SegmentMeta>();
+        int start = 0;
+        while (start < parsed.Count)
+        {
+            JsonRow first = parsed[start];
+            int end = start + 1;
+            long? day = first.Ts is { } t0 ? SegmentFormat.DayOf(t0) : null;
+            while (end < parsed.Count && end - start < SegmentFormat.MaxRows && parsed[end].Source == first.Source)
+            {
+                if (parsed[end].Ts is { } t)
+                {
+                    long d = SegmentFormat.DayOf(t);
+                    if (day is { } known && known != d) break;
+                    day = d;
+                }
+                end++;
+            }
+            string[] attrs = [.. parsed.Skip(start).Take(end - start).SelectMany(r => r.Attrs.Keys).Distinct().Order(StringComparer.Ordinal)];
+            var builder = new SegmentBuilder(attrs);
+            var values = new AttrValueBox[attrs.Length];
+            for (int i = start; i < end; i++)
+            {
+                JsonRow r = parsed[i];
+                for (int a = 0; a < attrs.Length; a++)
+                {
+                    values[a] = r.Attrs.TryGetValue(attrs[a], out AttrValueBox v) ? v : AttrValueBox.Null;
+                }
+                builder.Add(r.Ts is not null, r.Ts ?? 0, r.Line, 0, r.Raw, values);
+            }
+            segments.Add(builder.Finish(first.Source.Terminal, first.Source.Archive, first.Source.InnerArchive, first.Source.File));
+            start = end;
+        }
+        return segments;
+    }
 
-        await RunStore.RecordIngestAsync(db, runId, rows.Count, revision, configHash, cycleId, ct);
-        await tx.CommitAsync(ct);
-        return new IngestResult(IngestOutcome.Stored, rows.Count);
+    private sealed record JsonRow(SourceKey Source, long Line, byte[] Raw, long? Ts, Dictionary<string, AttrValueBox> Attrs)
+    {
+        public static JsonRow? Parse(JsonElement r)
+        {
+            string? raw = null;
+            long? line = null;
+            long? ts = null;
+            string terminal = "", archive = "", inner = "", file = "";
+            var attrs = new Dictionary<string, AttrValueBox>(StringComparer.Ordinal);
+            foreach (JsonProperty p in r.EnumerateObject())
+            {
+                switch (p.Name)
+                {
+                    case "raw": raw = ElementString(p.Value); break;
+                    case "line": line = ElementLong(p.Value); break;
+                    case "event_ts": ts = ElementLong(p.Value); break;
+                    case "terminal": terminal = ElementString(p.Value) ?? ""; break;
+                    case "archive": archive = ElementString(p.Value) ?? ""; break;
+                    case "file": file = ElementString(p.Value) ?? ""; break;
+                    case "inner_archive": inner = ElementString(p.Value) ?? ""; break;
+                    default:
+                        if (Standard.Contains(p.Name)) break;
+                        attrs[p.Name] = p.Value.ValueKind switch
+                        {
+                            JsonValueKind.Null or JsonValueKind.Undefined => AttrValueBox.Null,
+                            JsonValueKind.String => new AttrValueBox(SegmentFormat.TagString, Encoding.UTF8.GetBytes(p.Value.GetString()!)),
+                            _ => new AttrValueBox(SegmentFormat.TagJson, Encoding.UTF8.GetBytes(p.Value.GetRawText())),
+                        };
+                        break;
+                }
+            }
+            return raw is null || line is null ? null
+                : new JsonRow(new SourceKey(terminal, archive, inner, file), line.Value, Encoding.UTF8.GetBytes(raw), ts, attrs);
+        }
     }
 
     public async Task<IngestResult> IngestSummariesAsync(string agentId, JsonObject body, CancellationToken ct)
@@ -243,7 +322,7 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time)
             ON CONFLICT DO NOTHING
             """, ct) == 1;
 
-    private sealed record ElementBatch(long Request, string RunId, List<JsonElement> Rows, string Workflow, long? Revision, string ConfigHash, string CycleId);
+    private sealed record ElementBatch(long Request, string RunId, List<JsonElement> Rows, string Workflow, long? Revision, string ConfigHash, string CycleId, string BackupDir);
 
     private static ElementBatch? ParseElementBatch(JsonElement body, string agentId)
     {
@@ -272,7 +351,7 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time)
         }
         JsonElement first = rows[0];
         return new ElementBatch(request, runId!, rows, PropString(first, "workflow") ?? "", PropLong(first, "workflow_revision"),
-            PropString(first, "config_hash") ?? "", PropString(first, "cycle_id") ?? "");
+            PropString(first, "config_hash") ?? "", PropString(first, "cycle_id") ?? "", PropString(first, "backup_dir") ?? "");
     }
 
     private static IngestResult InvalidElement(JsonElement body, string agentId)
@@ -290,153 +369,23 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time)
         return new IngestResult(IngestOutcome.Invalid, Error: "the body must be {\"request\": n, \"rows\": [...]} with rows of one run of this agent");
     }
 
-    private static ReportRow? ToRowFromElement(JsonElement r, ElementBatch b, DateTimeOffset now, ArrayBufferWriter<byte> attrsScratch)
-    {
-        string? raw = null;
-        long? line = null;
-        string? file = null;
-        string? inner = null;
-        string? terminal = null;
-        string? eventDate = null;
-        string? eventTime = null;
-        long? eventTs = null;
-        string? instance = null;
-        string? cycleId = null;
-        string? backupDir = null;
-        string? workflow = null;
-        long? workflowRevision = null;
-        string? configHash = null;
-        string? archive = null;
-
-        bool hasAttrs = false;
-        attrsScratch.ResetWrittenCount();
-        using (var aw = new Utf8JsonWriter(attrsScratch, AttrsWriterOptions))
-        {
-            aw.WriteStartObject();
-            foreach (JsonProperty p in r.EnumerateObject())
-            {
-                switch (p.Name)
-                {
-                    case "raw": raw = ElementString(p.Value); break;
-                    case "line": line = ElementLong(p.Value); break;
-                    case "file": file = ElementString(p.Value); break;
-                    case "inner_archive": inner = ElementString(p.Value); break;
-                    case "terminal": terminal = ElementString(p.Value); break;
-                    case "event_date": eventDate = ElementString(p.Value); break;
-                    case "event_time": eventTime = ElementString(p.Value); break;
-                    case "event_ts": eventTs = ElementLong(p.Value); break;
-                    case "instance": instance = ElementString(p.Value); break;
-                    case "cycle_id": cycleId = ElementString(p.Value); break;
-                    case "backup_dir": backupDir = ElementString(p.Value); break;
-                    case "workflow": workflow = ElementString(p.Value); break;
-                    case "workflow_revision": workflowRevision = ElementLong(p.Value); break;
-                    case "config_hash": configHash = ElementString(p.Value); break;
-                    case "archive": archive = ElementString(p.Value); break;
-                    case "run_id": break;
-                    default:
-                        hasAttrs = true;
-                        aw.WritePropertyName(p.Name);
-                        p.Value.WriteTo(aw);
-                        break;
-                }
-            }
-            aw.WriteEndObject();
-        }
-
-        if (raw is null || line is null)
-        {
-            return null;
-        }
-
-        return new ReportRow
-        {
-            ReceivedAt = now,
-            RunId = b.RunId,
-            Request = b.Request,
-            Instance = instance ?? "",
-            CycleId = cycleId ?? "",
-            BackupDir = backupDir ?? "",
-            Workflow = workflow ?? "",
-            WorkflowRevision = workflowRevision,
-            ConfigHash = configHash ?? "",
-            Terminal = terminal ?? "",
-            Archive = archive ?? "",
-            File = file ?? "",
-            Line = line.Value,
-            Raw = raw,
-            InnerArchive = inner ?? "",
-            EventTs = eventTs,
-            EventDate = eventDate,
-            EventTime = eventTime,
-            Attrs = hasAttrs ? Encoding.UTF8.GetString(attrsScratch.WrittenSpan) : "{}",
-        };
-    }
-
     private static string? PropString(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out JsonElement el) ? ElementString(el) : null;
 
     private static long? PropLong(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out JsonElement el) ? ElementLong(el) : null;
 
-    private static string? ElementString(JsonElement el) => el.ValueKind switch
+    internal static string? ElementString(JsonElement el) => el.ValueKind switch
     {
         JsonValueKind.Null or JsonValueKind.Undefined => null,
         JsonValueKind.String => el.GetString(),
         _ => el.GetRawText(),
     };
 
-    private static long? ElementLong(JsonElement el) => el.ValueKind switch
+    internal static long? ElementLong(JsonElement el) => el.ValueKind switch
     {
         JsonValueKind.Number when el.TryGetInt64(out long v) => v,
         JsonValueKind.String when long.TryParse(el.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out long v) => v,
         _ => null,
     };
-
-    /// <summary>Bulk insert with PostgreSQL COPY, inside the request's transaction.</summary>
-    private async Task CopyRowsAsync(List<ReportRow> rows, CancellationToken ct)
-    {
-        var conn = (NpgsqlConnection)db.Database.GetDbConnection();
-        await using NpgsqlBinaryImporter w = await conn.BeginBinaryImportAsync("""
-            COPY report_rows (received_at, run_id, request, instance, cycle_id, backup_dir, workflow, workflow_revision,
-                config_hash, terminal, archive, file, line, raw, inner_archive, event_ts, event_date, event_time,
-                attrs) FROM STDIN (FORMAT BINARY)
-            """, ct);
-        foreach (ReportRow r in rows)
-        {
-            // Synchronous Write buffers into Npgsql's internal write buffer without per-column async overhead.
-            w.StartRow();
-            w.Write(r.ReceivedAt, NpgsqlDbType.TimestampTz);
-            w.Write(r.RunId, NpgsqlDbType.Char);
-            w.Write(r.Request, NpgsqlDbType.Bigint);
-            w.Write(r.Instance, NpgsqlDbType.Varchar);
-            w.Write(r.CycleId, NpgsqlDbType.Varchar);
-            w.Write(r.BackupDir, NpgsqlDbType.Text);
-            w.Write(r.Workflow, NpgsqlDbType.Varchar);
-            WriteNullableSync(w, r.WorkflowRevision, NpgsqlDbType.Bigint);
-            w.Write(r.ConfigHash, NpgsqlDbType.Varchar);
-            w.Write(r.Terminal, NpgsqlDbType.Varchar);
-            w.Write(r.Archive, NpgsqlDbType.Text);
-            w.Write(r.File, NpgsqlDbType.Text);
-            w.Write(r.Line, NpgsqlDbType.Bigint);
-            w.Write(r.Raw, NpgsqlDbType.Text);
-            w.Write(r.InnerArchive, NpgsqlDbType.Text);
-            WriteNullableSync(w, r.EventTs, NpgsqlDbType.Bigint);
-            WriteNullableSync(w, r.EventDate, NpgsqlDbType.Varchar);
-            WriteNullableSync(w, r.EventTime, NpgsqlDbType.Varchar);
-            w.Write(r.Attrs, NpgsqlDbType.Jsonb);
-        }
-        await w.CompleteAsync(ct);
-    }
-
-    private static void WriteNullableSync<T>(NpgsqlBinaryImporter w, T? value, NpgsqlDbType type)
-    {
-        if (value is null)
-        {
-            w.WriteNull();
-        }
-        else
-        {
-            w.Write(value, type);
-        }
-    }
 }

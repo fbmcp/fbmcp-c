@@ -1,0 +1,322 @@
+// Copyright (c) 2026 Ioannis Brant-Ioannidis
+// SPDX-License-Identifier: MIT
+
+using System.Buffers.Binary;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace Fbmcp.Api.Core.Segments;
+
+/// <summary>
+/// The segment format (docs/segments.md). A segment holds up to <see cref="MaxRows"/> rows of one run and one
+/// source, all of one UTC day, as compressed columns. Its metadata (counts, time range, value sets, per-minute
+/// rollups) travels uncompressed, so fbmcp-c stores a segment without decompressing it.
+/// </summary>
+internal static class SegmentFormat
+{
+    public const int MaxRows = 1000;
+
+    /// <summary>Row ids are seg_id × 1024 + position, so a segment never holds more than 1024 rows.</summary>
+    public const int IdShift = 10;
+
+    /// <summary>A value set larger than this is not kept: the attribute is "open" and never skips a segment.</summary>
+    public const int MaxValueSet = 32;
+
+    public static ReadOnlySpan<byte> Magic => "FBS1"u8;
+
+    public const string MediaType = "application/vnd.fbmcp.segments";
+
+    public const byte TagNull = 0;
+    public const byte TagSlice = 1;
+    public const byte TagString = 2;
+    public const byte TagJson = 3;
+
+    public const long NsPerMinute = 60_000_000_000L;
+    public const long NsPerDay = 86_400_000_000_000L;
+
+    public static long MinuteOf(long ns) => FloorDiv(ns, NsPerMinute);
+
+    public static long DayOf(long ns) => FloorDiv(ns, NsPerDay);
+
+    public static long FloorDiv(long a, long b) => a / b - (a % b != 0 && (a < 0) != (b < 0) ? 1 : 0);
+
+    public static DateOnly DateOf(long dayNumber) => DateOnly.FromDayNumber((int)(dayNumber + DateOnly.FromDateTime(DateTime.UnixEpoch).DayNumber));
+
+    /// <summary>
+    /// The numbers the series endpoint reads: optional whitespace, an optional minus, digits, optional
+    /// decimals and exponent (the same rule the row table's SQL used).
+    /// </summary>
+    public static bool TryNumber(ReadOnlySpan<byte> s, out double value)
+    {
+        value = 0;
+        int i = 0, n = s.Length;
+        while (i < n && IsSpace(s[i])) i++;
+        while (n > i && IsSpace(s[n - 1])) n--;
+        int start = i;
+        if (i < n && s[i] == '-') i++;
+        int digits = i;
+        while (i < n && s[i] is >= (byte)'0' and <= (byte)'9') i++;
+        if (i == digits) return false;
+        if (i < n && s[i] == '.')
+        {
+            int f = ++i;
+            while (i < n && s[i] is >= (byte)'0' and <= (byte)'9') i++;
+            if (i == f) return false;
+        }
+        if (i < n && (s[i] == 'e' || s[i] == 'E'))
+        {
+            i++;
+            if (i < n && (s[i] == '+' || s[i] == '-')) i++;
+            int e = i;
+            while (i < n && s[i] is >= (byte)'0' and <= (byte)'9') i++;
+            if (i == e) return false;
+        }
+        if (i != n) return false;
+        return double.TryParse(s[start..n], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+    }
+
+    private static bool IsSpace(byte b) => b is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'\f' or (byte)'\v';
+}
+
+/// <summary>The run a request's segments belong to (the request header).</summary>
+internal sealed record SegmentRequestHeader(
+    long Request, string RunId, string Instance, string CycleId, string BackupDir, string Workflow, long? Revision, string ConfigHash);
+
+/// <summary>Per-minute numbers of one numeric attribute in one segment: what the series endpoint needs.</summary>
+internal readonly record struct NumberStat(
+    int Attr, long Minute, int Count, double Min, double Max, double Sum,
+    long FirstTs, int FirstPos, double First, long LastTs, int LastPos, double Last);
+
+/// <summary>A segment's metadata and its compressed columns, as received.</summary>
+internal sealed class SegmentMeta
+{
+    public string Terminal { get; init; } = "";
+    public string Archive { get; init; } = "";
+    public string InnerArchive { get; init; } = "";
+    public string File { get; init; } = "";
+    public int Rows { get; init; }
+    public int TimedRows { get; init; }
+    public long TsMin { get; init; }
+    public long TsMax { get; init; }
+    public string[] Attrs { get; init; } = [];
+
+    /// <summary>Per attribute: the distinct values (null for a missing value), or null when there were too many.</summary>
+    public List<string?>?[] ValueSets { get; init; } = [];
+
+    public (long Minute, int Count)[] Minutes { get; init; } = [];
+    public NumberStat[] Numbers { get; init; } = [];
+    public int RawLength { get; init; }
+    public byte[] Data { get; init; } = [];
+
+    /// <summary>The UTC day of the segment's rows (all one day), or 1970-01-01 when no row has a time.</summary>
+    public DateOnly EventDay => SegmentFormat.DateOf(TimedRows > 0 ? SegmentFormat.DayOf(TsMin) : 0);
+
+    /// <summary>"attr\u001fvalue" for every closed value set; "attr\u001e" stands for a missing value.</summary>
+    public string[] Tags()
+    {
+        var tags = new List<string>();
+        for (int a = 0; a < Attrs.Length; a++)
+        {
+            if (ValueSets[a] is not { } set) continue;
+            foreach (string? v in set) tags.Add(Tag(Attrs[a], v));
+        }
+        return [.. tags];
+    }
+
+    public string[] OpenAttrs() => [.. Attrs.Where((_, a) => ValueSets[a] is null)];
+
+    public static string Tag(string attr, string? value) => value is null ? attr + "\u001e" : attr + "\u001f" + value;
+
+    public void WriteTo(ByteWriter w)
+    {
+        int metaAt = w.ReserveU32();
+        int start = w.Length;
+        w.Str(Terminal);
+        w.Str(Archive);
+        w.Str(InnerArchive);
+        w.Str(File);
+        w.Var((ulong)Rows);
+        w.Var((ulong)TimedRows);
+        if (TimedRows > 0)
+        {
+            w.Zig(TsMin);
+            w.Zig(TsMax);
+        }
+        w.Var((ulong)Attrs.Length);
+        for (int a = 0; a < Attrs.Length; a++)
+        {
+            w.Str(Attrs[a]);
+            if (ValueSets[a] is not { } set)
+            {
+                w.Byte(0);
+                continue;
+            }
+            w.Byte(1);
+            w.Var((ulong)set.Count);
+            foreach (string? v in set)
+            {
+                if (v is null)
+                {
+                    w.Byte(0);
+                }
+                else
+                {
+                    w.Byte(1);
+                    w.Str(v);
+                }
+            }
+        }
+        w.Var((ulong)Minutes.Length);
+        foreach ((long minute, int count) in Minutes)
+        {
+            w.Zig(minute);
+            w.Var((ulong)count);
+        }
+        w.Var((ulong)Numbers.Length);
+        foreach (NumberStat s in Numbers)
+        {
+            w.Var((ulong)s.Attr);
+            w.Zig(s.Minute);
+            w.Var((ulong)s.Count);
+            w.F64(s.Min);
+            w.F64(s.Max);
+            w.F64(s.Sum);
+            w.Zig(s.FirstTs);
+            w.Var((ulong)s.FirstPos);
+            w.F64(s.First);
+            w.Zig(s.LastTs);
+            w.Var((ulong)s.LastPos);
+            w.F64(s.Last);
+        }
+        w.PatchU32(metaAt, (uint)(w.Length - start));
+        w.U32((uint)RawLength);
+        w.U32((uint)Data.Length);
+        w.Bytes(Data);
+    }
+
+    public static SegmentMeta Read(ref ByteReader r)
+    {
+        int metaLen = (int)r.U32();
+        int end = r.Position + metaLen;
+        string terminal = r.Str(), archive = r.Str(), inner = r.Str(), file = r.Str();
+        int rows = r.Int(SegmentFormat.MaxRows);
+        int timed = r.Int(rows);
+        if (rows == 0) throw ByteReader.Bad();
+        long tsMin = 0, tsMax = 0;
+        if (timed > 0)
+        {
+            tsMin = r.Zig();
+            tsMax = r.Zig();
+            if (tsMax < tsMin || SegmentFormat.DayOf(tsMin) != SegmentFormat.DayOf(tsMax)) throw new InvalidDataException("A segment spans more than one day.");
+        }
+        int attrCount = r.Int(256);
+        var attrs = new string[attrCount];
+        var sets = new List<string?>?[attrCount];
+        for (int a = 0; a < attrCount; a++)
+        {
+            attrs[a] = r.Str();
+            if (r.Byte() == 0) continue;
+            int k = r.Int(SegmentFormat.MaxValueSet);
+            var set = new List<string?>(k);
+            for (int j = 0; j < k; j++) set.Add(r.Byte() == 0 ? null : r.Str());
+            sets[a] = set;
+        }
+        int minuteCount = r.Int(24 * 60 + 1);
+        var minutes = new (long, int)[minuteCount];
+        for (int m = 0; m < minuteCount; m++) minutes[m] = (r.Zig(), r.Int(rows));
+        int numCount = r.Int(attrCount * (24 * 60 + 1));
+        var numbers = new NumberStat[numCount];
+        for (int i = 0; i < numCount; i++)
+        {
+            numbers[i] = new NumberStat(r.Int(attrCount - 1), r.Zig(), r.Int(rows), r.F64(), r.F64(), r.F64(),
+                r.Zig(), r.Int(rows - 1), r.F64(), r.Zig(), r.Int(rows - 1), r.F64());
+        }
+        if (r.Position != end) throw ByteReader.Bad();
+        int rawLength = (int)r.U32();
+        int dataLength = (int)r.U32();
+        if (rawLength > 64 << 20) throw new InvalidDataException("A segment is too large.");
+        byte[] data = r.Take(dataLength).ToArray();
+        return new SegmentMeta
+        {
+            Terminal = terminal, Archive = archive, InnerArchive = inner, File = file, Rows = rows, TimedRows = timed,
+            TsMin = tsMin, TsMax = tsMax, Attrs = attrs, ValueSets = sets, Minutes = minutes, Numbers = numbers,
+            RawLength = rawLength, Data = data,
+        };
+    }
+}
+
+/// <summary>A request body: a header naming the run, then segments, then a CRC-32C of everything before it.</summary>
+internal static class SegmentRequest
+{
+    public static byte[] Write(SegmentRequestHeader h, IReadOnlyList<SegmentMeta> segments)
+    {
+        var w = new ByteWriter(1 << 16);
+        w.Bytes(SegmentFormat.Magic);
+        byte[] header = JsonSerializer.SerializeToUtf8Bytes(new JsonObject
+        {
+            ["request"] = h.Request, ["run_id"] = h.RunId, ["instance"] = h.Instance, ["cycle_id"] = h.CycleId,
+            ["backup_dir"] = h.BackupDir, ["workflow"] = h.Workflow, ["revision"] = h.Revision, ["config_hash"] = h.ConfigHash,
+        });
+        w.U32((uint)header.Length);
+        w.Bytes(header);
+        w.U32((uint)segments.Count);
+        foreach (SegmentMeta s in segments) s.WriteTo(w);
+        w.U32(Crc32C(w.Span));
+        return w.ToArray();
+    }
+
+    /// <summary>The header and segments, or null with the reason when the body is not a valid request.</summary>
+    public static (SegmentRequestHeader? Header, List<SegmentMeta>? Segments, string? Error) Read(ReadOnlySpan<byte> body)
+    {
+        if (body.Length < 16 || !body[..4].SequenceEqual(SegmentFormat.Magic)) return (null, null, "not a segment request");
+        uint crc = BinaryPrimitives.ReadUInt32LittleEndian(body[^4..]);
+        if (crc != Crc32C(body[..^4])) return (null, null, "the CRC does not match");
+        try
+        {
+            var r = new ByteReader(body[..^4]) { Position = 4 };
+            int headerLen = (int)r.U32();
+            SegmentRequestHeader? header = ParseHeader(r.Take(headerLen));
+            if (header is null) return (null, null, "the header is not valid");
+            int count = (int)r.U32();
+            if (count is < 1 or > 4096) return (null, null, "1-4096 segments per request");
+            var list = new List<SegmentMeta>(count);
+            for (int i = 0; i < count; i++) list.Add(SegmentMeta.Read(ref r));
+            if (!r.End) return (null, null, "bytes after the last segment");
+            return (header, list, null);
+        }
+        catch (InvalidDataException ex)
+        {
+            return (null, null, ex.Message);
+        }
+    }
+
+    private static SegmentRequestHeader? ParseHeader(ReadOnlySpan<byte> json)
+    {
+        try
+        {
+            if (JsonNode.Parse(json) is not JsonObject o) return null;
+            if (o["request"] is not JsonValue req || !req.TryGetValue(out long request)) return null;
+            string? runId = (string?)o["run_id"];
+            if (!Ids.IsUlid(runId)) return null;
+            long? revision = o["revision"] is JsonValue rv && rv.TryGetValue(out long rev) ? rev : null;
+            return new SegmentRequestHeader(request, runId!, (string?)o["instance"] ?? "", (string?)o["cycle_id"] ?? "",
+                (string?)o["backup_dir"] ?? "", (string?)o["workflow"] ?? "", revision, (string?)o["config_hash"] ?? "");
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
+    }
+
+    public static uint Crc32C(ReadOnlySpan<byte> data)
+    {
+        uint crc = 0xFFFFFFFFu;
+        int i = 0;
+        for (; i + 8 <= data.Length; i += 8)
+        {
+            crc = System.Numerics.BitOperations.Crc32C(crc, BinaryPrimitives.ReadUInt64LittleEndian(data[i..]));
+        }
+        for (; i < data.Length; i++) crc = System.Numerics.BitOperations.Crc32C(crc, data[i]);
+        return ~crc;
+    }
+}

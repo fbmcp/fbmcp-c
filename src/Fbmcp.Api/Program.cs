@@ -13,6 +13,7 @@ using Fbmcp.Api.Core.Maintenance;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.Runs;
 using Fbmcp.Api.Core.Search;
+using Fbmcp.Api.Core.Segments;
 using Fbmcp.Api.Core.Work;
 using Fbmcp.Api.Data;
 using Fbmcp.Api.Hosting;
@@ -35,6 +36,7 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
 builder.Host.UseWindowsService(o => o.ServiceName = "fbmcp-c");
 
 // Kestrel: long-polls wait up to 60 s, SSE streams stay open; batches of events, audit entries and rows are large.
+// Segment requests are compressed columns: 16 segments of 1,000 rows are well under a megabyte.
 builder.WebHost.ConfigureKestrel(k =>
 {
     k.Limits.MaxRequestBodySize = 32 * 1024 * 1024;
@@ -54,6 +56,7 @@ s.Configure<AgentsOptions>(builder.Configuration.GetSection(AgentsOptions.Sectio
 s.Configure<WorkOptions>(builder.Configuration.GetSection(WorkOptions.Section));
 s.Configure<ConfigsOptions>(builder.Configuration.GetSection(ConfigsOptions.Section));
 s.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
+s.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.Section));
 
 string connection = builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("ConnectionStrings:Database is not set.");
@@ -65,6 +68,9 @@ s.AddScoped<WorkService>();
 s.AddScoped<RunService>();
 s.AddScoped<IngestService>();
 s.AddScoped<AuditChainService>();
+s.AddSingleton<SegmentCatalog>();
+s.AddScoped<SegmentQuery>();
+s.AddSingleton<ChartCache>();
 s.AddScoped<RowSearchService>();
 s.AddScoped<SummaryQueries>();
 s.AddScoped<RowHistogramService>();

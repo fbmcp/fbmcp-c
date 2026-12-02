@@ -20,7 +20,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<WorkItem> WorkItems => Set<WorkItem>();
     public DbSet<Run> Runs => Set<Run>();
     public DbSet<RunEvent> RunEvents => Set<RunEvent>();
-    public DbSet<ReportRow> ReportRows => Set<ReportRow>();
     public DbSet<RunSummary> RunSummaries => Set<RunSummary>();
     public DbSet<IngestRequest> IngestRequests => Set<IngestRequest>();
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
@@ -136,24 +135,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Data).HasColumnType("jsonb");
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => x.ReceivedAt);
-        });
-
-        modelBuilder.Entity<ReportRow>(e =>
-        {
-            // Created by raw SQL in the migration (PARTITION BY RANGE); this mapping is for reads and queries.
-            e.HasKey(x => new { x.Id, x.ReceivedAt });
-            e.Property(x => x.Id).UseIdentityByDefaultColumn();
-            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
-            e.Property(x => x.Instance).HasMaxLength(128);
-            e.Property(x => x.CycleId).HasMaxLength(64);
-            e.Property(x => x.Workflow).HasMaxLength(64);
-            e.Property(x => x.ConfigHash).HasMaxLength(128);
-            e.Property(x => x.Terminal).HasMaxLength(256);
-            e.Property(x => x.EventDate).HasMaxLength(10);
-            e.Property(x => x.EventTime).HasMaxLength(12);
-            e.Property(x => x.Attrs).HasColumnType("jsonb");
-            e.Property(x => x.Ts).HasComputedColumnSql(ReportRowSql.TsExpression, stored: true);
-            e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<RunSummary>(e =>

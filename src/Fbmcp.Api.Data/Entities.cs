@@ -169,7 +169,7 @@ public sealed class RunEvent
     public DateTimeOffset ReceivedAt { get; set; }
 }
 
-/// <summary>One filtered detail row (Q14). The table is partitioned by month on <see cref="ReceivedAt"/>.</summary>
+/// <summary>One filtered detail row (Q14), as read back from its segment (docs/segments.md). Not a table.</summary>
 public sealed class ReportRow
 {
     public long Id { get; set; }
@@ -190,7 +190,7 @@ public sealed class ReportRow
     public string InnerArchive { get; set; } = "";
     public long? EventTs { get; set; }
 
-    /// <summary>Generated from <see cref="EventTs"/>.</summary>
+    /// <summary>From <see cref="EventTs"/>.</summary>
     public DateTimeOffset? Ts { get; set; }
 
     public string? EventDate { get; set; }
@@ -241,6 +241,7 @@ public static class IngestKinds
 {
     public const string Rows = "rows";
     public const string Summaries = "summaries";
+    public const string Segments = "segments";
 }
 
 public sealed class AuditEntryCopy

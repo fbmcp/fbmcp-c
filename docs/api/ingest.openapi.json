@@ -88,6 +88,46 @@
           }
         }
       }
+    },
+    "/ingest/segments": {
+      "post": {
+        "tags": [
+          "Ingest"
+        ],
+        "operationId": "ingestSegments",
+        "requestBody": {
+          "content": {
+            "application/vnd.fbmcp.segments": {
+              "schema": {
+                "type": "string",
+                "format": "byte"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
     }
   },
   "components": {

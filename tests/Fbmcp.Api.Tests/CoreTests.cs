@@ -137,18 +137,15 @@ public class RowHistogramWidthTests
 public class PartitionServiceTests
 {
     [Fact]
-    public void Partition_name_uses_daily_yyyyMMdd_format()
-    {
-        var day = new DateTime(2026, 12, 5, 0, 0, 0, DateTimeKind.Utc);
-        Assert.Equal("report_rows_p20261205", PartitionService.Name(day));
-    }
+    public void Partition_name_uses_daily_yyyyMMdd_format() =>
+        Assert.Equal("row_segments_p20261205", Fbmcp.Api.Core.Segments.SegmentCatalog.PartitionName(new DateOnly(2026, 12, 5)));
 
     [Theory]
-    [InlineData("report_rows_p20261205", true, 2026, 12, 6)]
-    [InlineData("report_rows_p20261231", true, 2027, 1, 1)]
-    [InlineData("report_rows_p202012", false, 0, 0, 0)]
-    [InlineData("report_rows_default", false, 0, 0, 0)]
-    [InlineData("report_rows_pbad", false, 0, 0, 0)]
+    [InlineData("row_segments_p20261205", true, 2026, 12, 6)]
+    [InlineData("row_segments_p20261231", true, 2027, 1, 1)]
+    [InlineData("row_segments_p202012", false, 0, 0, 0)]
+    [InlineData("report_rows_p20261205", false, 0, 0, 0)]
+    [InlineData("row_segments_pbad", false, 0, 0, 0)]
     public void Partition_end_parses_daily_names(string name, bool expectedOk, int year, int month, int day)
     {
         bool ok = PartitionService.TryParsePartitionEnd(name, out DateTimeOffset end);
