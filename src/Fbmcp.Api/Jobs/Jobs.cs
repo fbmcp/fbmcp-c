@@ -129,6 +129,10 @@ internal sealed partial class HashVerificationJob(
     {
         await Task.Yield();
         IngestOptions o = options.Value;
+        if (!o.VerifyHashAsync)
+        {
+            return;
+        }
         while (!stoppingToken.IsCancellationRequested)
         {
             int done = 0;

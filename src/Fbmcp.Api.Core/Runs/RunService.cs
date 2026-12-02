@@ -61,6 +61,16 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
         run.FirstEventAt ??= now;
         run.LastEventAt = now;
 
+        if (work.RunId is null)
+        {
+            // Link the work item as soon as the first event arrives so the portal can follow the live run stream.
+            await db.WorkItems
+                .Where(w => w.WorkId == work.WorkId && w.RunId == null)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(w => w.RunId, runId)
+                    .SetProperty(w => w.UpdatedAt, now), ct);
+        }
+
         if (events.Count > 0)
         {
             long[] seqs = events.Select(e => e.Seq).ToArray();

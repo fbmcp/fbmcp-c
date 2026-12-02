@@ -80,6 +80,13 @@ internal sealed class AgentRegistry(FbmcpDbContext db, TimeProvider time, IOptio
         return agent;
     }
 
-    public async Task<bool> SetDisabledAsync(string id, bool disabled, CancellationToken ct) =>
-        await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Disabled, disabled), ct) > 0;
+    public async Task<bool> SetDisabledAsync(string id, bool disabled, CancellationToken ct)
+    {
+        bool updated = await db.Agents.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Disabled, disabled), ct) > 0;
+        if (updated)
+        {
+            CredentialService.EvictAgent(id);
+        }
+        return updated;
+    }
 }

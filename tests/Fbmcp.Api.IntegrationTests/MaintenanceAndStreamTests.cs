@@ -14,13 +14,15 @@ namespace Fbmcp.Api.IntegrationTests;
 public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     [Fact]
-    public async Task Partitions_exist_for_this_month_and_the_next_two()
+    public async Task Partitions_exist_for_today_and_the_next_two_months()
     {
         List<string> names = await api.WithDb(db => db.Database.SqlQueryRaw<string>(
-            "SELECT relname AS \"Value\" FROM pg_class WHERE relname ~ '^report_rows_p[0-9]{{6}}$' ORDER BY 1").ToListAsync());
+            "SELECT relname AS \"Value\" FROM pg_class WHERE relname ~ '^report_rows_p[0-9]{{8}}$' ORDER BY 1").ToListAsync());
         DateTime now = DateTime.UtcNow;
-        var month = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
-        Assert.Equal(Enumerable.Range(0, 3).Select(i => PartitionService.Name(month.AddMonths(i))), names.Take(3));
+        var today = new DateTime(now.Year, now.Month, now.Day, 0, 0, 0, DateTimeKind.Utc);
+        Assert.Contains(PartitionService.Name(today), names);
+        Assert.Contains(PartitionService.Name(today.AddDays(1)), names);
+        Assert.Contains(PartitionService.Name(today.AddMonths(2)), names);
     }
 
     [Fact]
@@ -57,10 +59,11 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
     public async Task Old_row_partitions_are_dropped_whole()
     {
         await api.WithDb(db => db.Database.ExecuteSqlRawAsync(
-            "CREATE TABLE report_rows_p202001 PARTITION OF report_rows FOR VALUES FROM ('2020-01-01T00:00:00Z') TO ('2020-02-01T00:00:00Z')"));
+            "CREATE TABLE report_rows_p202001 PARTITION OF report_rows FOR VALUES FROM ('2020-01-01T00:00:00Z') TO ('2020-02-01T00:00:00Z');" +
+            "CREATE TABLE report_rows_p20200201 PARTITION OF report_rows FOR VALUES FROM ('2020-02-01T00:00:00Z') TO ('2020-02-02T00:00:00Z')"));
         IReadOnlyList<string> dropped = await api.WithScope(sp => sp.GetRequiredService<PartitionService>()
             .DropBeforeAsync(new DateTimeOffset(2020, 3, 1, 0, 0, 0, TimeSpan.Zero), default));
-        Assert.Equal(["report_rows_p202001"], dropped);
+        Assert.Equal(["report_rows_p202001", "report_rows_p20200201"], dropped);
     }
 
     [Fact]

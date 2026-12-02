@@ -57,30 +57,48 @@ internal sealed partial class EmbeddingIndexer(FbmcpDbContext db, TimeProvider t
     public async Task<int> IndexBatchAsync(IEmbedder embedder, int batchSize, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(embedder);
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Fetch unembedded texts without holding any row lock across CPU-bound ONNX inference.
         List<EmbeddingText> texts = await db.EmbeddingTexts.FromSql($"""
             SELECT t.* FROM embedding_texts t
             WHERE NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.text_id = t.id AND e.model_id = {embedder.ModelId})
             ORDER BY t.created_at
             LIMIT {batchSize}
-            FOR UPDATE OF t SKIP LOCKED
             """).AsNoTracking().ToListAsync(ct);
         if (texts.Count == 0)
         {
-            await tx.CommitAsync(ct);
             await ActivateIfCompleteAsync(embedder.ModelId, ct);
             return 0;
         }
         float[][] vectors = embedder.Embed(texts.Select(t => t.Text).ToList());
         DateTimeOffset now = time.GetUtcNow();
+        byte[][] ids = texts.Select(t => t.Id).ToArray();
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Lock only with FOR KEY SHARE (compatible with ingest) and skip texts deleted by retention or already embedded.
+        List<byte[]> liveIds = await db.Database.SqlQuery<byte[]>($"""
+            SELECT t.id AS "Value" FROM embedding_texts t
+            WHERE t.id = ANY({ids})
+              AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.text_id = t.id AND e.model_id = {embedder.ModelId})
+            ORDER BY t.id
+            FOR KEY SHARE OF t
+            """).ToListAsync(ct);
+        var liveSet = new HashSet<string>(liveIds.Select(Convert.ToHexString), StringComparer.Ordinal);
+        int added = 0;
         for (int i = 0; i < texts.Count; i++)
         {
-            db.Embeddings.Add(new Embedding { TextId = texts[i].Id, ModelId = embedder.ModelId, Vector = new Vector(vectors[i]), CreatedAt = now });
+            if (liveSet.Contains(Convert.ToHexString(texts[i].Id)))
+            {
+                db.Embeddings.Add(new Embedding { TextId = texts[i].Id, ModelId = embedder.ModelId, Vector = new Vector(vectors[i]), CreatedAt = now });
+                added++;
+            }
         }
-        await db.SaveChangesAsync(ct);
+        if (added > 0)
+        {
+            await db.SaveChangesAsync(ct);
+        }
         await tx.CommitAsync(ct);
         db.ChangeTracker.Clear();
-        return texts.Count;
+        return added;
     }
 
     /// <summary>An indexing model with every text embedded becomes the active one; the old one is retired and its vectors deleted.</summary>

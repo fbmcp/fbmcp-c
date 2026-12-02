@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Audit;
 using Fbmcp.Api.Core.Configs;
+using Fbmcp.Api.Core.Maintenance;
 using Fbmcp.Api.Core.Runs;
 using Fbmcp.Api.Data;
 
@@ -131,4 +132,31 @@ public class RowHistogramWidthTests
     [InlineData(1, 200, 1)]
     public void The_narrowest_width_that_fits_is_picked(long rangeSeconds, int buckets, long expected) =>
         Assert.Equal(expected, Fbmcp.Api.Core.Search.RowHistogramService.WidthFor(TimeSpan.FromSeconds(rangeSeconds), buckets));
+}
+
+public class PartitionServiceTests
+{
+    [Fact]
+    public void Partition_name_uses_daily_yyyyMMdd_format()
+    {
+        var day = new DateTime(2026, 12, 5, 0, 0, 0, DateTimeKind.Utc);
+        Assert.Equal("report_rows_p20261205", PartitionService.Name(day));
+    }
+
+    [Theory]
+    [InlineData("report_rows_p20261205", true, 2026, 12, 6)]
+    [InlineData("report_rows_p20261231", true, 2027, 1, 1)]
+    [InlineData("report_rows_p202001", true, 2020, 2, 1)]
+    [InlineData("report_rows_p202012", true, 2021, 1, 1)]
+    [InlineData("report_rows_default", false, 0, 0, 0)]
+    [InlineData("report_rows_pbad", false, 0, 0, 0)]
+    public void Partition_end_parses_both_daily_and_legacy_monthly_names(string name, bool expectedOk, int year, int month, int day)
+    {
+        bool ok = PartitionService.TryParsePartitionEnd(name, out DateTimeOffset end);
+        Assert.Equal(expectedOk, ok);
+        if (expectedOk)
+        {
+            Assert.Equal(new DateTimeOffset(year, month, day, 0, 0, 0, TimeSpan.Zero), end);
+        }
+    }
 }

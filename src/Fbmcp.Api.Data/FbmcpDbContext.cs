@@ -164,6 +164,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.SimhashB3).HasComputedColumnSql(ReportRowSql.Band(3), stored: true);
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<EmbeddingText>().WithMany().HasForeignKey(x => x.EmbeddingTextId).OnDelete(DeleteBehavior.SetNull);
+            e.HasIndex(x => x.EmbeddingTextId);
         });
 
         modelBuilder.Entity<RunSummary>(e =>

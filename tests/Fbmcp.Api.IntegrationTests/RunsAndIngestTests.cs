@@ -351,7 +351,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
         Assert.Equal((560L, 0L), (run.RowCount, run.HashMismatchCount));
-        Assert.Equal(560L, await TextRowCount(runId));
+        Assert.Equal((560, 1), await LinkedTextStats(runId));
     }
 
     [Fact]
@@ -402,7 +402,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         }
         Assert.Equal(HttpStatusCode.NoContent, (await held).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await other!).StatusCode);
-        Assert.Equal(3L, await TextRowCount(runId));
+        Assert.Equal((3, 1), await LinkedTextStats(runId));
     }
 
     private static Task<int> AdvisoryWaiters(FbmcpDbContext db) =>
@@ -411,11 +411,14 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
             WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
             """).SingleAsync();
 
-    /// <summary>The summed row counts of the texts the run's rows point at.</summary>
-    private Task<long> TextRowCount(string runId) =>
+    /// <summary>Count of rows with an embedding_text_id and the count of deduplicated embedding_texts rows they point at.</summary>
+    private Task<(int LinkedRows, int DistinctTexts)> LinkedTextStats(string runId) =>
         api.WithDb(async db =>
         {
-            List<byte[]?> ids = await db.ReportRows.Where(r => r.RunId == runId).Select(r => r.EmbeddingTextId).Distinct().ToListAsync();
-            return await db.EmbeddingTexts.Where(t => ids.Contains(t.Id)).SumAsync(t => t.RowCount);
+            List<byte[]?> ids = await db.ReportRows.Where(r => r.RunId == runId && r.EmbeddingTextId != null)
+                .Select(r => r.EmbeddingTextId).ToListAsync();
+            List<byte[]?> distinct = ids.DistinctBy(id => Convert.ToHexString(id!)).ToList();
+            int existing = await db.EmbeddingTexts.CountAsync(t => distinct.Contains(t.Id));
+            return (ids.Count, existing);
         });
 }

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using Fbmcp.Api.Data;
@@ -17,6 +18,13 @@ internal sealed record AgentPrincipal(string AgentId, bool Disabled);
 internal sealed class CredentialService(FbmcpDbContext db, TimeProvider time)
 {
     private const string TokenPrefix = "fbc_";
+    private const int MaxCacheEntries = 4096;
+    private static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(15);
+    private static readonly TimeSpan LastUsedInterval = TimeSpan.FromMinutes(1);
+    private static readonly ConcurrentDictionary<string, CachedCredential> Cache = new(StringComparer.Ordinal);
+
+    private sealed record CachedCredential(
+        Guid CredentialId, string AgentId, bool Disabled, DateTimeOffset? ExpiresAt, DateTimeOffset LastUsedAt, DateTimeOffset CachedAt);
 
     public async Task<(AgentCredential Credential, string Token)?> CreateAsync(
         string agentId, string name, DateTimeOffset? expiresAt, string createdBy, CancellationToken ct)
@@ -45,8 +53,13 @@ internal sealed class CredentialService(FbmcpDbContext db, TimeProvider time)
     public async Task<bool> RevokeAsync(Guid id, CancellationToken ct)
     {
         DateTimeOffset now = time.GetUtcNow();
-        return await db.AgentCredentials.Where(c => c.Id == id && c.RevokedAt == null)
+        bool revoked = await db.AgentCredentials.Where(c => c.Id == id && c.RevokedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.RevokedAt, now), ct) > 0;
+        if (revoked)
+        {
+            EvictCredential(id);
+        }
+        return revoked;
     }
 
     /// <summary>The agent a live token belongs to, or null for an unknown, revoked or expired token.</summary>
@@ -57,20 +70,74 @@ internal sealed class CredentialService(FbmcpDbContext db, TimeProvider time)
             return null;
         }
         byte[] hash = Hash(token);
+        string cacheKey = Convert.ToHexString(hash);
         DateTimeOffset now = time.GetUtcNow();
+
+        if (Cache.TryGetValue(cacheKey, out CachedCredential? cached))
+        {
+            bool fresh = now >= cached.CachedAt && now - cached.CachedAt < CacheTtl;
+            bool notExpired = cached.ExpiresAt is null || cached.ExpiresAt > now;
+            if (fresh && notExpired)
+            {
+                if (now - cached.LastUsedAt > LastUsedInterval)
+                {
+                    await db.AgentCredentials.Where(c => c.Id == cached.CredentialId)
+                        .ExecuteUpdateAsync(s => s.SetProperty(c => c.LastUsedAt, now), ct);
+                    Cache[cacheKey] = cached with { LastUsedAt = now };
+                }
+                return new AgentPrincipal(cached.AgentId, cached.Disabled);
+            }
+            Cache.TryRemove(cacheKey, out _);
+        }
+
         var found = await db.AgentCredentials.AsNoTracking()
             .Where(c => c.TokenHash == hash && c.RevokedAt == null && (c.ExpiresAt == null || c.ExpiresAt > now))
-            .Join(db.Agents, c => c.AgentId, a => a.Id, (c, a) => new { CredentialId = c.Id, c.LastUsedAt, AgentId = a.Id, a.Disabled })
+            .Join(db.Agents, c => c.AgentId, a => a.Id,
+                (c, a) => new { CredentialId = c.Id, c.ExpiresAt, c.LastUsedAt, AgentId = a.Id, a.Disabled })
             .FirstOrDefaultAsync(ct);
         if (found is null)
         {
             return null;
         }
-        if (found.LastUsedAt is null || now - found.LastUsedAt > TimeSpan.FromMinutes(1))
+        DateTimeOffset effectiveLastUsed;
+        if (found.LastUsedAt is null || now - found.LastUsedAt > LastUsedInterval)
         {
-            await db.AgentCredentials.Where(c => c.Id == found.CredentialId).ExecuteUpdateAsync(s => s.SetProperty(c => c.LastUsedAt, now), ct);
+            await db.AgentCredentials.Where(c => c.Id == found.CredentialId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.LastUsedAt, now), ct);
+            effectiveLastUsed = now;
         }
+        else
+        {
+            effectiveLastUsed = found.LastUsedAt.Value;
+        }
+        if (Cache.Count >= MaxCacheEntries)
+        {
+            Cache.Clear();
+        }
+        Cache[cacheKey] = new CachedCredential(found.CredentialId, found.AgentId, found.Disabled, found.ExpiresAt, effectiveLastUsed, now);
         return new AgentPrincipal(found.AgentId, found.Disabled);
+    }
+
+    internal static void EvictAgent(string agentId)
+    {
+        foreach (KeyValuePair<string, CachedCredential> kv in Cache)
+        {
+            if (string.Equals(kv.Value.AgentId, agentId, StringComparison.Ordinal))
+            {
+                Cache.TryRemove(kv.Key, out _);
+            }
+        }
+    }
+
+    private static void EvictCredential(Guid credentialId)
+    {
+        foreach (KeyValuePair<string, CachedCredential> kv in Cache)
+        {
+            if (kv.Value.CredentialId == credentialId)
+            {
+                Cache.TryRemove(kv.Key, out _);
+            }
+        }
     }
 
     internal static byte[] Hash(string token) => SHA256.HashData(Encoding.UTF8.GetBytes(token));

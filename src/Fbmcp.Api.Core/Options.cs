@@ -82,6 +82,9 @@ public sealed class IngestOptions
     /// <summary>When true (default), verify row_hash synchronously on HTTP ingest; when false, store NULL and verify asynchronously.</summary>
     public bool VerifyHashOnIngest { get; set; } = true;
 
+    /// <summary>When true (default), HashVerificationJob verifies rows with hash_ok IS NULL in the background.</summary>
+    public bool VerifyHashAsync { get; set; } = true;
+
     public int HashVerifyBatchSize { get; set; } = 2000;
     public int HashVerifyIdleSeconds { get; set; } = 2;
 }

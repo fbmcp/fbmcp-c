@@ -50,6 +50,11 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, IOptio
 
     private static readonly HashSet<string> SummaryKnown = new([.. RunColumns, "matched", "first_ts", "last_ts"], StringComparer.Ordinal);
 
+    private const int MaxTextIdCacheEntries = 32_768;
+
+    private static readonly ConcurrentDictionary<string, byte[]> SharedTextIdCache = new(StringComparer.Ordinal);
+    private static int _clearingTextIdCache;
+
     private static readonly JsonWriterOptions FieldsWriterOptions = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
@@ -71,19 +76,23 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, IOptio
         bool verifyHash = _verifyHashOnIngest;
         void ProcessRange(int start, int end)
         {
-            var hashScratch = new ArrayBufferWriter<byte>(2048);
+            ArrayBufferWriter<byte>? hashScratch = verifyHash ? new ArrayBufferWriter<byte>(2048) : null;
             var fieldsScratch = new ArrayBufferWriter<byte>(1024);
-            var maskCache = new Dictionary<string, string>(64, StringComparer.Ordinal);
-            var textCache = new Dictionary<(string Attrs, string File, string MaskedRaw, string Terminal), (byte[] Id, string Text)>(64);
+            var textSb = new StringBuilder(512);
+            var valueSb = new StringBuilder(128);
+            var propsScratch = new List<(string Key, string MaskedValue)>(8);
             for (int i = start; i < end; i++)
             {
-                parsedRows[i] = ToRowFromElement(batch.Rows[i], batch, now, verifyHash, hashScratch, fieldsScratch, maskCache, textCache);
+                parsedRows[i] = ToRowFromElement(
+                    batch.Rows[i], batch, now, verifyHash,
+                    hashScratch, fieldsScratch, textSb, valueSb, propsScratch);
             }
         }
 
         if (count >= 64)
         {
-            Parallel.ForEach(Partitioner.Create(0, count), new ParallelOptions { MaxDegreeOfParallelism = 4 }, range => ProcessRange(range.Item1, range.Item2));
+            Parallel.ForEach(Partitioner.Create(0, count), new ParallelOptions { MaxDegreeOfParallelism = Environment.ProcessorCount },
+                range => ProcessRange(range.Item1, range.Item2));
         }
         else
         {
@@ -139,7 +148,7 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, IOptio
     {
         int count = parsedRows.Length;
         var rows = new List<ReportRow>(count);
-        var texts = new Dictionary<string, (byte[] Id, string Text, long Count)>(StringComparer.Ordinal);
+        var texts = new Dictionary<byte[], string>(ByteArrayComparer.Instance);
         int mismatches = 0;
         for (int i = 0; i < count; i++)
         {
@@ -151,33 +160,44 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, IOptio
             {
                 mismatches++;
             }
-            string key = Convert.ToHexString(item.TextId);
-            texts[key] = texts.TryGetValue(key, out var t) ? t with { Count = t.Count + 1 } : (item.TextId, item.Text, 1);
+            texts.TryAdd(item.TextId, item.Text);
             rows.Add(item.Row);
         }
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Check run ownership without FOR UPDATE so concurrent HTTP batches for the same run can COPY in parallel.
+        // Check run ownership outside the COPY transaction so forbidden agents cannot write embedding_texts
+        // and concurrent HTTP batches for the same run can COPY in parallel.
         if (!await EnsureRunOwnedAsync(runId, workflow, revision, configHash, cycleId, agentId, now, ct))
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent");
         }
+
+        // Upsert deduplicated embedding_texts in a fast autocommit statement before opening the COPY transaction.
+        // Keeping this outside the long COPY tx prevents concurrent batches with overlapping new templates from
+        // blocking on PostgreSQL transactionid locks in ON CONFLICT DO NOTHING.
+        if (texts.Count > 0)
+        {
+            int textCount = texts.Count;
+            var ids = new byte[textCount][];
+            var bodies = new string[textCount];
+            int idx = 0;
+            foreach (KeyValuePair<byte[], string> kv in texts)
+            {
+                ids[idx] = kv.Key;
+                bodies[idx] = kv.Value;
+                idx++;
+            }
+            Array.Sort(ids, bodies, ByteArrayComparer.Instance);
+            await EnsureTextsAsync(ids, bodies, now, ct);
+        }
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await ClaimRequestAsync(runId, request, IngestKinds.Rows, rows.Count, now, ct))
         {
             return new IngestResult(IngestOutcome.Duplicate);
         }
 
-        // Deterministic key order avoids deadlocks between concurrent batches with overlapping texts.
-        var ordered = texts.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => kv.Value).ToList();
-        byte[][] ids = ordered.Select(t => t.Id).ToArray();
-        string[] bodies = ordered.Select(t => t.Text).ToArray();
-        long[] counts = ordered.Select(t => t.Count).ToArray();
-        await EnsureTextsAsync(ids, bodies, now, ct);
-
         await CopyRowsAsync(rows, ct);
 
-        // The counts of shared rows come last: their locks are held until commit, and most batches share texts.
-        await AddTextCountsAsync(ids, counts, ct);
         await RunStore.RecordIngestAsync(db, runId, rows.Count, mismatches, revision, configHash, cycleId, ct);
         await tx.CommitAsync(ct);
         return new IngestResult(IngestOutcome.Stored, rows.Count);
@@ -296,40 +316,15 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, IOptio
     }
 
     /// <summary>
-    /// Stores the texts that are new, with no rows yet, and keeps all of them from being deleted until commit.
-    /// Existing texts get a key share lock only, so batches with the same texts do not wait for each other.
+    /// Stores any new embedding texts in an autocommit statement before the COPY transaction starts,
+    /// avoiding transactionid lock contention across concurrent ingest batches.
     /// </summary>
-    private async Task EnsureTextsAsync(byte[][] ids, string[] bodies, DateTimeOffset now, CancellationToken ct)
-    {
-        List<int> locked;
-        do
-        {
-            await db.Database.ExecuteSqlAsync($"""
-                INSERT INTO embedding_texts (id, text, row_count, created_at)
-                SELECT i, t, 0, {now} FROM unnest({ids}::bytea[], {bodies}::text[]) AS x(i, t)
-                ON CONFLICT (id) DO NOTHING
-                """, ct);
-            locked = await db.Database.SqlQuery<int>($"""
-                WITH held AS (SELECT id FROM embedding_texts WHERE id = ANY({ids}) ORDER BY id FOR KEY SHARE)
-                SELECT count(*)::int AS "Value" FROM held
-                """).ToListAsync(ct);
-        }
-        // Retention can delete an unused text between the two statements; then it is inserted again.
-        while (locked[0] < ids.Length);
-    }
-
-    private async Task AddTextCountsAsync(byte[][] ids, long[] counts, CancellationToken ct)
-    {
-        // An UPDATE picks its own row order, so the rows are locked in key order first to avoid deadlocks.
+    private async Task EnsureTextsAsync(byte[][] ids, string[] bodies, DateTimeOffset now, CancellationToken ct) =>
         await db.Database.ExecuteSqlAsync($"""
-            SELECT 1 FROM embedding_texts WHERE id = ANY({ids}) ORDER BY id FOR NO KEY UPDATE
+            INSERT INTO embedding_texts (id, text, row_count, created_at)
+            SELECT i, t, 0, {now} FROM unnest({ids}::bytea[], {bodies}::text[]) AS x(i, t)
+            ON CONFLICT (id) DO NOTHING
             """, ct);
-        await db.Database.ExecuteSqlAsync($"""
-            UPDATE embedding_texts t SET row_count = t.row_count + x.c
-            FROM unnest({ids}::bytea[], {counts}::bigint[]) AS x(i, c)
-            WHERE t.id = x.i
-            """, ct);
-    }
 
     /// <summary>Records the request; false when it was stored before.</summary>
     private Task<bool> ClaimRequestAsync(Batch b, string kind, int count, DateTimeOffset now, CancellationToken ct) =>
@@ -391,39 +386,97 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, IOptio
 
     private static (ReportRow Row, byte[] TextId, string Text)? ToRowFromElement(
         JsonElement r, ElementBatch b, DateTimeOffset now, bool verifyHash,
-        ArrayBufferWriter<byte> hashScratch, ArrayBufferWriter<byte> fieldsScratch,
-        Dictionary<string, string> maskCache,
-        Dictionary<(string Attrs, string File, string MaskedRaw, string Terminal), (byte[] Id, string Text)> textCache)
+        ArrayBufferWriter<byte>? hashScratch, ArrayBufferWriter<byte> fieldsScratch,
+        StringBuilder textSb, StringBuilder valueSb, List<(string Key, string MaskedValue)> propsScratch)
     {
-        string? raw = PropString(r, "raw");
-        long? line = PropLong(r, "line");
-        byte[]? hash = RowHashes.ParseHash(PropString(r, "row_hash"));
-        long? simhash = PropLong(r, "row_simhash");
-        long? version = PropLong(r, "hash_version");
+        string? raw = null;
+        long? line = null;
+        string? rowHashStr = null;
+        long? simhash = null;
+        long? version = null;
+        string? attrsStr = null;
+        string? file = null;
+        string? inner = null;
+        string? terminal = null;
+        string? eventDate = null;
+        string? eventTime = null;
+        long? eventTs = null;
+        string? instance = null;
+        string? cycleId = null;
+        string? backupDir = null;
+        string? workflow = null;
+        long? workflowRevision = null;
+        string? configHash = null;
+        string? archive = null;
+
+        bool hasCustomFields = false;
+        fieldsScratch.ResetWrittenCount();
+        using (var fw = new Utf8JsonWriter(fieldsScratch, FieldsWriterOptions))
+        {
+            fw.WriteStartObject();
+            foreach (JsonProperty p in r.EnumerateObject())
+            {
+                switch (p.Name)
+                {
+                    case "raw": raw = ElementString(p.Value); break;
+                    case "line": line = ElementLong(p.Value); break;
+                    case "row_hash": rowHashStr = ElementString(p.Value); break;
+                    case "row_simhash": simhash = ElementLong(p.Value); break;
+                    case "hash_version": version = ElementLong(p.Value); break;
+                    case "event_attrs": attrsStr = ElementString(p.Value); break;
+                    case "file": file = ElementString(p.Value); break;
+                    case "inner_archive": inner = ElementString(p.Value); break;
+                    case "terminal": terminal = ElementString(p.Value); break;
+                    case "event_date": eventDate = ElementString(p.Value); break;
+                    case "event_time": eventTime = ElementString(p.Value); break;
+                    case "event_ts": eventTs = ElementLong(p.Value); break;
+                    case "instance": instance = ElementString(p.Value); break;
+                    case "cycle_id": cycleId = ElementString(p.Value); break;
+                    case "backup_dir": backupDir = ElementString(p.Value); break;
+                    case "workflow": workflow = ElementString(p.Value); break;
+                    case "workflow_revision": workflowRevision = ElementLong(p.Value); break;
+                    case "config_hash": configHash = ElementString(p.Value); break;
+                    case "archive": archive = ElementString(p.Value); break;
+                    case "run_id": break;
+                    default:
+                        hasCustomFields = true;
+                        fw.WritePropertyName(p.Name);
+                        p.Value.WriteTo(fw);
+                        break;
+                }
+            }
+            fw.WriteEndObject();
+        }
+
+        byte[]? hash = RowHashes.ParseHash(rowHashStr);
         if (raw is null || line is null || hash is null || simhash is null || version is null or < 0 or > short.MaxValue)
         {
             return null;
         }
 
-        string? attrsStr = PropString(r, "event_attrs");
-        string attrsKey = string.IsNullOrEmpty(attrsStr) ? "{}" : attrsStr;
-        string file = PropString(r, "file") ?? "";
-        string inner = PropString(r, "inner_archive") ?? "";
-        string terminal = PropString(r, "terminal") ?? "";
-        string? eventDate = PropString(r, "event_date");
-        string? eventTime = PropString(r, "event_time");
-        long? eventTs = PropLong(r, "event_ts");
+        string fileVal = file ?? "";
+        string innerVal = inner ?? "";
+        string terminalVal = terminal ?? "";
 
-        string maskedRaw = Masker.MaskCached(raw, maskCache);
-        var cacheKey = (attrsKey, file, maskedRaw, terminal);
-        bool textHit = textCache.TryGetValue(cacheKey, out (byte[] Id, string Text) cachedText);
+        string attrsJson;
+        string text;
+        bool? ok;
 
-        // Only parse event_attrs JSON when needed (sync hash verification, or first time seeing this template).
-        JsonDocument? attrsDoc = null;
-        JsonElement attrsEl = default;
-        string attrsJson = attrsKey;
-        if (verifyHash || !textHit)
+        if (!verifyHash)
         {
+            if (!RowHashes.TryEmbeddingTextFromAttrsJson(
+                    attrsStr, fileVal, raw, terminalVal, textSb, propsScratch, valueSb,
+                    out text, out bool attrsIsObject))
+            {
+                return null;
+            }
+            attrsJson = attrsIsObject ? attrsStr! : "{}";
+            ok = null;
+        }
+        else
+        {
+            JsonDocument? attrsDoc = null;
+            JsonElement attrsEl = default;
             try
             {
                 if (!string.IsNullOrEmpty(attrsStr))
@@ -442,81 +495,120 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, IOptio
                 attrsDoc?.Dispose();
                 return null;
             }
+
+            try
+            {
+                JsonElement hashAttrs = attrsEl.ValueKind == JsonValueKind.Object ? attrsEl : EmptyObject;
+                ok = version == RowHashes.Version
+                    ? RowHashes.RowHashBytes(hashAttrs, eventDate, fileVal, innerVal, line.Value, raw, terminalVal, eventTime, eventTs, hashScratch!).AsSpan().SequenceEqual(hash)
+                    : null;
+                text = RowHashes.EmbeddingText(hashAttrs, fileVal, raw, terminalVal, textSb, valueSb, propsScratch);
+            }
+            finally
+            {
+                attrsDoc?.Dispose();
+            }
         }
 
-        try
+        if (!SharedTextIdCache.TryGetValue(text, out byte[]? textId))
         {
-            fieldsScratch.ResetWrittenCount();
-            using (var fw = new Utf8JsonWriter(fieldsScratch, FieldsWriterOptions))
+            textId = ComputeUtf8Sha256(text);
+            if (SharedTextIdCache.Count >= MaxTextIdCacheEntries
+                && Interlocked.CompareExchange(ref _clearingTextIdCache, 1, 0) == 0)
             {
-                fw.WriteStartObject();
-                foreach (JsonProperty p in r.EnumerateObject())
+                try
                 {
-                    if (!Standard.Contains(p.Name))
+                    if (SharedTextIdCache.Count >= MaxTextIdCacheEntries)
                     {
-                        fw.WritePropertyName(p.Name);
-                        p.Value.WriteTo(fw);
+                        SharedTextIdCache.Clear();
                     }
                 }
-                fw.WriteEndObject();
-            }
-            string fieldsJson = Encoding.UTF8.GetString(fieldsScratch.WrittenSpan);
-
-            JsonElement hashAttrs = attrsEl.ValueKind == JsonValueKind.Object ? attrsEl : EmptyObject;
-            bool? ok = verifyHash && version == RowHashes.Version
-                ? RowHashes.RowHashBytes(hashAttrs, eventDate, file, inner, line.Value, raw, terminal, eventTime, eventTs, hashScratch).AsSpan().SequenceEqual(hash)
-                : null;
-
-            byte[] textId;
-            string text;
-            if (textHit)
-            {
-                textId = cachedText.Id;
-                text = cachedText.Text;
-            }
-            else
-            {
-                text = RowHashes.EmbeddingText(hashAttrs, file, raw, terminal, maskCache);
-                textId = SHA256.HashData(Encoding.UTF8.GetBytes(text));
-                if (textCache.Count < 512)
+                finally
                 {
-                    textCache[cacheKey] = (textId, text);
+                    Volatile.Write(ref _clearingTextIdCache, 0);
                 }
             }
+            SharedTextIdCache.TryAdd(text, textId);
+        }
 
-            var row = new ReportRow
-            {
-                ReceivedAt = now,
-                RunId = b.RunId,
-                Request = b.Request,
-                Instance = PropString(r, "instance") ?? "",
-                CycleId = PropString(r, "cycle_id") ?? "",
-                BackupDir = PropString(r, "backup_dir") ?? "",
-                Workflow = PropString(r, "workflow") ?? "",
-                WorkflowRevision = PropLong(r, "workflow_revision"),
-                ConfigHash = PropString(r, "config_hash") ?? "",
-                Terminal = terminal,
-                Archive = PropString(r, "archive") ?? "",
-                File = file,
-                Line = line.Value,
-                Raw = raw,
-                InnerArchive = inner,
-                EventTs = eventTs,
-                EventDate = eventDate,
-                EventTime = eventTime,
-                Attrs = attrsJson,
-                Fields = fieldsJson,
-                RowHash = hash,
-                RowSimhash = simhash.Value,
-                HashVersion = (short)version.Value,
-                HashOk = ok,
-                EmbeddingTextId = textId,
-            };
-            return (row, textId, text);
+        string fieldsJson = hasCustomFields ? Encoding.UTF8.GetString(fieldsScratch.WrittenSpan) : "{}";
+
+        var row = new ReportRow
+        {
+            ReceivedAt = now,
+            RunId = b.RunId,
+            Request = b.Request,
+            Instance = instance ?? "",
+            CycleId = cycleId ?? "",
+            BackupDir = backupDir ?? "",
+            Workflow = workflow ?? "",
+            WorkflowRevision = workflowRevision,
+            ConfigHash = configHash ?? "",
+            Terminal = terminalVal,
+            Archive = archive ?? "",
+            File = fileVal,
+            Line = line.Value,
+            Raw = raw,
+            InnerArchive = innerVal,
+            EventTs = eventTs,
+            EventDate = eventDate,
+            EventTime = eventTime,
+            Attrs = attrsJson,
+            Fields = fieldsJson,
+            RowHash = hash,
+            RowSimhash = simhash.Value,
+            HashVersion = (short)version.Value,
+            HashOk = ok,
+            EmbeddingTextId = textId,
+        };
+        return (row, textId, text);
+    }
+
+    private static byte[] ComputeUtf8Sha256(string text)
+    {
+        int maxBytes = Encoding.UTF8.GetMaxByteCount(text.Length);
+        if (maxBytes <= 1024)
+        {
+            Span<byte> utf8 = stackalloc byte[1024];
+            int written = Encoding.UTF8.GetBytes(text.AsSpan(), utf8);
+            return SHA256.HashData(utf8[..written]);
+        }
+        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        try
+        {
+            int written = Encoding.UTF8.GetBytes(text.AsSpan(), rented);
+            return SHA256.HashData(rented.AsSpan(0, written));
         }
         finally
         {
-            attrsDoc?.Dispose();
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    private sealed class ByteArrayComparer : IEqualityComparer<byte[]>, IComparer<byte[]>
+    {
+        public static readonly ByteArrayComparer Instance = new();
+
+        public bool Equals(byte[]? x, byte[]? y) =>
+            ReferenceEquals(x, y) || (x is not null && y is not null && x.AsSpan().SequenceEqual(y));
+
+        public int GetHashCode(byte[] obj)
+        {
+            if (obj.Length >= 4)
+            {
+                return BitConverter.ToInt32(obj, 0);
+            }
+            var hc = new HashCode();
+            hc.AddBytes(obj);
+            return hc.ToHashCode();
+        }
+
+        public int Compare(byte[]? x, byte[]? y)
+        {
+            if (ReferenceEquals(x, y)) return 0;
+            if (x is null) return -1;
+            if (y is null) return 1;
+            return x.AsSpan().SequenceCompareTo(y);
         }
     }
 
