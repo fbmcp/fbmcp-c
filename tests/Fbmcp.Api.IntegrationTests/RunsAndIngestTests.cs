@@ -102,8 +102,6 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         using HttpClient viewer = api.PortalClient("viewer");
         JsonObject byAttr = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}&attrs={Uri.EscapeDataString("{\"level\":\"ERROR\"}")}&text=TIMEOUT"))!;
         Assert.Equal(2, byAttr["total"]!.GetValue<int>());
-        string csv = await viewer.GetStringAsync($"/api/v1/rows/export?runId={runId}");
-        Assert.Equal(4, csv.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length);
     }
 
     [Fact]

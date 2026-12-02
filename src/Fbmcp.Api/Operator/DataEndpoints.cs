@@ -1,8 +1,6 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
-using System.Globalization;
-using System.Text;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Search;
@@ -27,7 +25,6 @@ internal static class DataEndpoints
         rows.MapGet("", SearchRows).WithName("searchRows");
         rows.MapGet("/histogram", Histogram).WithName("getRowHistogram");
         rows.MapGet("/series", Series).WithName("getRowSeries");
-        rows.MapGet("/export", ExportRows).WithName("exportRows").Produces(StatusCodes.Status200OK, contentType: "text/csv");
         rows.MapGet("/{id:long}", GetRow).WithName("getRow");
 
         RouteGroupBuilder summaries = api.MapGroup("/summaries").WithTags("Summaries").RequireAuthorization(Policies.Viewer);
@@ -108,29 +105,6 @@ internal static class DataEndpoints
         RowSeries s = await series.ReadAsync(q.ToFilter(), q.Attr!, q.Buckets ?? 400, ct);
         return TypedResults.Ok(new RowSeriesDto(s.Start, s.BucketSeconds, s.Buckets, s.Total, s.Counts, s.Min, s.Max, s.Avg, s.First, s.Last));
     }
-
-    /// <summary>The rows of a search as CSV: the standard columns, then attrs as JSON.</summary>
-    private static async Task ExportRows([AsParameters] RowQuery q, RowSearchService search, HttpContext http, CancellationToken ct)
-    {
-        http.Response.ContentType = "text/csv; charset=utf-8";
-        http.Response.Headers.ContentDisposition = "attachment; filename=rows.csv";
-        await using var w = new StreamWriter(http.Response.Body, new UTF8Encoding(false));
-        await w.WriteLineAsync("id,received_at,run_id,instance,cycle_id,workflow,workflow_revision,config_hash,terminal,archive,inner_archive,file,line,ts,event_date,event_time,raw,attrs");
-        await foreach (ReportRow r in search.StreamAsync(q.ToFilter()).WithCancellation(ct))
-        {
-            string[] cells =
-            [
-                r.Id.ToString(CultureInfo.InvariantCulture), r.ReceivedAt.ToString("O", CultureInfo.InvariantCulture), r.RunId, r.Instance,
-                r.CycleId, r.Workflow, r.WorkflowRevision?.ToString(CultureInfo.InvariantCulture) ?? "", r.ConfigHash, r.Terminal,
-                r.Archive, r.InnerArchive, r.File, r.Line.ToString(CultureInfo.InvariantCulture),
-                r.Ts?.ToString("O", CultureInfo.InvariantCulture) ?? "", r.EventDate ?? "", r.EventTime ?? "", r.Raw, r.Attrs,
-            ];
-            await w.WriteLineAsync(string.Join(',', cells.Select(Csv)));
-        }
-    }
-
-    private static string Csv(string s) =>
-        s.AsSpan().IndexOfAny(",\"\r\n") >= 0 ? "\"" + s.Replace("\"", "\"\"", StringComparison.Ordinal) + "\"" : s;
 
     private static async Task<Results<Ok<RowDto>, NotFound>> GetRow(long id, RowSearchService search, CancellationToken ct) =>
         await search.GetAsync(id, ct) is { } r ? TypedResults.Ok(RowDto.From(r)) : TypedResults.NotFound();

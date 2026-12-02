@@ -27,7 +27,7 @@ internal sealed record RowFilter
 
 }
 
-/// <summary>Row search: filters, pages and the export stream (docs/plan.md 6).</summary>
+/// <summary>Row search: filters and pages (docs/plan.md 6).</summary>
 internal sealed class RowSearchService(FbmcpDbContext db)
 {
     public static IQueryable<ReportRow> Apply(IQueryable<ReportRow> q, RowFilter f)
@@ -53,9 +53,6 @@ internal sealed class RowSearchService(FbmcpDbContext db)
             .Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         return (items, total);
     }
-
-    public IAsyncEnumerable<ReportRow> StreamAsync(RowFilter f) =>
-        Apply(db.ReportRows.AsNoTracking(), f).OrderBy(r => r.Ts).ThenBy(r => r.Id).AsAsyncEnumerable();
 
     public Task<ReportRow?> GetAsync(long id, CancellationToken ct) =>
         db.ReportRows.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
