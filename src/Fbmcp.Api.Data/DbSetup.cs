@@ -7,7 +7,7 @@ namespace Fbmcp.Api.Data;
 
 public static class DbSetup
 {
-    /// <summary>Npgsql with pgvector, used by the host, the tests and the design-time factory alike.</summary>
+    /// <summary>Npgsql, used by the host, the tests and the design-time factory alike.</summary>
     public static DbContextOptionsBuilder<FbmcpDbContext> UseFbmcp(this DbContextOptionsBuilder<FbmcpDbContext> builder, string connectionString)
     {
         ArgumentNullException.ThrowIfNull(builder);
@@ -20,7 +20,6 @@ public static class DbSetup
         ArgumentNullException.ThrowIfNull(builder);
         return builder.UseNpgsql(connectionString, o =>
         {
-            o.UseVector();
             o.MigrationsHistoryTable("ef_migrations_history");
         });
     }

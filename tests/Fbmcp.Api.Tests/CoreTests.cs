@@ -146,11 +146,10 @@ public class PartitionServiceTests
     [Theory]
     [InlineData("report_rows_p20261205", true, 2026, 12, 6)]
     [InlineData("report_rows_p20261231", true, 2027, 1, 1)]
-    [InlineData("report_rows_p202001", true, 2020, 2, 1)]
-    [InlineData("report_rows_p202012", true, 2021, 1, 1)]
+    [InlineData("report_rows_p202012", false, 0, 0, 0)]
     [InlineData("report_rows_default", false, 0, 0, 0)]
     [InlineData("report_rows_pbad", false, 0, 0, 0)]
-    public void Partition_end_parses_both_daily_and_legacy_monthly_names(string name, bool expectedOk, int year, int month, int day)
+    public void Partition_end_parses_daily_names(string name, bool expectedOk, int year, int month, int day)
     {
         bool ok = PartitionService.TryParsePartitionEnd(name, out DateTimeOffset end);
         Assert.Equal(expectedOk, ok);

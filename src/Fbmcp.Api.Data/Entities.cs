@@ -3,7 +3,6 @@
 
 // The tables of docs/plan.md, section 4. JSON columns are strings mapped to jsonb, so the
 // services decide how to read and write them. Times are always UTC.
-using Pgvector;
 
 namespace Fbmcp.Api.Data;
 
@@ -133,7 +132,6 @@ public sealed class Run
     public long? Revision { get; set; }
     public string? ConfigHash { get; set; }
     public long RowCount { get; set; }
-    public long HashMismatchCount { get; set; }
     public string Status { get; set; } = RunStatus.Running;
     public long LastSeq { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -201,21 +199,6 @@ public sealed class ReportRow
     /// <summary>jsonb.</summary>
     public string Attrs { get; set; } = "{}";
 
-    /// <summary>jsonb.</summary>
-    public string Fields { get; set; } = "{}";
-
-    public byte[] RowHash { get; set; } = [];
-    public long RowSimhash { get; set; }
-
-    /// <summary>Generated: the four 16-bit bands of <see cref="RowSimhash"/>.</summary>
-    public int SimhashB0 { get; set; }
-
-    public int SimhashB1 { get; set; }
-    public int SimhashB2 { get; set; }
-    public int SimhashB3 { get; set; }
-    public short HashVersion { get; set; }
-    public bool? HashOk { get; set; }
-    public byte[]? EmbeddingTextId { get; set; }
 }
 
 public sealed class RunSummary
@@ -258,39 +241,6 @@ public static class IngestKinds
 {
     public const string Rows = "rows";
     public const string Summaries = "summaries";
-}
-
-public sealed class EmbeddingModel
-{
-    public string Id { get; set; } = "";
-    public int Dimensions { get; set; }
-    public string FileSha256 { get; set; } = "";
-    public string Status { get; set; } = EmbeddingModelStatus.Indexing;
-    public DateTimeOffset CreatedAt { get; set; }
-    public DateTimeOffset? ActivatedAt { get; set; }
-}
-
-public static class EmbeddingModelStatus
-{
-    public const string Indexing = "indexing";
-    public const string Active = "active";
-    public const string Retired = "retired";
-}
-
-public sealed class EmbeddingText
-{
-    public byte[] Id { get; set; } = [];
-    public string Text { get; set; } = "";
-    public long RowCount { get; set; }
-    public DateTimeOffset CreatedAt { get; set; }
-}
-
-public sealed class Embedding
-{
-    public byte[] TextId { get; set; } = [];
-    public string ModelId { get; set; } = "";
-    public Vector Vector { get; set; } = new(new float[1]);
-    public DateTimeOffset CreatedAt { get; set; }
 }
 
 public sealed class AuditEntryCopy

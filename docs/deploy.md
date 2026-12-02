@@ -1,31 +1,19 @@
 # Installing and running fbmcp-c on Windows
 
-Not verified on Windows yet: the code and the tests run on macOS ARM64 with PostgreSQL 18 and pgvector 0.8.
+Not verified on Windows yet: the code and the tests run on macOS ARM64 with PostgreSQL 18.
 The CI job `windows` (.github/workflows/ci.yml) runs these steps on a GitHub Windows runner: PostgreSQL 17,
-pgvector built from source, every test, and the published API installed and started as a Windows service.
+every test, and the published API installed and started as a Windows service.
 Until it has passed once, treat the steps below as written, not proven.
 
-## 1. PostgreSQL with pgvector
+## 1. PostgreSQL
 
 1. Install PostgreSQL 17 or newer (the EDB installer). It runs as a Windows service.
-2. Build and install pgvector (it has no Windows installer of its own). In an "x64 Native Tools Command Prompt for VS":
-
-   ```bat
-   set "PGROOT=C:\Program Files\PostgreSQL\17"
-   git clone --branch v0.8.1 https://github.com/pgvector/pgvector.git
-   cd pgvector
-   nmake /F Makefile.win
-   nmake /F Makefile.win install
-   ```
-
-3. Create the database and its owner:
+2. Create the database and its owner:
 
    ```sql
    CREATE ROLE fbmcpc LOGIN PASSWORD '...';
    CREATE DATABASE fbmcpc OWNER fbmcpc;
    ```
-
-   The first migration runs `CREATE EXTENSION vector` and `pg_trgm`; it fails with a clear message when pgvector is missing.
 
 ## 2. Publish and install the service
 
@@ -35,7 +23,7 @@ sc.exe create fbmcp-c binPath= "C:\fbmcp-c\Fbmcp.Api.exe" start= auto
 sc.exe failure fbmcp-c reset= 86400 actions= restart/5000/restart/5000/restart/60000
 ```
 
-Run it as a dedicated account that can read `C:\fbmcp-c` and the model folder.
+Run it as a dedicated account that can read `C:\fbmcp-c`.
 
 ## 3. Settings (`C:\fbmcp-c\appsettings.Local.json`)
 
@@ -52,8 +40,7 @@ Run it as a dedicated account that can read `C:\fbmcp-c` and the model folder.
   },
   "Keycloak": { "Authority": "https://keycloak.example.local/realms/fbmcp", "Audience": "fbmcp-c", "ClientId": "fbmcp-c" },
   "Cors": { "Origins": ["https://portal.example.local"] },
-  "Portal": { "Path": "" },
-  "Embeddings": { "ModelPath": "models\\all-minilm-l6-v2" }
+  "Portal": { "Path": "" }
 }
 ```
 
@@ -83,17 +70,7 @@ In the realm (for example `fbmcp`):
 3. Give users the `fbmcp-c` client roles: `viewer` reads, `operator` also starts and cancels work and stores configs,
    `admin` also manages agents, tokens and audit chains.
 
-## 6. The embedding model
-
-A relative `ModelPath` is read next to the program (the service starts in `System32`). Each GitHub release has the
-model as its own asset, `fbmcp-c-<version>-model-all-minilm-l6-v2.zip`: unzip it into `C:\fbmcp-c` and it lands in
-`models\all-minilm-l6-v2`, the `ModelPath` of section 3. Or download `all-MiniLM-L6-v2` in ONNX form (for example from the `sentence-transformers/all-MiniLM-L6-v2` repository:
-`onnx/model.onnx` and `vocab.txt`) into the `Embeddings:ModelPath` folder, as `model.onnx` and `vocab.txt`.
-Without a model, everything works except similar-meaning search; rows still get their embedding texts and are
-indexed once a model is set. Changing the model later: put the new one in another folder, set `ModelPath` and a new
-`ModelId`; it indexes in the background and takes over when complete (docs/plan.md 5.9).
-
-## 7. Connecting an agent
+## 6. Connecting an agent
 
 1. In the portal (or `POST /api/v1/agents` and `POST /api/v1/agents/{id}/credentials`), create the agent with the
    instance's `instanceId`, and a token for it. The token is shown once.
@@ -110,4 +87,4 @@ indexed once a model is set. Changing the model later: put the new one in anothe
        "body": { "mode": "batch", "format": "template", "template": "{\"request\":{{request_index}},\"rows\":{{rows}}}" } } ] }
    ```
 
-   Rows carry the hash columns fbmcp-w writes since its row-hash change (docs/plan.md 1.3); an older fbmcp-w without them is refused (400).
+   Rows carry the columns fbmcp-w writes since its row-hash change (docs/plan.md 1.3); an older fbmcp-w without them is refused (400).

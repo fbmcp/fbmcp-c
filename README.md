@@ -1,17 +1,16 @@
 # fbmcp-c
 
 The remote API of [fbmcp-w](../fbmcp-w) agents, and the backend of the fbmcp portal: config sync, remote work
-with leases, run events and results, the filtered rows and summaries with their hashes, similarity search
-(SimHash and embeddings), and an off-machine copy of every agent's audit trail with its hash chain checked.
+with leases, run events and results, the filtered rows and summaries, and an off-machine copy of every agent's audit trail with its hash chain checked.
 
-ASP.NET Core on .NET 10, EF Core (code-first), PostgreSQL 17+ with pgvector, Keycloak (OIDC) for portal users.
+ASP.NET Core on .NET 10, EF Core (code-first), PostgreSQL 17+, Keycloak (OIDC) for portal users.
 Runs as a Windows service. The design is in [docs/plan.md](docs/plan.md); rules for contributors in [AGENTS.md](AGENTS.md).
 
 ## Build and test
 
 ```sh
 dotnet build
-dotnet test     # PostgreSQL with pgvector on localhost, or FBMCPC_TEST_POSTGRES="Host=...;Username=...;Password=..."
+dotnet test     # PostgreSQL on localhost, or FBMCPC_TEST_POSTGRES="Host=...;Username=...;Password=..."
 ```
 
 ## Run

@@ -99,10 +99,10 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
     {
         run.Result = data.ToJsonString();
         run.Status = JsonValues.String(JsonValues.Get(data, "status")) ?? RunStatus.Unknown;
-        run.FinishedAt = JsonValues.Time(JsonValues.Get(data, "finishedAt", "finished_at")) ?? now;
+        run.FinishedAt = JsonValues.Time(JsonValues.Get(data, "finishedAt")) ?? now;
         run.Revision = JsonValues.Long(JsonValues.Get(data, "revision")) ?? run.Revision;
-        run.ConfigHash = JsonValues.String(JsonValues.Get(data, "configHash", "config_hash")) ?? run.ConfigHash;
-        string? cycle = JsonValues.String(JsonValues.Get(data, "cycleId", "cycle_id"));
+        run.ConfigHash = JsonValues.String(JsonValues.Get(data, "configHash")) ?? run.ConfigHash;
+        string? cycle = JsonValues.String(JsonValues.Get(data, "cycleId"));
         run.CycleId = string.IsNullOrEmpty(cycle) ? run.CycleId : cycle;
 
         // The work item keeps the first result it gets (5.5).
@@ -121,15 +121,15 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
 
         if (JsonValues.Get(data, "summary") is JsonArray summary)
         {
-            string instance = JsonValues.String(JsonValues.Get(data, "instanceId", "instance_id")) ?? run.AgentId;
+            string instance = JsonValues.String(JsonValues.Get(data, "instanceId")) ?? run.AgentId;
             foreach (JsonObject entry in summary.OfType<JsonObject>())
             {
                 JsonObject group = JsonValues.Get(entry, "group") as JsonObject ?? [];
                 RunSummary s = RunStore.Summary(
                     run.RunId, (JsonObject)group.DeepClone(),
                     JsonValues.Long(JsonValues.Get(entry, "matched")) ?? 0,
-                    JsonValues.Time(JsonValues.Get(entry, "firstTs", "first_ts")),
-                    JsonValues.Time(JsonValues.Get(entry, "lastTs", "last_ts")),
+                    JsonValues.Time(JsonValues.Get(entry, "firstTs")),
+                    JsonValues.Time(JsonValues.Get(entry, "lastTs")),
                     run.WorkflowId, run.Revision, run.ConfigHash ?? "", instance, run.CycleId ?? "", SummarySources.Result, now);
                 await RunStore.UpsertSummaryAsync(db, s, ct);
             }

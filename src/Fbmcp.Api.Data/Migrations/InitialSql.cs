@@ -30,17 +30,6 @@ internal static class InitialSql
             event_date varchar(10) NULL,
             event_time varchar(12) NULL,
             attrs jsonb NOT NULL,
-            fields jsonb NOT NULL,
-            row_hash bytea NOT NULL,
-            row_simhash bigint NOT NULL,
-            simhash_b0 integer GENERATED ALWAYS AS (((row_simhash >> 48) & 65535)::integer) STORED,
-            simhash_b1 integer GENERATED ALWAYS AS (((row_simhash >> 32) & 65535)::integer) STORED,
-            simhash_b2 integer GENERATED ALWAYS AS (((row_simhash >> 16) & 65535)::integer) STORED,
-            simhash_b3 integer GENERATED ALWAYS AS (((row_simhash >> 0) & 65535)::integer) STORED,
-            hash_version smallint NOT NULL,
-            hash_ok boolean NULL,
-            -- No FK constraint: IngestService.EnsureTextsAsync guarantees existence before COPY and RetentionService only deletes unreferenced texts.
-            embedding_text_id bytea NULL,
             CONSTRAINT pk_report_rows PRIMARY KEY (id, received_at)
         ) PARTITION BY RANGE (received_at);
 
@@ -49,11 +38,6 @@ internal static class InitialSql
         CREATE INDEX ix_report_rows_workflow_ts ON report_rows (workflow, ts);
         CREATE INDEX ix_report_rows_terminal_ts ON report_rows (terminal, ts);
         CREATE INDEX ix_report_rows_archive_file ON report_rows (archive, file);
-        CREATE INDEX ix_report_rows_row_hash ON report_rows USING hash (row_hash);
-        CREATE INDEX ix_report_rows_hash_failed ON report_rows (run_id) WHERE hash_ok = false;
-        CREATE INDEX ix_report_rows_hash_unverified ON report_rows (id) WHERE hash_ok IS NULL;
-        -- Trigram indexing is placed on deduplicated embedding_texts rather than every raw row.
-        CREATE INDEX ix_embedding_texts_text_trgm ON embedding_texts USING gin (text gin_trgm_ops);
         """;
 
     /// <summary>

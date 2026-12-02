@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>The signed-in user, agents, tokens, audit copies, embedding models and portal activity (docs/plan.md 6).</summary>
+/// <summary>The signed-in user, agents, tokens, audit copies and portal activity (docs/plan.md 6).</summary>
 internal static class AdminEndpoints
 {
     public static void Map(RouteGroupBuilder api)
@@ -39,10 +39,6 @@ internal static class AdminEndpoints
         audit.MapGet("/chains", Chains).WithName("listAuditChains").RequireAuthorization(Policies.Viewer);
         audit.MapGet("/{agentId}/entries", Entries).WithName("listAuditEntries").RequireAuthorization(Policies.Viewer);
         audit.MapPost("/{agentId}/resolve", Resolve).WithName("resolveAuditChain").RequireAuthorization(Policies.Admin);
-
-        RouteGroupBuilder emb = api.MapGroup("/embeddings").WithTags("Embeddings");
-        emb.MapGet("/models", Models).WithName("listEmbeddingModels").RequireAuthorization(Policies.Viewer);
-        emb.MapPost("/models/{modelId}/retire", RetireModel).WithName("retireEmbeddingModel").RequireAuthorization(Policies.Admin);
 
         api.MapGet("/activity", Activity).WithName("listActivity").WithTags("Activity").RequireAuthorization(Policies.Viewer);
     }
@@ -152,33 +148,6 @@ internal static class AdminEndpoints
         }
         await log.RecordAsync(KeycloakSetup.User(p), "audit.chain.resolved", "agent", agentId,
             new JsonObject { ["brokenAtSeq"] = before.BrokenAtSeq, ["reason"] = before.BrokenReason }, ct);
-        return TypedResults.NoContent();
-    }
-
-    private static async Task<Ok<IReadOnlyList<EmbeddingModelDto>>> Models(FbmcpDbContext db, CancellationToken ct)
-    {
-        List<EmbeddingModel> models = await db.EmbeddingModels.AsNoTracking().OrderBy(m => m.CreatedAt).ToListAsync(ct);
-        long texts = await db.EmbeddingTexts.LongCountAsync(ct);
-        var result = new List<EmbeddingModelDto>();
-        foreach (EmbeddingModel m in models)
-        {
-            long vectors = await db.Embeddings.LongCountAsync(e => e.ModelId == m.Id, ct);
-            result.Add(new EmbeddingModelDto(m.Id, m.Dimensions, m.Status, m.CreatedAt, m.ActivatedAt, vectors, texts));
-        }
-        return TypedResults.Ok<IReadOnlyList<EmbeddingModelDto>>(result);
-    }
-
-    private static async Task<Results<NoContent, NotFound>> RetireModel(
-        string modelId, ClaimsPrincipal p, FbmcpDbContext db, PortalActionLog log, CancellationToken ct)
-    {
-        int n = await db.EmbeddingModels.Where(m => m.Id == modelId && m.Status != EmbeddingModelStatus.Retired)
-            .ExecuteUpdateAsync(s => s.SetProperty(m => m.Status, EmbeddingModelStatus.Retired), ct);
-        if (n == 0)
-        {
-            return TypedResults.NotFound();
-        }
-        await db.Embeddings.Where(e => e.ModelId == modelId).ExecuteDeleteAsync(ct);
-        await log.RecordAsync(KeycloakSetup.User(p), "embedding.model.retired", "embedding-model", modelId, null, ct);
         return TypedResults.NoContent();
     }
 

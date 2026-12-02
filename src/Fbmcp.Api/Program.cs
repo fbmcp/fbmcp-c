@@ -8,7 +8,6 @@ using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Audit;
 using Fbmcp.Api.Core.Configs;
-using Fbmcp.Api.Core.Embeddings;
 using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Maintenance;
 using Fbmcp.Api.Core.Portal;
@@ -55,8 +54,6 @@ s.Configure<AgentsOptions>(builder.Configuration.GetSection(AgentsOptions.Sectio
 s.Configure<WorkOptions>(builder.Configuration.GetSection(WorkOptions.Section));
 s.Configure<ConfigsOptions>(builder.Configuration.GetSection(ConfigsOptions.Section));
 s.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
-s.Configure<EmbeddingsOptions>(builder.Configuration.GetSection(EmbeddingsOptions.Section));
-s.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.Section));
 
 string connection = builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("ConnectionStrings:Database is not set.");
@@ -67,9 +64,7 @@ s.AddScoped<CredentialService>();
 s.AddScoped<WorkService>();
 s.AddScoped<RunService>();
 s.AddScoped<IngestService>();
-s.AddScoped<HashVerifier>();
 s.AddScoped<AuditChainService>();
-s.AddScoped<EmbeddingIndexer>();
 s.AddScoped<RowSearchService>();
 s.AddScoped<SummaryQueries>();
 s.AddScoped<RowHistogramService>();
@@ -77,11 +72,8 @@ s.AddScoped<RowSeriesService>();
 s.AddScoped<PartitionService>();
 s.AddScoped<RetentionService>();
 s.AddScoped<PortalActionLog>();
-s.AddSingleton<IEmbedderProvider, OnnxEmbedderProvider>();
 s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
-s.AddHostedService<EmbeddingJob>();
-s.AddHostedService<HashVerificationJob>();
 
 var keycloak = builder.Configuration.GetSection(KeycloakOptions.Section).Get<KeycloakOptions>() ?? new KeycloakOptions();
 s.AddAuthentication()

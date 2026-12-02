@@ -14,10 +14,6 @@ on:
 permissions:
   contents: write
 
-env:
-  # The same source as ci, so the release carries the model the tests ran with.
-  MODEL_URL: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main
-
 jobs:
   release:
     # ci runs only for vX.Y.Z tags, so a push run here is always a tag push; the tag is checked again below.
@@ -54,14 +50,6 @@ jobs:
               -p:Version="$VERSION" -o "out/fbmcp-c-$VERSION-$rid"
             tar -C out -czf "dist/fbmcp-c-$VERSION-$rid.tar.gz" "fbmcp-c-$VERSION-$rid"
           done
-      - name: Package the embedding model
-        run: |
-          # A separate asset: it is large and changes far less often than the service.
-          # Unzipped next to Fbmcp.Api.exe it gives models\all-minilm-l6-v2, the ModelPath in docs/deploy.md 3.
-          mkdir -p model/models/all-minilm-l6-v2
-          curl -fsSL -o model/models/all-minilm-l6-v2/model.onnx "$MODEL_URL/onnx/model.onnx"
-          curl -fsSL -o model/models/all-minilm-l6-v2/vocab.txt "$MODEL_URL/vocab.txt"
-          (cd model && zip -qr "../dist/fbmcp-c-$VERSION-model-all-minilm-l6-v2.zip" models)
       - name: Add the API documents and checksums
         run: |
           # The API documents this build serves; the portal generates its client from the operator one.

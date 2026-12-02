@@ -10,6 +10,5 @@ TestResults/
 .idea/
 .DS_Store
 
-# Local settings and embedding models (large binary files)
+# Local settings
 src/Fbmcp.Api/appsettings.Local.json
-/models/

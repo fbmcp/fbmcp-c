@@ -5,7 +5,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Configs;
-using Fbmcp.Api.Core.Hashing;
 using Fbmcp.Api.Core.Search;
 using Fbmcp.Api.Data;
 
@@ -81,12 +80,12 @@ internal record PageQuery
 
 internal sealed record RunDto(
     string RunId, string Origin, string? WorkId, string? CycleId, string AgentId, string WorkflowId, long? Revision,
-    string? ConfigHash, string Status, long RowCount, long HashMismatchCount, long LastSeq, DateTimeOffset CreatedAt,
+    string? ConfigHash, string Status, long RowCount, long LastSeq, DateTimeOffset CreatedAt,
     DateTimeOffset? FirstEventAt, DateTimeOffset? LastEventAt, DateTimeOffset? FinishedAt)
 {
     public static RunDto From(Run r) => new(
         r.RunId, r.Origin, r.WorkId, r.CycleId, r.AgentId, r.WorkflowId, r.Revision, r.ConfigHash, r.Status, r.RowCount,
-        r.HashMismatchCount, r.LastSeq, r.CreatedAt, r.FirstEventAt, r.LastEventAt, r.FinishedAt);
+        r.LastSeq, r.CreatedAt, r.FirstEventAt, r.LastEventAt, r.FinishedAt);
 }
 
 internal sealed record RunDetailDto(RunDto Run, JsonObject? Result);
@@ -108,14 +107,12 @@ internal sealed record RunEventDto(long Seq, string Type, DateTimeOffset Time, J
 internal sealed record RowDto(
     long Id, DateTimeOffset ReceivedAt, string RunId, string Instance, string CycleId, string BackupDir, string Workflow,
     long? WorkflowRevision, string ConfigHash, string Terminal, string Archive, string InnerArchive, string File, long Line,
-    string Raw, DateTimeOffset? Ts, long? EventTs, string? EventDate, string? EventTime, JsonObject Attrs, JsonObject Fields,
-    string RowHash, string RowSimhash, int HashVersion, bool? HashOk, bool Indexed, double? Distance)
+    string Raw, DateTimeOffset? Ts, long? EventTs, string? EventDate, string? EventTime, JsonObject Attrs)
 {
-    public static RowDto From(ReportRow r, double? distance = null) => new(
+    public static RowDto From(ReportRow r) => new(
         r.Id, r.ReceivedAt, r.RunId, r.Instance, r.CycleId, r.BackupDir, r.Workflow, r.WorkflowRevision, r.ConfigHash,
         r.Terminal, r.Archive, r.InnerArchive, r.File, r.Line, r.Raw, r.Ts, r.EventTs, r.EventDate, r.EventTime,
-        JsonNode.Parse(r.Attrs) as JsonObject ?? [], JsonNode.Parse(r.Fields) as JsonObject ?? [],
-        RowHashes.ToHex(r.RowHash), RowHashes.Describe(r.RowSimhash), r.HashVersion, r.HashOk, r.EmbeddingTextId is not null, distance);
+        JsonNode.Parse(r.Attrs) as JsonObject ?? []);
 }
 
 internal record RowQuery : PageQuery
@@ -134,15 +131,11 @@ internal record RowQuery : PageQuery
     /// <summary>A JSON object the attributes must contain, for example {"level":"ERROR"}.</summary>
     public string? Attrs { get; init; }
 
-    /// <summary>A JSON object the workflow's fields must contain.</summary>
-    public string? Fields { get; init; }
-
-    public bool? HashFailed { get; init; }
 
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = ValidObject(Attrs), Fields = ValidObject(Fields), HashFailed = HashFailed,
+        Text = Text, Attrs = ValidObject(Attrs),
     };
 
     /// <summary>Null for text that is not a JSON object, so a bad filter matches nothing rather than failing.</summary>
@@ -162,26 +155,6 @@ internal record RowQuery : PageQuery
         }
     }
 }
-
-internal sealed record SimilarQuery : RowQuery
-{
-    public int? Limit { get; init; }
-    public int? MaxDistance { get; init; }
-
-    public int L => Math.Clamp(Limit ?? 50, 1, 500);
-}
-
-internal sealed record AskRequest
-{
-    public required string Question { get; init; }
-    public int? Limit { get; init; }
-    public string? Workflow { get; init; }
-    public string? Terminal { get; init; }
-    public DateTimeOffset? From { get; init; }
-    public DateTimeOffset? To { get; init; }
-}
-
-internal sealed record SimilarRowsDto(string Outcome, IReadOnlyList<RowDto> Rows);
 
 internal sealed record SummaryDto(
     string RunId, string GroupKey, JsonObject GroupValues, string? Terminal, string Workflow, long? WorkflowRevision,
@@ -210,8 +183,6 @@ internal sealed record RowHistogramQuery
 
     public string? Text { get; init; }
     public string? Attrs { get; init; }
-    public string? Fields { get; init; }
-    public bool? HashFailed { get; init; }
 
     /// <summary>The most buckets wanted (1-2000, default 200). The width is picked from a fixed ladder.</summary>
     public int? Buckets { get; init; }
@@ -225,11 +196,11 @@ internal sealed record RowHistogramQuery
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Fields = RowQuery.ValidObject(Fields), HashFailed = HashFailed,
+        Text = Text, Attrs = RowQuery.ValidObject(Attrs),
     };
 }
 
-/// <summary>The row filters, a time range (required), and the numeric field to read.</summary>
+/// <summary>The row filters, a time range (required), and the numeric attribute to read.</summary>
 internal sealed record RowSeriesQuery
 {
     public string? RunId { get; init; }
@@ -246,14 +217,9 @@ internal sealed record RowSeriesQuery
 
     public string? Text { get; init; }
     public string? Attrs { get; init; }
-    public string? Fields { get; init; }
-    public bool? HashFailed { get; init; }
 
-    /// <summary>The value's name, required: letters, digits, '_', '.', '-'.</summary>
-    public string? Field { get; init; }
-
-    /// <summary>"fields" (default) or "attrs".</summary>
-    public string? Source { get; init; }
+    /// <summary>The attribute to read, required: letters, digits, '_', '.', '-'.</summary>
+    public string? Attr { get; init; }
 
     /// <summary>The most buckets wanted (1-4000, default 400), usually about one per pixel.</summary>
     public int? Buckets { get; init; }
@@ -261,7 +227,7 @@ internal sealed record RowSeriesQuery
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Fields = RowQuery.ValidObject(Fields), HashFailed = HashFailed,
+        Text = Text, Attrs = RowQuery.ValidObject(Attrs),
     };
 }
 
@@ -339,8 +305,6 @@ internal sealed record AuditQuery : PageQuery
     public DateTimeOffset? From { get; init; }
     public DateTimeOffset? To { get; init; }
 }
-
-internal sealed record EmbeddingModelDto(string Id, int Dimensions, string Status, DateTimeOffset CreatedAt, DateTimeOffset? ActivatedAt, long Vectors, long Texts);
 
 internal sealed record PortalActionDto(long Id, DateTimeOffset Time, string UserId, string UserName, string Action, string TargetType, string TargetId, JsonObject? Data)
 {

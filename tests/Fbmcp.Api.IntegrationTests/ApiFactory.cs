@@ -7,7 +7,6 @@ using System.Text;
 using System.Text.Json;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Agents;
-using Fbmcp.Api.Core.Embeddings;
 using Fbmcp.Api.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
@@ -31,7 +30,7 @@ public sealed class ShiftedTime : TimeProvider
 
 /// <summary>
 /// The API on its own throwaway database. The server is FBMCPC_TEST_POSTGRES (default: localhost),
-/// for example a local PostgreSQL 17+ with pgvector (docs/plan.md 3.3).
+/// for example a local PostgreSQL 17+ (docs/plan.md 3.3).
 /// Keycloak tokens are signed with a test key instead of fetched keys.
 /// </summary>
 public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
@@ -46,9 +45,6 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public string ConnectionString => new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
 
-    /// <summary>Embedder for the tests; set before the host starts to turn embeddings on.</summary>
-    public IEmbedder? Embedder { get; set; }
-
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
@@ -58,13 +54,10 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Keycloak:RequireHttpsMetadata", "false");
         builder.UseSetting("Work:ExpiryCheckSeconds", "3600");
         builder.UseSetting("Work:PollCheckMilliseconds", "100");
-        builder.UseSetting("Embeddings:IdleSeconds", "1");
         builder.ConfigureServices(s =>
         {
             s.RemoveAll<TimeProvider>();
             s.AddSingleton<TimeProvider>(Time);
-            s.RemoveAll<IEmbedderProvider>();
-            s.AddSingleton<IEmbedderProvider>(new FixedEmbedderProvider(Embedder));
             s.PostConfigure<JwtBearerOptions>(KeycloakSetup.Scheme, o =>
             {
                 o.Authority = null;
@@ -147,28 +140,4 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
             ["resource_access"] = JsonSerializer.SerializeToElement(new Dictionary<string, object> { ["fbmcp-c"] = new { roles } }),
         },
     });
-
-    private sealed class FixedEmbedderProvider(IEmbedder? embedder) : IEmbedderProvider
-    {
-        public IEmbedder? Embedder => embedder;
-    }
-}
-
-/// <summary>A deterministic embedder for tests: hashed bag of words, unit length. Shared words make texts near.</summary>
-public sealed class BagOfWordsEmbedder : IEmbedder
-{
-    public string ModelId => "test-bow";
-    public int Dimensions => 64;
-    public string FileSha256 => new('0', 64);
-
-    public float[][] Embed(IReadOnlyList<string> texts) => texts.Select(t =>
-    {
-        float[] v = new float[Dimensions];
-        foreach (string w in t.ToLowerInvariant().Split([' ', '|', ':', ',', '.'], StringSplitOptions.RemoveEmptyEntries))
-        {
-            v[(int)(System.IO.Hashing.XxHash32.HashToUInt32(Encoding.UTF8.GetBytes(w)) % (uint)Dimensions)] += 1;
-        }
-        float n = MathF.Sqrt(v.Sum(x => x * x));
-        return n == 0 ? v : v.Select(x => x / n).ToArray();
-    }).ToArray();
 }

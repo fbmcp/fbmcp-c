@@ -1,6 +1,6 @@
 # fbmcp-c: analysis and plan
 
-Status: phases 0-10 are built and tested on macOS ARM64 with PostgreSQL 18 and pgvector 0.8 (section 9), and a real `fbmcp serve` ran end to end against fbmcp-c. Windows is not verified yet: the CI job `windows` checks it once the code is on GitHub. All questions are decided (section 2).
+Status: phases 0-9 are built and tested on macOS ARM64 with PostgreSQL 18 (section 9), and a real `fbmcp serve` ran end to end against fbmcp-c. Windows is not verified yet: the CI job `windows` checks it once the code is on GitHub. All questions are decided (section 2).
 
 fbmcp-c is the remote API that fbmcp-w agents talk to, and the backend of a web portal. It is built in C# (.NET 10), with ASP.NET Core, EF Core (code-first) and PostgreSQL. It runs on Windows (Q8).
 
@@ -54,7 +54,7 @@ fbmcp-c must store both (Q14). It does so without any change to fbmcp-w's code, 
 
 What fbmcp-w puts on the rows (`fbmcp-w/src/Fbmcp.Config/Native/ReportColumns.cs`):
 
-- **Detail rows:** `instance`, `cycle_id`, `backup_dir`, `workflow`, `workflow_revision`, `config_hash`, `run_id`, `terminal`, `archive`, `file`, `line`, `raw`, then the workflow's own fields (`ts`, `date`, `time`, attributes), only when the workflow names them.
+- **Detail rows:** `instance`, `cycle_id`, `backup_dir`, `workflow`, `workflow_revision`, `config_hash`, `run_id`, `terminal`, `archive`, `file`, `line`, `raw`, the event details of section 1.3, then one column per attribute the workflow lists in `report.attributes`.
 - **Summary rows:** the run columns (`instance` to `run_id`), one column per `groupBy` key (`terminal`, `archive`, `file`, `day`, or an attribute name for `attrs.<key>`), then `matched`, `first_ts`, `last_ts`.
 
 Facts that shape the ingest:
@@ -64,76 +64,18 @@ Facts that shape the ingest:
 - **`line` is not a unique key.** It is 0 when the parser's line numbers are off, and a nested archive can hold two files with the same path. Duplicates from retries are caught per request instead (section 5.8).
 - **Volume.** fbmcp-w measured 1.4 M rows for 200 MB of logs. The rows table is partitioned by month.
 
-### 1.3 Row hashes: a change in fbmcp-w (Q15)
+### 1.3 Event details: a change in fbmcp-w (Q15)
 
-Every detail row gets two hashes, computed by fbmcp-w's bridge (`fbmcp-w/src/Fbmcp.Pipeline/NdjsonRecordWriter.cs`) while it writes the record:
-
-- **`row_hash`**: an exact fingerprint of the event. The same event always gets the same hash, whichever run, workflow, cycle or archive copy found it. Any change to the event changes it completely. Used for "seen before", finding one event across workflows, and proving a stored row was not changed.
-- **`row_simhash`**: a 64-bit similarity fingerprint (SimHash). Rows with the same kind of message differ in a few bits. Used for "find similar events" without a model.
-
-fbmcp-c also computes embeddings for meaning-based search (section 5.9). Those are made in fbmcp-c, not in fbmcp-w, so agents need no ML runtime and the model can change without touching agents.
-
-A hash or vector is a lossy fingerprint: the row cannot be rebuilt from it. The details stay in the row's columns.
-
-fbmcp-c shares no code with fbmcp-w (Q9). So both sides implement the rules below from this text, and both test against the same file of test vectors (`row-hash-vectors.json`, kept as data in each repo).
-
-#### What fbmcp-w must add
-
-Eight new standard columns on every detail row, after `raw`. Today `ts`, `date`, `time` and the attributes reach a reporter only when the workflow names them (fbmcp-w plan 10.3). fbmcp-c needs them always, to check `row_hash` and to build embeddings. They get their own names, so existing workflow fields called `ts` or `date` keep working.
+Four standard columns on every detail row, after `raw`, written by fbmcp-w's bridge (`fbmcp-w/src/Fbmcp.Pipeline/NdjsonRecordWriter.cs`). fbmcp-c needs them always, for time ranges and nested archives. Every other column of a row is an attribute the workflow lists in `report.attributes` (fbmcp-w plan 10.3), as text.
 
 | Column | fbmdr type | Value |
 |---|---|---|
 | `event_ts` | `int64` | `ts` in epoch nanoseconds, or null when the record has no time. |
 | `event_date` | `string` | `date` (`yyyy-MM-dd`), or null. |
 | `event_time` | `string` | `time` (`HH:mm:ss.fff`), or null. |
-| `event_attrs` | `string` | The `attrs` object as JSON text, as the bridge writes it (after `bridge.duplicateAttributes`). |
 | `inner_archive` | `string` | `source.inner`, or empty. Two files in different nested archives can share a path. |
-| `row_hash` | `string` | 64 lowercase hex characters (rule below). |
-| `row_simhash` | `int64` | Signed 64-bit (rule below). |
-| `hash_version` | `int64` | `1`. Raised when a rule changes, so old and new hashes are never compared. |
 
-Also in fbmcp-w: the columns go into `ReportColumns.Standard`, the bridge writes the values, its plan section 10.3 describes them, and tests check the test vectors.
-
-#### `row_hash` (version 1)
-
-1. Build this JSON object from the record as the bridge writes it:
-   `{"attrs": {...}, "date": ..., "file": ..., "inner": ..., "line": ..., "raw": ..., "terminal": ..., "time": ..., "ts": ...}`
-   - `file` is `source.path`, `inner` is `source.inner` (empty string when none), `terminal` is `source.terminal`.
-   - `ts` is the integer nanoseconds or null; `date` and `time` are the strings or null; `line` is the integer.
-   - `attrs` values are strings, or arrays of strings with `duplicateAttributes: array`.
-   - Not included: the run columns (`instance`, `cycle_id`, `backup_dir`, `workflow`, `workflow_revision`, `config_hash`, `run_id`), the archive name, `offset`, `has_time`, `flags`.
-2. Write it canonically: object keys sorted by ordinal (UTF-16 code unit) order at every level, no whitespace, nulls kept, integers without a fraction or exponent, strings escaped as System.Text.Json's `UnsafeRelaxedJsonEscaping` writes them (`"`, `\` and control characters are escaped; other characters, non-ASCII included, are written as UTF-8). These are the same rules as fbmcp-w's audit entries; the test vectors pin them.
-3. `row_hash` = SHA-256 of those UTF-8 bytes, as lowercase hex.
-
-#### `row_simhash` (version 1)
-
-1. **Mask** `raw`: apply these .NET regular expressions (culture-invariant) in this order, each on the result of the one before, then lowercase the text (`ToLowerInvariant`):
-
-   | # | Pattern | Placeholder |
-   |---|---|---|
-   | 1 | `[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.,][0-9]+)?(?:Z\|[+-][0-9]{2}:?[0-9]{2})?` | `<ts>` |
-   | 2 | `[0-9]{4}[-/][0-9]{2}[-/][0-9]{2}` | `<ts>` |
-   | 3 | `[0-9]{1,2}:[0-9]{2}:[0-9]{2}(?:[.,][0-9]+)?` | `<ts>` |
-   | 4 | `[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}` | `<guid>` |
-   | 5 | `(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9.])` | `<ip>` |
-   | 6 | `(?<![0-9A-Fa-f:])(?:[0-9A-Fa-f]{1,4}:){2,7}[0-9A-Fa-f]{1,4}(?![0-9A-Fa-f:])` | `<ip>` |
-   | 7 | `0[xX][0-9A-Fa-f]+\|(?<![0-9A-Za-z])[0-9A-Fa-f]{8,}(?![0-9A-Za-z])` | `<hex>` |
-   | 8 | `[0-9]+(?:\.[0-9]+)?` | `<num>` |
-
-   The tokens of step 2 are the matches of `<(?:ts|guid|ip|hex|num)>|[\p{L}\p{N}]+`. fbmcp-c's implementation is `src/Fbmcp.Api.Core/Hashing/Masker.cs`.
-2. **Tokens**: split the masked text on every character that is not a letter, digit or part of a placeholder. Drop empty tokens.
-3. **Features** and their weights:
-   - every token (`w:<token>`), weight 1;
-   - every pair of neighboring tokens (`b:<token1> <token2>`), weight 1;
-   - every attribute, masked the same way (`a:<key>=<value>`), weight 2;
-   - the terminal (`t:<terminal>`), weight 2;
-   - the file name without folders (`f:<name>`), weight 1.
-   - Date and time are not features: time is a filter, not a likeness.
-4. **Hash each feature** with XxHash64 (seed 0) of its UTF-8 bytes (`System.IO.Hashing` in .NET).
-5. **Combine**: 64 counters; for each feature, add its weight to counter *i* when bit *i* of its hash is 1, subtract it when 0. Bit *i* of `row_simhash` is 1 when counter *i* is above 0.
-6. A row without features gets 0.
-
-Similar rows differ in few bits: the Hamming distance (`bit_count(a XOR b)`) is the measure.
+In fbmcp-w the columns are in `ReportColumns.Standard`, the bridge writes the values, and its plan section 10.3 describes them.
 
 ---
 
@@ -155,7 +97,7 @@ Similar rows differ in few bits: the Hamming distance (`bit_count(a XOR b)`) is 
 | Q12 | Live updates in the portal | Yes, with Server-Sent Events. |
 | Q13 | OpenAPI | fbmcp-c publishes OpenAPI documents, good enough to generate the Angular client from. |
 | Q14 | Filtered rows and summaries | Both are stored in fbmcp-c, sent by fbmdr's `http` reporter to ingest endpoints (sections 1.2, 5.8). |
-| Q15 | Row hashes and similarity | fbmcp-w adds an exact `row_hash` and a `row_simhash` to every row (section 1.3). fbmcp-c checks the hash and adds embeddings for meaning-based search (section 5.9). |
+| Q15 | Event details | fbmcp-w adds the event's time, attributes and nested archive to every row (section 1.3). |
 
 ---
 
@@ -220,9 +162,6 @@ AGENTS.md
 | `text` for raw audit lines | `jsonb` reorders keys and changes number text. The chain hash is over exact bytes (section 5.6). |
 | PostgreSQL `xmin` as a concurrency token | Optimistic concurrency on work items without an extra column. |
 | `FOR UPDATE SKIP LOCKED` | Each work item goes to one poller at a time. |
-| `pgvector` + `Pgvector.EntityFrameworkCore` | Vector column and HNSW index for embeddings, mapped in EF Core. |
-| `Microsoft.ML.OnnxRuntime` + `Microsoft.ML.Tokenizers` | Runs the embedding model on the CPU, in process. |
-| `System.IO.Hashing` | XxHash64 for SimHash features. |
 | xUnit | Test framework. |
 | Testcontainers, or a given PostgreSQL | Testcontainers when Docker is there (macOS). Otherwise `FBMCPC_TEST_POSTGRES` points at a real server, for example on a Windows CI runner, which has PostgreSQL but cannot run Linux containers. |
 
@@ -230,7 +169,7 @@ AGENTS.md
 
 ## 4. Database schema
 
-PostgreSQL 17 or newer (identity columns on partitioned tables), with the `vector` and `pg_trgm` extensions. Snake_case names. All times are `timestamptz` in UTC. Ids from the contract keep their length limits. Enum values are stored as text, so the database stays readable and adding a value needs no migration.
+PostgreSQL 17 or newer (identity columns on partitioned tables), with the `pg_trgm` extension. Snake_case names. All times are `timestamptz` in UTC. Ids from the contract keep their length limits. Enum values are stored as text, so the database stays readable and adding a value needs no migration.
 
 ### 4.1 Tables
 
@@ -338,7 +277,6 @@ An agent may have two live tokens at once, so a token can be rotated without dow
 | `revision` | `bigint` | yes | From the rows or the result. |
 | `config_hash` | `varchar(128)` | yes | From the rows or the result. Ties every row to the exact filter. |
 | `row_count` | `bigint` | no | Detail rows stored so far. |
-| `hash_mismatch_count` | `bigint` | no | Rows whose `row_hash` did not check out. |
 | `status` | `varchar(32)` | no | `running` until `run.result`, then the agent's status as it sends it (`succeeded`, `partiallySucceeded`, `failed`, `cancelled`). Cycle and local runs send no result, so they stay `unknown`; their summaries and rows are still complete. |
 | `last_seq` | `bigint` | no | Highest event seq received. |
 | `created_at` | `timestamptz` | no | When fbmcp-c first heard of the run (an event or ingested rows). |
@@ -378,18 +316,11 @@ An agent may have two live tokens at once, so a token can be rotated without dow
 | `line` | `bigint` | no | Standard column; 0 when line numbers are off. |
 | `raw` | `text` | no | Standard column: the record as written. |
 | `inner_archive` | `text` | no | Standard column (section 1.3); empty when none. |
-| `event_ts` | `bigint` | yes | Standard column: epoch nanoseconds. Kept exact, because it is part of `row_hash`. |
+| `event_ts` | `bigint` | yes | Standard column: epoch nanoseconds. Kept exact. |
 | `ts` | `timestamptz` | yes | Generated from `event_ts` (stored), for sorting and time filters. |
 | `event_date` | `varchar(10)` | yes | Standard column, as written. |
 | `event_time` | `varchar(12)` | yes | Standard column, as written. |
-| `attrs` | `jsonb` | no | Parsed from `event_attrs`: every attribute of the record. |
-| `fields` | `jsonb` | no | The fields the workflow names itself (`level`, `msg`, ...), as fbmdr reported them. |
-| `row_hash` | `bytea` | no | 32 bytes (sent as hex). Section 1.3. |
-| `row_simhash` | `bigint` | no | Section 1.3. |
-| `simhash_b0` … `simhash_b3` | `integer` | no | Generated (stored): the four 16-bit bands of `row_simhash`, for search (section 5.9). |
-| `hash_version` | `smallint` | no | |
-| `hash_ok` | `boolean` | yes | Ingest's check of `row_hash`; null for an unknown `hash_version`. |
-| `embedding_text_id` | `bytea` | yes | FK → `embedding_texts.id`. |
+| `attrs` | `jsonb` | no | Every column of the row that is not a standard one: the attributes the workflow lists. |
 
 **`run_summaries`**: one row per run and group (Q14).
 
@@ -409,35 +340,6 @@ An agent may have two live tokens at once, so a token can be rotated without dow
 | `last_ts` | `timestamptz` | yes | |
 | `source` | `varchar(16)` | no | `result` or `reporter`: which way it arrived last. |
 | `received_at` | `timestamptz` | no | |
-
-**`embedding_models`**: the models fbmcp-c can embed with.
-
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| `id` | `varchar(64)` | no | PK, for example `all-minilm-l6-v2`. |
-| `dimensions` | `integer` | no | 384 for the default. |
-| `file_sha256` | `char(64)` | no | Of the ONNX file, so a changed file is noticed at startup. |
-| `status` | `varchar(16)` | no | `indexing`, `active` (used by searches; one at a time), `retired`. |
-| `created_at` | `timestamptz` | no | |
-| `activated_at` | `timestamptz` | yes | |
-
-**`embedding_texts`**: each distinct embedding text, stored once (section 5.9).
-
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| `id` | `bytea` | no | PK. SHA-256 of `text`. |
-| `text` | `text` | no | The embedding text. |
-| `row_count` | `bigint` | no | Rows pointing at it (approximate; for the portal and cleanup). |
-| `created_at` | `timestamptz` | no | |
-
-**`embeddings`**: one vector per text and model.
-
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| `text_id` | `bytea` | no | PK part. FK → `embedding_texts.id`, on delete cascade. |
-| `model_id` | `varchar(64)` | no | PK part. FK → `embedding_models.id`. |
-| `embedding` | `vector` | no | `pgvector`. Its length is the model's `dimensions`. |
-| `created_at` | `timestamptz` | no | |
 
 **`ingest_requests`**: ingest requests already stored, so a retry is not stored twice.
 
@@ -504,10 +406,7 @@ An agent may have two live tokens at once, so a token can be rotated without dow
 | `runs` | (`work_id`), (`agent_id`, `created_at` desc), (`workflow_id`, `created_at` desc), (`origin`, `created_at` desc), (`cycle_id`) where not null | Portal lists. |
 | `run_events` | (`received_at`) | Retention. |
 | `report_rows` | PK (`id`, `received_at`); (`run_id`); (`workflow`, `ts`); (`terminal`, `ts`); (`archive`, `file`) | Portal search. Created on the parent table, so every partition has them. |
-| `report_rows` | GIN on `attrs` and on `fields` (`jsonb_path_ops`); GIN trigram on `raw` (`pg_trgm`) | Search by attribute and field values, and by text in the line. |
-| `report_rows` | (`row_hash`); (`simhash_b0`), (`simhash_b1`), (`simhash_b2`), (`simhash_b3`); (`embedding_text_id`); (`run_id`) where `hash_ok = false` | Same event, similar text, rows of a vector, failed checks. |
-| `embeddings` | HNSW (`embedding::vector(<dimensions>)` `vector_cosine_ops`) where `model_id = '<id>'`, one per model | Similar meaning. Created by the code when a model is added, not by a fixed migration. |
-| `embedding_texts` | (`created_at`) | The background job. |
+| `report_rows` | GIN on `attrs` (`jsonb_path_ops`); GIN trigram on `raw` (`pg_trgm`) | Search by attribute values, and by text in the line. |
 | `run_summaries` | (`workflow`, `terminal`, `first_ts`), (`config_hash`) | Totals across runs. |
 | `audit_entries` | (`agent_id`, `run_id`), (`agent_id`, `type`, `time`) | Portal search. |
 | `portal_actions` | (`target_type`, `target_id`), (`time`) | Portal history. |
@@ -523,7 +422,7 @@ EF Core does not create partitioned tables, so the migration creates `report_row
 - A daily job creates the partitions for the current and the next two months, so an insert never lacks one. A `DEFAULT` partition catches anything else, and the job logs a warning when it is not empty.
 - Retention drops whole partitions (section 5.7).
 - `received_at` is the partition key, not `ts`: `ts` may be missing, and old logs would otherwise land in long-gone months.
-- The first migration creates the extensions `pg_trgm` (text search) and `vector` (embeddings).
+- The first migration creates the extension `pg_trgm` (text search).
 
 ### 4.5 Relations
 
@@ -539,8 +438,6 @@ runs      1──* run_events
 runs      1──* report_rows
 runs      1──* run_summaries
 runs      1──* ingest_requests
-embedding_texts 1──* report_rows
-embedding_texts 1──* embeddings *──1 embedding_models
 ```
 
 ---
@@ -662,8 +559,7 @@ The workflow's reporters (fbmdr's own settings, no change in fbmcp-w):
 "report": { "reporters": [
   { "type": "http", "url": "https://localhost:5443/ingest/rows",
     "auth": { "type": "bearer", "token": "${env:FBMCP_API_TOKEN}" },
-    "body": { "mode": "batch", "format": "template", "template": "{\"request\":{{request_index}},\"rows\":{{rows}}}" },
-    "batch": { "max_rows": 1000 } } ] },
+    "body": { "mode": "batch", "format": "template", "template": "{\"request\":{{request_index}},\"rows\":{{rows}}}" } } ] },
 "summary": { "reporters": [
   { "type": "http", "url": "https://localhost:5443/ingest/summaries",
     "auth": { "type": "bearer", "token": "${env:FBMCP_API_TOKEN}" },
@@ -675,55 +571,16 @@ Rules:
 1. **One run per request.** Every row of a request must carry the same `run_id`, and its `instance` must be the token's agent. Otherwise 400 or 403.
 2. **Unknown run.** When `runs` has no row for that `run_id`, ingest creates it: `origin` is `cycle` when `cycle_id` is set, otherwise `local`. A `run.result` that arrives later for remote work fills in `work_id` and sets `origin` to `work`.
 3. **Duplicates.** fbmdr's retries send the same request again. `ingest_requests` keeps (`run_id`, `kind`, `request`); a request seen before gets 204 and changes nothing. The request is stored in the same transaction as its rows, so a request is stored whole or not at all.
-4. **Detail rows.** The standard columns go into their own columns (`event_attrs` is parsed into `attrs`, `jsonb`). Every other field the workflow names goes into `fields` (`jsonb`).
-5. **Hash check.** Ingest rebuilds `row_hash` from the stored columns by the rule in section 1.3. A mismatch does not lose the row: it is stored with `hash_ok = false`, counted on the run, and shown in the portal, because it means a changed row or a bug on one side. Rows with a `hash_version` fbmcp-c does not know are stored with `hash_ok` null.
-6. **Embedding text.** Ingest builds each row's embedding text (section 5.9), stores it once in `embedding_texts` and points the row at it. The vector itself is made later by a background job. A text's `row_count` is added at the end of the request's transaction, so requests that share texts do not wait for each other while their rows are copied.
-7. **Summary rows.** The run columns, `matched`, `first_ts` and `last_ts` are known names. Every other column is a group column and goes into `group_values` (`jsonb`). A summary row is unique per (`run_id`, `group_key`), where `group_key` is the canonical JSON of `group_values`. A row seen again (from `run.result` and from the reporter) updates the same row.
-8. **Summaries from `run.result`.** When a `run.result` arrives (section 5.5), its `summary` entries are written to `run_summaries` by the same rule 7.
-9. **Bulk insert.** Rows are written with PostgreSQL `COPY` (Npgsql binary import), not one `INSERT` per row. Body limit 16 MB.
-10. **Warning in the portal.** The config envelope (section 5.3) warns when a workflow has no `http` reporter whose URL ends in `/ingest/rows` or `/ingest/summaries`, because its rows would not reach fbmcp-c.
+4. **Detail rows.** The standard columns go into their own columns. Every other column is an attribute and goes into `attrs` (`jsonb`).
+5. **Summary rows.** The run columns, `matched`, `first_ts` and `last_ts` are known names. Every other column is a group column and goes into `group_values` (`jsonb`). A summary row is unique per (`run_id`, `group_key`), where `group_key` is the canonical JSON of `group_values`. A row seen again (from `run.result` and from the reporter) updates the same row.
+6. **Summaries from `run.result`.** When a `run.result` arrives (section 5.5), its `summary` entries are written to `run_summaries` by the same rule 5.
+7. **Bulk insert.** Rows are written with PostgreSQL `COPY` (Npgsql binary import), not one `INSERT` per row. Body limit 16 MB.
+8. **Warning in the portal.** The config envelope (section 5.3) warns when a workflow has no `http` reporter whose URL ends in `/ingest/rows` or `/ingest/summaries`, because its rows would not reach fbmcp-c.
 
 Checked in fbmdr's source (`src/reporters/http/http_reporter.cpp`, `src/http_client.cpp`, `src/encode/encode.cpp`):
 
 - The body is rendered once per request and a retry sends the same request object again, so `{{request_index}}` is the same on every attempt. It counts from 0 per reporter, and fbmcp-w makes one fbmdr context per run.
 - `timestamp` fields are written in JSON as ISO 8601 strings in UTC (microseconds); ingest reads them, and `event_ts` is an `int64` field, so it stays exact.
-
-### 5.9 Similarity search and embeddings (Q15)
-
-Three ways to find related rows, from strictest to loosest:
-
-| Search | Uses | Finds |
-|---|---|---|
-| Same event | `row_hash` (exact match, B-tree index) | The same event in other runs, workflows or archive copies. |
-| Similar text | `row_simhash` (Hamming distance) | Rows with the same message shape: the same log statement with other ids, numbers or times. |
-| Similar meaning | Embedding vectors (cosine distance, `pgvector`) | Rows that say something alike in other words, and rows that match a free-text question. |
-
-All three combine with the normal filters (terminal, workflow, time range, run), so "similar to this, on terminal T42, last week" is one query.
-
-#### SimHash search
-
-- Distance = `bit_count((a # b)::bit(64))`. A distance up to 3 of 64 bits is "near-duplicate"; the portal lets the user pick.
-- A scan of millions of rows is too slow, so the 64 bits are split into four 16-bit bands, stored as generated columns (`simhash_b0` to `simhash_b3`) with an index each. Two rows within distance 3 share at least one whole band. The query takes the rows that share a band, then checks the exact distance.
-
-#### Embeddings
-
-- **Model.** A small sentence model in ONNX format, run in fbmcp-c with ONNX Runtime on the CPU. Default: `all-MiniLM-L6-v2` (384 dimensions, Apache-2.0). The model file and its tokenizer files sit in a folder set by `Embeddings:ModelPath`; no network is needed. Other models (for example a multilingual one) are a setting.
-- **Embedding text.** One text per row, built from its details:
-  `terminal: <terminal> | file: <file name> | <key>: <value> | ... | <masked raw>`
-  - Attributes are sorted by key. Values and `raw` are masked as in section 1.3 (ids, numbers and times become placeholders).
-  - Date and time are left out on purpose. They are filters, and with them every row's text would be different, so nothing could be shared (below).
-- **Shared texts.** Many rows give the same text: the same log statement on the same terminal. The text is stored once in `embedding_texts`, keyed by its SHA-256, and gets one vector per model in `embeddings`. So there are far fewer vectors than rows; how many fewer depends on the logs, and phase 8 measures it on real ones.
-- **Background job.** Ingest only stores the text. A job takes texts without a vector for the active model (`FOR UPDATE SKIP LOCKED`, batches of 64), runs the model and stores the vectors. Ingest never waits for the model. The portal shows rows whose vector is not ready yet as "not indexed".
-- **Index.** HNSW on the vector, cosine distance, one partial index per model (`WHERE model_id = ...`), because each model has its own dimension count.
-- **Changing the model.** A new model is a new row in `embedding_models`. The job fills in its vectors in the background; searches use the old model until the new one is complete, then switch. Old vectors are deleted when the old model is retired.
-- **Free-text search.** The portal sends a question ("disk full on the printer"); fbmcp-c embeds it with the active model and returns the nearest texts' rows, with the filters applied.
-- **Settings.** `Embeddings:Enabled` (true), `Embeddings:ModelPath`, `Embeddings:BatchSize` (64), `Embeddings:Threads` (half the CPU cores, so ingest and the API keep running).
-- **Cleanup.** When retention drops row partitions, texts no row points at any more are deleted, with their vectors (monthly job).
-
-#### On Windows
-
-- `pgvector` must be installed into PostgreSQL. On Windows it is built with Visual Studio (`nmake /F Makefile.win`) or taken from a prebuilt package; `docs/deploy.md` describes it. The first migration runs `CREATE EXTENSION vector` and fails with a clear message when it is missing.
-- ONNX Runtime ships its Windows x64 native library in its NuGet package. No extra install.
 
 ---
 
@@ -736,9 +593,7 @@ Under `/api/v1/`, Keycloak JWT only. List calls are paged (`page`, `pageSize`) a
 | Workflows | List. Latest config. History. One revision. Diff two revisions. Store a new revision (same `If-Match` rules as agents). | read: viewer; write: operator |
 | Work | Create (`workflowId`, `revision`, `archives`, `sets`, `targetAgentId`, `requestId`). List and filter. Read one. Cancel (`pending` → `cancelled`; `claimed` → `cancel_requested`). Retry an abandoned item as a new work item. | read: viewer; write: operator |
 | Runs | List (also cycle and local runs). Read one with its result. Its events. | viewer |
-| Rows | Search detail rows by run, workflow, terminal, archive, file, time range, text in `raw`, and values in `attrs` and `fields`. Export the result as CSV. Rows whose hash check failed. A histogram: rows counted per time bucket (event time, `from` and `to` required), optionally split by terminal, workflow, archive or file; the bucket width comes from a fixed ladder (1 s to 7 days) and edges are aligned to the Unix epoch, so the portal's charts below the day level read a few hundred numbers instead of the rows. A series: a numeric field or attribute per bucket (count, min, max, average, first, last), for charts of values over time. | viewer |
-| Similar rows | Rows with the same `row_hash`. Rows near a given row by SimHash distance, or by embedding distance. Rows near a free-text question. All with the row filters and a limit. | viewer |
-| Embeddings | Models and how far each is indexed. Add a model, make it active, retire one. | read: viewer; write: admin |
+| Rows | Search detail rows by run, workflow, terminal, archive, file, time range, text in `raw`, and values in `attrs`. Export the result as CSV. A histogram: rows counted per time bucket (event time, `from` and `to` required), optionally split by terminal, workflow, archive or file; the bucket width comes from a fixed ladder (1 s to 7 days) and edges are aligned to the Unix epoch, so the portal's charts below the day level read a few hundred numbers instead of the rows. A series: a numeric attribute per bucket (count, min, max, average, first, last), for charts of values over time. | viewer |
 | Summaries | Summary rows by run, workflow, terminal or group values, and totals across runs (for example matches per terminal per day). The day of a total is the day the events happened, from the summary's `day` group column (in fbmcp-w's default `groupBy`); summaries without one, and "nothing found" rows (empty `day`), have no day. `from` and `to` are event time too: a summary matches when its events (`first_ts` to `last_ts`) overlap the range; one without event times uses the time it was received. | viewer |
 | Agents | List with status (online when `last_seen_at` is inside the window), versions, workflows. Create. Disable or enable. | read: viewer; write: admin |
 | Credentials | Create a token for an agent (shown once). List (prefix only). Revoke. | admin |
@@ -787,10 +642,8 @@ Both ways are settings, so the deployment decides:
 | Unit | Chain check (valid, changed, missing, reordered, re-chained, reset trail, non-ASCII text, numbers). ETag and `If-Match` rules. Envelope rules. Work item states. Session rule. Retention. All with a fake `TimeProvider`. |
 | Integration | Every endpoint against real PostgreSQL. Two polls never get the same item. Two claims: one wins. Two PUTs: one wins, the other gets 412. Lease expiry and re-offer. Repeated batches. Append-only triggers. Agent token vs. Keycloak token on each group (Keycloak tokens are signed by a test key in the tests). SSE resume with `Last-Event-ID`. Ingest: a repeated request stores nothing; rows of a run fbmcp-c does not know create the run; a row with another agent's `instance` is refused; partitions exist for the coming months. |
 | Contract | The generated `agent` document is compared with `docs/api/agent-contract.yaml`: same paths, methods, status codes, headers and required fields. Plus a test per client fact in section 1.1 (retries, ETag form, re-claim, session rule). |
-| Row hash test vectors | `row-hash-vectors.json`: records (with nested archives, duplicate attributes, null times, non-ASCII text, invalid UTF-8 replaced) and their expected `row_hash`, `row_simhash` and embedding text. The same file is kept in fbmcp-w; both sides must give the same values (Q9: data, not code). |
-| Similarity | SimHash band search finds every row within distance 3 that a full scan finds. Embeddings: a fixed set of log lines where the expected nearest neighbors are known; a model switch keeps searches working while the new model indexes. |
 | Audit test vectors | Audit trail files written once by fbmcp-w and saved as test data (data, not code: Q9). Every entry must verify; tampered copies must fail at the right seq. |
-| End to end (phase 11) | A real `fbmcp serve` process on Windows, against fbmcp-c on the same machine: register, sync, work, events, audit. |
+| End to end (phase 10) | A real `fbmcp serve` process on Windows, against fbmcp-c on the same machine: register, sync, work, events, audit. |
 
 When fbmcp-w changes its contract, `agent-contract.yaml` is copied again by hand, and the contract tests show what fbmcp-c must change.
 
@@ -806,12 +659,11 @@ When fbmcp-w changes its contract, `agent-contract.yaml` is copied again by hand
 | 3. Configs | Revisions, GET/PUT with ETags, envelope, operator config calls, diff. | **Done.** ETag rules, concurrent PUTs (one wins), the envelope, and the contract tests pass. |
 | 4. Work and leases | Create work, long-poll, claim, renew, cancel, expiry job, targeted work. | **Done.** Concurrent polls never share an item; expiry gives the item back to the last claimer first and ends it abandoned. |
 | 5. Runs and live updates | Events, results, run views, SSE streams. | **Done.** Resent batches store each event once; the run stream resumes after Last-Event-ID and ends with the result. |
-| 6. Row hashes in fbmcp-w | Done in the fbmcp-w repo: the eight new standard columns, both hashes in the bridge, its plan 10.3, the shared test vectors. | **Done** (fbmcp-w repo, not committed there). `src/Fbmcp.Pipeline/RowHashes.cs`, the eight columns in `ReportColumns.Standard`, its plan 10.3; its tests pass the shared vectors and recompute the hash of every reported row. |
-| 7. Rows and summaries | Ingest endpoints, `COPY` bulk insert, request de-duplication, partitions and their job, hash check, summaries from `run.result`, row and summary search, same-event and SimHash search, CSV export. | **Done.** End to end with a real `fbmcp serve` and fbmdr's `http` reporter: 21 rows, all `hash_ok = true` (a non-ASCII line included), the summary from the reporter and from `run.result` in one row, every event, and 19 of 20 audit entries chained (the 20th, `agent.stopped`, is written after the last shipment and goes out on the next start). The fbmdr facts of 5.8 are checked in its source. |
-| 8. Embeddings | Models table, embedding texts at ingest, the background job, HNSW indexes, similar-meaning and free-text search, model switch, cleanup, `pgvector` on Windows. | **Done on macOS.** With the real all-MiniLM-L6-v2: 384-dimension unit vectors, two lines of one problem at cosine 0.85 against 0.39 for an unrelated one, about 900 texts per second on an M-series CPU, and the question "printing problems" finds the printer line first. In the end-to-end run 21 rows needed 3 vectors; real logs still to measure. Windows: by the CI job. |
-| 9. Audit | Raw storage, chain check, chain views, resolve. | **Done.** A real fbmcp-w trail (16 entries) verifies and is stored byte for byte; a changed entry, a gap, a resend and the append-only trigger are tested. |
-| 10. OpenAPI and portal hosting | Both documents, build-time files, static portal hosting, CORS. | **Done, except the TypeScript client check.** Three documents (agent, ingest, operator), committed and checked by a test; every operator call has an operationId and a tag. |
-| 11. Hardening | Retention job, body limits (16 MB on events, audit and ingest), logging review, `docs/deploy.md`. | **Done on macOS; Windows by CI.** Retention and partitions are tested, a real `fbmcp serve` ran end to end, and the host reads its settings next to the program when it runs as a Windows service. The `windows` CI job runs the tests on Windows and installs and starts the API as a service; it has not run yet. |
+| 6. Event details in fbmcp-w | Done in the fbmcp-w repo: the five new standard columns in the bridge and its plan 10.3. | **Done** (fbmcp-w repo). The columns in `ReportColumns.Standard`, its plan 10.3; its tests check the columns of every reported row. |
+| 7. Rows and summaries | Ingest endpoints, `COPY` bulk insert, request de-duplication, partitions and their job, summaries from `run.result`, row and summary search, CSV export. | **Done.** End to end with a real `fbmcp serve` and fbmdr's `http` reporter: 21 rows (a non-ASCII line included), the summary from the reporter and from `run.result` in one row, every event, and 19 of 20 audit entries chained (the 20th, `agent.stopped`, is written after the last shipment and goes out on the next start). The fbmdr facts of 5.8 are checked in its source. |
+| 8. Audit | Raw storage, chain check, chain views, resolve. | **Done.** A real fbmcp-w trail (16 entries) verifies and is stored byte for byte; a changed entry, a gap, a resend and the append-only trigger are tested. |
+| 9. OpenAPI and portal hosting | Both documents, build-time files, static portal hosting, CORS. | **Done, except the TypeScript client check.** Three documents (agent, ingest, operator), committed and checked by a test; every operator call has an operationId and a tag. |
+| 10. Hardening | Retention job, body limits (16 MB on events, audit and ingest), logging review, `docs/deploy.md`. | **Done on macOS; Windows by CI.** Retention and partitions are tested, a real `fbmcp serve` ran end to end, and the host reads its settings next to the program when it runs as a Windows service. The `windows` CI job runs the tests on Windows and installs and starts the API as a service; it has not run yet. |
 
 ---
 

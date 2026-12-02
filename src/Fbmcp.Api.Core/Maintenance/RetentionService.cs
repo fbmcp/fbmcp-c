@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Core.Maintenance;
 
-internal sealed record RetentionReport(long RunEvents, long Runs, long AuditEntries, long Summaries, IReadOnlyList<string> Partitions, long EmbeddingTexts);
+internal sealed record RetentionReport(long RunEvents, long Runs, long AuditEntries, long Summaries, IReadOnlyList<string> Partitions);
 
 /// <summary>Deletes what is older than the configured periods (Q5, docs/plan.md 5.7). 0 keeps forever.</summary>
 internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, PartitionService partitions, IOptions<RetentionOptions> options)
@@ -18,7 +18,7 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
     {
         RetentionOptions o = options.Value;
         DateTimeOffset now = time.GetUtcNow();
-        long events = 0, runs = 0, audit = 0, summaries = 0, texts = 0;
+        long events = 0, runs = 0, audit = 0, summaries = 0;
         IReadOnlyList<string> dropped = [];
 
         if (o.RunEventsDays > 0)
@@ -66,18 +66,7 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
                 return n;
             });
         }
-        if (dropped.Count > 0 || runs > 0)
-        {
-            // Texts no row points at any more, with their vectors (cascade). A day of grace for rows still arriving.
-            DateTimeOffset before = now.AddDays(-1);
-            texts = await InBatches(() => db.Database.ExecuteSqlAsync($"""
-                DELETE FROM embedding_texts WHERE id IN (
-                    SELECT t.id FROM embedding_texts t
-                    WHERE t.created_at < {before} AND NOT EXISTS (SELECT 1 FROM report_rows r WHERE r.embedding_text_id = t.id)
-                    LIMIT {Batch})
-                """, ct));
-        }
-        return new RetentionReport(events, runs, audit, summaries, dropped, texts);
+        return new RetentionReport(events, runs, audit, summaries, dropped);
     }
 
     private static async Task<long> InBatches(Func<Task<int>> step)

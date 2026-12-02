@@ -79,8 +79,8 @@ static async Task Load(string connection, Options opt, DateTimeOffset start)
                 runs[(w, d)] = runId;
                 DateTimeOffset at = start.AddDays(d);
                 await using var cmd = new NpgsqlCommand("""
-                    INSERT INTO runs (run_id, origin, agent_id, workflow_id, revision, config_hash, row_count, hash_mismatch_count, status, last_seq, created_at)
-                    VALUES (@id, 'cycle', 'bench-agent', @wf, 1, 'bench', 0, 0, 'unknown', 0, @at)
+                    INSERT INTO runs (run_id, origin, agent_id, workflow_id, revision, config_hash, row_count, status, last_seq, created_at)
+                    VALUES (@id, 'cycle', 'bench-agent', @wf, 1, 'bench', 0, 'unknown', 0, @at)
                     """, conn, tx);
                 cmd.Parameters.AddWithValue("id", runId);
                 cmd.Parameters.AddWithValue("wf", workflows[w]);
@@ -94,11 +94,10 @@ static async Task Load(string connection, Options opt, DateTimeOffset start)
     var sw = Stopwatch.StartNew();
     long perDay = opt.Rows / opt.Days;
     long written = 0;
-    var hash = new byte[32];
     await using (NpgsqlBinaryImporter copy = await conn.BeginBinaryImportAsync("""
         COPY report_rows (received_at, run_id, request, instance, cycle_id, backup_dir, workflow, workflow_revision,
                           config_hash, terminal, archive, file, line, raw, inner_archive, event_ts, event_date, event_time,
-                          attrs, fields, row_hash, row_simhash, hash_version, hash_ok)
+                          attrs)
         FROM STDIN (FORMAT BINARY)
         """))
     {
@@ -127,7 +126,6 @@ static async Task Load(string connection, Options opt, DateTimeOffset start)
                 int durationMs = (int)(60 + 80 * rnd.NextDouble() + (rnd.Next(100) == 0 ? 2000 * rnd.NextDouble() : 0));
                 string date = t.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
                 string time = t.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
-                rnd.NextBytes(hash);
 
                 await copy.StartRowAsync();
                 await copy.WriteAsync(t.AddMinutes(10), NpgsqlDbType.TimestampTz);
@@ -148,12 +146,7 @@ static async Task Load(string connection, Options opt, DateTimeOffset start)
                 await copy.WriteAsync(eventNs, NpgsqlDbType.Bigint);
                 await copy.WriteAsync(date, NpgsqlDbType.Varchar);
                 await copy.WriteAsync(time, NpgsqlDbType.Varchar);
-                await copy.WriteAsync($$"""{"level":"{{level}}","msg":"{{msg}}"}""", NpgsqlDbType.Jsonb);
                 await copy.WriteAsync($$"""{"level":"{{level}}","msg":"{{msg}}","duration_ms":{{durationMs}}}""", NpgsqlDbType.Jsonb);
-                await copy.WriteAsync(hash, NpgsqlDbType.Bytea);
-                await copy.WriteAsync(BitConverter.ToInt64(hash, 0), NpgsqlDbType.Bigint);
-                await copy.WriteAsync((short)1, NpgsqlDbType.Smallint);
-                await copy.WriteAsync(true, NpgsqlDbType.Boolean);
                 written++;
             }
             if (d % 10 == 9) Console.Error.WriteLine($"  {written:N0} rows, {sw.Elapsed.TotalSeconds:F0} s");
@@ -192,8 +185,7 @@ static async Task Report(FbmcpDbContext db, string connection, Options opt, Date
     var histograms = new RowHistogramService(db);
     var series = new RowSeriesService(db);
     var totals = new SummaryQueries(db);
-    // Row search needs the embedding parts only for similarity searches, which are not timed here.
-    var search = new RowSearchService(db, null!, null!);
+    var search = new RowSearchService(db);
 
     DateTimeOffset now = end.AddHours(-12);
     RowFilter Range(TimeSpan span, string? workflow = null) => new() { From = now - span, To = now, Workflow = workflow };
@@ -215,9 +207,9 @@ static async Task Report(FbmcpDbContext db, string connection, Options opt, Date
         ("Week", "Histogram, 7 d by workflow (if a range is drilled that wide)", async () =>
             (await histograms.CountAsync(Range(TimeSpan.FromDays(7)), 200, HistogramSplit.Workflow, 8, default)).Total),
         ("Values", "Series duration_ms, 24 h, 600 buckets", async () =>
-            (await series.ReadAsync(Range(TimeSpan.FromDays(1)), "duration_ms", SeriesSource.Fields, 600, default)).Total),
+            (await series.ReadAsync(Range(TimeSpan.FromDays(1)), "duration_ms", 600, default)).Total),
         ("Values", "Series duration_ms, 7 d, 600 buckets", async () =>
-            (await series.ReadAsync(Range(TimeSpan.FromDays(7)), "duration_ms", SeriesSource.Fields, 600, default)).Total),
+            (await series.ReadAsync(Range(TimeSpan.FromDays(7)), "duration_ms", 600, default)).Total),
         ("Rows", "Rows, 24 h, first page of 100 (with total)", async () =>
             (await search.SearchAsync(Range(TimeSpan.FromDays(1)), 1, 100, default)).Total),
         ("Rows", "Rows, 1 h, first page of 100 (with total)", async () =>

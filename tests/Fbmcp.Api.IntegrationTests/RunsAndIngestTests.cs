@@ -79,30 +79,27 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Rows_are_stored_once_with_their_hash_checked()
+    public async Task Rows_are_stored_once()
     {
         using HttpClient a = await api.AgentClient("in-a");
         string runId = NewRun();
         JsonObject batch = Rows.Batch(0,
             Rows.Detail("in-a", runId, "timeout after 30s", line: 1),
             Rows.Detail("in-a", runId, "timeout after 45s", line: 2),
-            Rows.Detail("in-a", runId, "disk full", line: 3, tamperedHash: new string('a', 64)));
+            Rows.Detail("in-a", runId, "disk full", line: 3));
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", batch)).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", batch)).StatusCode); // fbmdr retried.
 
         List<ReportRow> rows = await api.WithDb(db => db.ReportRows.AsNoTracking().Where(r => r.RunId == runId).OrderBy(r => r.Line).ToListAsync());
         Assert.Equal(3, rows.Count);
-        Assert.Equal([true, true, false], rows.Select(r => r.HashOk));
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(1796032800), rows[0].Ts);
-        Assert.Equal(rows[0].EmbeddingTextId, rows[1].EmbeddingTextId); // Same statement, one embedding text.
-        Assert.Contains("\"msg\"", rows[0].Fields, StringComparison.Ordinal);
+        Assert.Contains("\"msg\"", rows[0].Attrs, StringComparison.Ordinal);
+        Assert.Contains("\"level\"", rows[0].Attrs, StringComparison.Ordinal);
 
         Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
-        Assert.Equal((RunOrigins.Local, 3L, 1L, RunStatus.Unknown), (run.Origin, run.RowCount, run.HashMismatchCount, run.Status));
+        Assert.Equal((RunOrigins.Local, 3L, RunStatus.Unknown), (run.Origin, run.RowCount, run.Status));
 
         using HttpClient viewer = api.PortalClient("viewer");
-        JsonObject failed = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}&hashFailed=true"))!;
-        Assert.Equal(1, failed["total"]!.GetValue<int>());
         JsonObject byAttr = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}&attrs={Uri.EscapeDataString("{\"level\":\"ERROR\"}")}&text=TIMEOUT"))!;
         Assert.Equal(2, byAttr["total"]!.GetValue<int>());
         string csv = await viewer.GetStringAsync($"/api/v1/rows/export?runId={runId}");
@@ -170,7 +167,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         using HttpClient viewer = api.PortalClient("viewer");
         string range = $"runId={runId}&from=2026-11-30T10:00:00Z&to=2026-11-30T11:00:00Z&buckets=12";
-        JsonObject s = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/series?{range}&field=duration_ms"))!;
+        JsonObject s = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/series?{range}&attr=duration_ms"))!;
         Assert.Equal(300, s["bucketSeconds"]!.GetValue<long>());
         Assert.Equal(12, s["buckets"]!.GetValue<int>());
         Assert.Equal(4, s["total"]!.GetValue<long>()); // "n/a" is not a number.
@@ -182,13 +179,12 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Null(s["min"]![2]);
 
         // Parsed attributes are text; numeric text counts, other text does not.
-        JsonObject attrs = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/series?{range}&field=latency&source=attrs"))!;
+        JsonObject attrs = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/series?{range}&attr=latency"))!;
         Assert.Equal(2, attrs["total"]!.GetValue<long>());
         Assert.Equal(40.0, attrs["max"]![0]!.GetValue<double>());
 
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/series?{range}")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/series?{range}&field=a;drop")).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/series?{range}&field=x&source=raw")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/series?{range}&attr=a;drop")).StatusCode);
     }
 
     [Fact]
@@ -330,7 +326,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.NoContent, resp.StatusCode);
 
         Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
-        Assert.Equal((80L, 0L), (run.RowCount, run.HashMismatchCount));
+        Assert.Equal(80L, run.RowCount);
     }
 
     [Fact]
@@ -350,16 +346,15 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.All(responses, r => Assert.Equal(HttpStatusCode.NoContent, r.StatusCode));
 
         Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
-        Assert.Equal((560L, 0L), (run.RowCount, run.HashMismatchCount));
-        Assert.Equal((560, 1), await LinkedTextStats(runId));
+        Assert.Equal(560L, run.RowCount);
     }
 
     [Fact]
-    public async Task A_batch_does_not_wait_for_another_batch_that_shares_its_texts()
+    public async Task A_batch_does_not_wait_for_another_batch_of_the_same_run()
     {
         using HttpClient a = await api.AgentClient("wait-a");
         string runId = NewRun();
-        JsonObject Batch(int request, int line) => Rows.Batch(request, Rows.Detail("wait-a", runId, "text shared by two batches", line: line));
+        JsonObject Batch(int request, int line) => Rows.Batch(request, Rows.Detail("wait-a", runId, "line of one run", line: line));
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Batch(0, 1))).StatusCode);
         // The row with line 999999 stops in the middle of its COPY until the test releases the advisory lock.
         await api.WithDb(db => db.Database.ExecuteSqlAsync($"""
@@ -402,7 +397,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         }
         Assert.Equal(HttpStatusCode.NoContent, (await held).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await other!).StatusCode);
-        Assert.Equal((3, 1), await LinkedTextStats(runId));
+        Assert.Equal(3, await api.WithDb(db => db.ReportRows.CountAsync(r => r.RunId == runId)));
     }
 
     private static Task<int> AdvisoryWaiters(FbmcpDbContext db) =>
@@ -410,15 +405,4 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
             SELECT count(*)::int AS "Value" FROM pg_locks
             WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
             """).SingleAsync();
-
-    /// <summary>Count of rows with an embedding_text_id and the count of deduplicated embedding_texts rows they point at.</summary>
-    private Task<(int LinkedRows, int DistinctTexts)> LinkedTextStats(string runId) =>
-        api.WithDb(async db =>
-        {
-            List<byte[]?> ids = await db.ReportRows.Where(r => r.RunId == runId && r.EmbeddingTextId != null)
-                .Select(r => r.EmbeddingTextId).ToListAsync();
-            List<byte[]?> distinct = ids.DistinctBy(id => Convert.ToHexString(id!)).ToList();
-            int existing = await db.EmbeddingTexts.CountAsync(t => distinct.Contains(t.Id));
-            return (ids.Count, existing);
-        });
 }

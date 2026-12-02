@@ -67,16 +67,6 @@ internal static class JsonValues
         }
     }
 
-    /// <summary>The first property found among <paramref name="names"/> (camelCase and snake_case spellings).</summary>
-    public static JsonNode? Get(JsonObject o, params string[] names)
-    {
-        foreach (string name in names)
-        {
-            if (o.TryGetPropertyValue(name, out JsonNode? value))
-            {
-                return value;
-            }
-        }
-        return null;
-    }
+    /// <summary>The property <paramref name="name"/>, or null when it is missing.</summary>
+    public static JsonNode? Get(JsonObject o, string name) => o.TryGetPropertyValue(name, out JsonNode? value) ? value : null;
 }

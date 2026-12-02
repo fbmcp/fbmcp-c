@@ -1,8 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using Microsoft.EntityFrameworkCore.Migrations;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
-using Pgvector;
 
 #nullable disable
 
@@ -15,8 +14,7 @@ namespace Fbmcp.Api.Data.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.AlterDatabase()
-                .Annotation("Npgsql:PostgresExtension:pg_trgm", ",,")
-                .Annotation("Npgsql:PostgresExtension:vector", ",,");
+                .Annotation("Npgsql:PostgresExtension:pg_trgm", ",,");
 
             migrationBuilder.CreateTable(
                 name: "agents",
@@ -39,36 +37,6 @@ namespace Fbmcp.Api.Data.Migrations
                 constraints: table =>
                 {
                     table.PrimaryKey("pk_agents", x => x.id);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "embedding_models",
-                columns: table => new
-                {
-                    id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    dimensions = table.Column<int>(type: "integer", nullable: false),
-                    file_sha256 = table.Column<string>(type: "character(64)", fixedLength: true, maxLength: 64, nullable: false),
-                    status = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
-                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
-                    activated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("pk_embedding_models", x => x.id);
-                });
-
-            migrationBuilder.CreateTable(
-                name: "embedding_texts",
-                columns: table => new
-                {
-                    id = table.Column<byte[]>(type: "bytea", nullable: false),
-                    text = table.Column<string>(type: "text", nullable: false),
-                    row_count = table.Column<long>(type: "bigint", nullable: false),
-                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("pk_embedding_texts", x => x.id);
                 });
 
             migrationBuilder.CreateTable(
@@ -181,32 +149,6 @@ namespace Fbmcp.Api.Data.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "embeddings",
-                columns: table => new
-                {
-                    text_id = table.Column<byte[]>(type: "bytea", nullable: false),
-                    model_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
-                    embedding = table.Column<Vector>(type: "vector", nullable: false),
-                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
-                },
-                constraints: table =>
-                {
-                    table.PrimaryKey("pk_embeddings", x => new { x.text_id, x.model_id });
-                    table.ForeignKey(
-                        name: "fk_embeddings_model_id",
-                        column: x => x.model_id,
-                        principalTable: "embedding_models",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
-                    table.ForeignKey(
-                        name: "fk_embeddings_text_id",
-                        column: x => x.text_id,
-                        principalTable: "embedding_texts",
-                        principalColumn: "id",
-                        onDelete: ReferentialAction.Cascade);
-                });
-
-            migrationBuilder.CreateTable(
                 name: "work_items",
                 columns: table => new
                 {
@@ -307,7 +249,6 @@ namespace Fbmcp.Api.Data.Migrations
                     revision = table.Column<long>(type: "bigint", nullable: true),
                     config_hash = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: true),
                     row_count = table.Column<long>(type: "bigint", nullable: false),
-                    hash_mismatch_count = table.Column<long>(type: "bigint", nullable: false),
                     status = table.Column<string>(type: "character varying(32)", maxLength: 32, nullable: false),
                     last_seq = table.Column<long>(type: "bigint", nullable: false),
                     created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
@@ -435,16 +376,6 @@ namespace Fbmcp.Api.Data.Migrations
                 column: "received_at");
 
             migrationBuilder.CreateIndex(
-                name: "ix_embedding_texts_created_at",
-                table: "embedding_texts",
-                column: "created_at");
-
-            migrationBuilder.CreateIndex(
-                name: "ix_embeddings_model_id",
-                table: "embeddings",
-                column: "model_id");
-
-            migrationBuilder.CreateIndex(
                 name: "ix_portal_actions_target_type_target_id",
                 table: "portal_actions",
                 columns: new[] { "target_type", "target_id" });
@@ -453,11 +384,6 @@ namespace Fbmcp.Api.Data.Migrations
                 name: "ix_portal_actions_time",
                 table: "portal_actions",
                 column: "time");
-
-            migrationBuilder.CreateIndex(
-                name: "ix_report_rows_embedding_text_id",
-                table: "report_rows",
-                column: "embedding_text_id");
 
             migrationBuilder.CreateIndex(
                 name: "ix_report_rows_run_id",
@@ -576,9 +502,6 @@ namespace Fbmcp.Api.Data.Migrations
                 name: "audit_entries");
 
             migrationBuilder.DropTable(
-                name: "embeddings");
-
-            migrationBuilder.DropTable(
                 name: "ingest_requests");
 
             migrationBuilder.DropTable(
@@ -594,12 +517,6 @@ namespace Fbmcp.Api.Data.Migrations
 
             migrationBuilder.DropTable(
                 name: "workflow_revisions");
-
-            migrationBuilder.DropTable(
-                name: "embedding_models");
-
-            migrationBuilder.DropTable(
-                name: "embedding_texts");
 
             migrationBuilder.DropTable(
                 name: "runs");

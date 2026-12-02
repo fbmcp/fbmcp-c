@@ -10,7 +10,7 @@ using System.Text.Json.Nodes;
 namespace Fbmcp.Api.Core.Json;
 
 /// <summary>
-/// The canonical JSON form fbmcp-w hashes (its audit entries and row_hash, docs/plan.md 1.3 and 5.6):
+/// The canonical JSON form fbmcp-w hashes (its audit entries, docs/plan.md 5.6):
 /// object keys sorted by ordinal order at every level, no whitespace, relaxed escaping. Written here
 /// from that description, not shared with fbmcp-w (Q9); test vectors keep the two in step.
 /// </summary>

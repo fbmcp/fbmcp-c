@@ -55,36 +55,3 @@ public sealed class RetentionOptions
     /// <summary>How often the maintenance job (partitions, retention) runs.</summary>
     public int IntervalHours { get; set; } = 24;
 }
-
-public sealed class EmbeddingsOptions
-{
-    public const string Section = "Embeddings";
-
-    public bool Enabled { get; set; } = true;
-
-    /// <summary>A folder with model.onnx and vocab.txt. Empty: no embeddings are made.</summary>
-    public string ModelPath { get; set; } = "";
-
-    public string ModelId { get; set; } = "all-minilm-l6-v2";
-    public int BatchSize { get; set; } = 64;
-
-    /// <summary>0: half the CPU cores.</summary>
-    public int Threads { get; set; }
-
-    public int MaxTokens { get; set; } = 256;
-    public int IdleSeconds { get; set; } = 5;
-}
-
-public sealed class IngestOptions
-{
-    public const string Section = "Ingest";
-
-    /// <summary>When true (default), verify row_hash synchronously on HTTP ingest; when false, store NULL and verify asynchronously.</summary>
-    public bool VerifyHashOnIngest { get; set; } = true;
-
-    /// <summary>When true (default), HashVerificationJob verifies rows with hash_ok IS NULL in the background.</summary>
-    public bool VerifyHashAsync { get; set; } = true;
-
-    public int HashVerifyBatchSize { get; set; } = 2000;
-    public int HashVerifyIdleSeconds { get; set; } = 2;
-}

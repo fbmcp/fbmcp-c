@@ -23,9 +23,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<ReportRow> ReportRows => Set<ReportRow>();
     public DbSet<RunSummary> RunSummaries => Set<RunSummary>();
     public DbSet<IngestRequest> IngestRequests => Set<IngestRequest>();
-    public DbSet<EmbeddingModel> EmbeddingModels => Set<EmbeddingModel>();
-    public DbSet<EmbeddingText> EmbeddingTexts => Set<EmbeddingText>();
-    public DbSet<Embedding> Embeddings => Set<Embedding>();
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
     public DbSet<AuditChain> AuditChains => Set<AuditChain>();
     public DbSet<PortalAction> PortalActions => Set<PortalAction>();
@@ -34,7 +31,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     {
         ArgumentNullException.ThrowIfNull(modelBuilder);
         modelBuilder.HasPostgresExtension("pg_trgm");
-        modelBuilder.HasPostgresExtension("vector");
 
         modelBuilder.Entity<Workflow>(e =>
         {
@@ -156,15 +152,8 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.EventDate).HasMaxLength(10);
             e.Property(x => x.EventTime).HasMaxLength(12);
             e.Property(x => x.Attrs).HasColumnType("jsonb");
-            e.Property(x => x.Fields).HasColumnType("jsonb");
             e.Property(x => x.Ts).HasComputedColumnSql(ReportRowSql.TsExpression, stored: true);
-            e.Property(x => x.SimhashB0).HasComputedColumnSql(ReportRowSql.Band(0), stored: true);
-            e.Property(x => x.SimhashB1).HasComputedColumnSql(ReportRowSql.Band(1), stored: true);
-            e.Property(x => x.SimhashB2).HasComputedColumnSql(ReportRowSql.Band(2), stored: true);
-            e.Property(x => x.SimhashB3).HasComputedColumnSql(ReportRowSql.Band(3), stored: true);
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne<EmbeddingText>().WithMany().HasForeignKey(x => x.EmbeddingTextId).OnDelete(DeleteBehavior.SetNull);
-            e.HasIndex(x => x.EmbeddingTextId);
         });
 
         modelBuilder.Entity<RunSummary>(e =>
@@ -191,29 +180,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
             e.Property(x => x.Kind).HasMaxLength(16);
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<EmbeddingModel>(e =>
-        {
-            e.HasKey(x => x.Id);
-            e.Property(x => x.Id).HasMaxLength(64);
-            e.Property(x => x.FileSha256).HasMaxLength(64).IsFixedLength();
-            e.Property(x => x.Status).HasMaxLength(16);
-        });
-
-        modelBuilder.Entity<EmbeddingText>(e =>
-        {
-            e.HasKey(x => x.Id);
-            e.HasIndex(x => x.CreatedAt);
-        });
-
-        modelBuilder.Entity<Embedding>(e =>
-        {
-            e.HasKey(x => new { x.TextId, x.ModelId });
-            e.Property(x => x.ModelId).HasMaxLength(64);
-            e.Property(x => x.Vector).HasColumnName("embedding").HasColumnType("vector");
-            e.HasOne<EmbeddingText>().WithMany().HasForeignKey(x => x.TextId).OnDelete(DeleteBehavior.Cascade);
-            e.HasOne<EmbeddingModel>().WithMany().HasForeignKey(x => x.ModelId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AuditEntryCopy>(e =>
@@ -322,7 +288,4 @@ public static class ReportRowSql
 {
     /// <summary>epoch nanoseconds → timestamptz (microseconds).</summary>
     public const string TsExpression = "to_timestamp(event_ts::double precision / 1000000000.0)";
-
-    /// <summary>Band <paramref name="i"/> (0 = highest 16 bits) of row_simhash, as 0..65535.</summary>
-    public static string Band(int i) => $"((row_simhash >> {48 - (16 * i)}) & 65535)::integer";
 }

@@ -16,9 +16,9 @@ internal static class RunStore
     {
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO runs (run_id, origin, work_id, cycle_id, agent_id, workflow_id, revision, config_hash,
-                              row_count, hash_mismatch_count, status, last_seq, created_at, first_event_at, last_event_at)
+                              row_count, status, last_seq, created_at, first_event_at, last_event_at)
             VALUES ({proposed.RunId}, {proposed.Origin}, {proposed.WorkId}, {proposed.CycleId}, {proposed.AgentId},
-                    {proposed.WorkflowId}, {proposed.Revision}, {proposed.ConfigHash}, 0, 0, {proposed.Status}, 0,
+                    {proposed.WorkflowId}, {proposed.Revision}, {proposed.ConfigHash}, 0, {proposed.Status}, 0,
                     {proposed.CreatedAt}, {proposed.FirstEventAt}, {proposed.LastEventAt})
             ON CONFLICT (run_id) DO NOTHING
             """, ct);
@@ -27,11 +27,10 @@ internal static class RunStore
 
     /// <summary>Atomically adds ingested row counts at the end of a transaction so concurrent COPYs do not serialize.</summary>
     public static Task RecordIngestAsync(
-        FbmcpDbContext db, string runId, int rowCount, int hashMismatchCount, long? revision, string configHash, string cycleId, CancellationToken ct) =>
+        FbmcpDbContext db, string runId, int rowCount, long? revision, string configHash, string cycleId, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"""
             UPDATE runs SET
                 row_count = row_count + {rowCount},
-                hash_mismatch_count = hash_mismatch_count + {hashMismatchCount},
                 revision = COALESCE(revision, {revision}),
                 config_hash = COALESCE(config_hash, {configHash}),
                 cycle_id = CASE WHEN cycle_id IS NULL AND {cycleId} <> '' THEN {cycleId} ELSE cycle_id END
@@ -43,9 +42,9 @@ internal static class RunStore
     {
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO runs (run_id, origin, work_id, cycle_id, agent_id, workflow_id, revision, config_hash,
-                              row_count, hash_mismatch_count, status, last_seq, created_at, first_event_at, last_event_at)
+                              row_count, status, last_seq, created_at, first_event_at, last_event_at)
             VALUES ({proposed.RunId}, {proposed.Origin}, {proposed.WorkId}, {proposed.CycleId}, {proposed.AgentId},
-                    {proposed.WorkflowId}, {proposed.Revision}, {proposed.ConfigHash}, 0, 0, {proposed.Status}, 0,
+                    {proposed.WorkflowId}, {proposed.Revision}, {proposed.ConfigHash}, 0, {proposed.Status}, 0,
                     {proposed.CreatedAt}, {proposed.FirstEventAt}, {proposed.LastEventAt})
             ON CONFLICT (run_id) DO NOTHING
             """, ct);
