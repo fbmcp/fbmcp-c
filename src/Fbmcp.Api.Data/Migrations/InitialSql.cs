@@ -3,7 +3,7 @@
 
 namespace Fbmcp.Api.Data.Migrations;
 
-/// <summary>The parts of the first migration EF Core cannot generate (docs/plan.md, 4.3 and 4.4).</summary>
+/// <summary>The parts of the first migration EF Core cannot generate (docs/database.md).</summary>
 internal static class InitialSql
 {
     /// <summary>report_rows, partitioned by day on received_at, with a DEFAULT partition and its indexes.</summary>

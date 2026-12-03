@@ -3,7 +3,7 @@
 
 namespace Fbmcp.Api.Core;
 
-/// <summary>Settings from appsettings.json (docs/plan.md, section 5). Each class binds one section.</summary>
+/// <summary>Settings from appsettings.json (docs/architecture.md, Settings). Each class binds one section.</summary>
 public sealed class AgentsOptions
 {
     public const string Section = "Agents";
@@ -61,7 +61,7 @@ public sealed class IngestOptions
     public const string Section = "Ingest";
 
     /// <summary>
-    /// Concurrent COPY sessions. Four sessions used only 2.3-2.5 cores in the probe (docs/plan.md 12), so more
+    /// Concurrent COPY sessions. Four sessions used only 2.3-2.5 cores in the probe (docs/performance/ingest-path.md), so more
     /// mostly add contention; requests beyond this wait.
     /// </summary>
     public int Writers { get; set; } = 4;

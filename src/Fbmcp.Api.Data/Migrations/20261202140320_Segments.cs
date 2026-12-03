@@ -13,7 +13,7 @@ namespace Fbmcp.Api.Data.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            // report_rows (one heap row and five index entries per log row) becomes the segment store (docs/segments.md).
+            // report_rows (one heap row and five index entries per log row) becomes the segment store (docs/performance/segment-storage.md).
             migrationBuilder.Sql("DROP TABLE report_rows");
             migrationBuilder.Sql(SegmentsSql.Create);
         }

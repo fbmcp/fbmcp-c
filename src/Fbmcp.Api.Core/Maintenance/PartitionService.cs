@@ -9,14 +9,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Fbmcp.Api.Core.Maintenance;
 
 /// <summary>
-/// Day partitions of row_segments (docs/segments.md). Ingest creates them on demand, a month at a time, because the
+/// Day partitions of row_segments (docs/database.md). Ingest creates them on demand, a month at a time, because the
 /// partition key is the day the event happened, which can be any day. Retention drops whole days.
 /// </summary>
 internal sealed class PartitionService(FbmcpDbContext db, SegmentCatalog catalog)
 {
     /// <summary>
     /// Refreshes the planner's statistics. Segments are append-only, so this replaces vacuuming during the load
-    /// (docs/plan.md 1.5): one pass a day, not several while rows arrive.
+    /// (docs/features/retention.md): one pass a day, not several while rows arrive.
     /// </summary>
     public async Task AnalyzeAsync(CancellationToken ct) =>
         await db.Database.ExecuteSqlRawAsync("ANALYZE row_segments; ANALYZE row_rollup_1m; ANALYZE row_rollup_num_1m; ANALYZE sources", ct);

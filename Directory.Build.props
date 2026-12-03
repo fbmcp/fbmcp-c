@@ -15,5 +15,10 @@
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <!-- .NET 10 servicing versions of the Microsoft packages (the 11.x ones need net11.0). -->
     <AspNetPatch>10.0.15</AspNetPatch>
+    <!-- fbmcp-l's test signing keys are accepted outside Release builds only (docs/features/licensing.md). -->
+    <FbmcpEnableTestLicenseKey Condition="'$(FbmcpEnableTestLicenseKey)' == '' and '$(Configuration)' != 'Release'">true</FbmcpEnableTestLicenseKey>
+    <FbmcpEnableTestLicenseKey Condition="'$(FbmcpEnableTestLicenseKey)' == ''">false</FbmcpEnableTestLicenseKey>
+    <!-- A clock set before the build is clock skew (fbmcp-l README, section 2). -->
+    <FbmcpBuildEpoch Condition="'$(FbmcpBuildEpoch)' == ''">$([System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds())</FbmcpBuildEpoch>
   </PropertyGroup>
 </Project>

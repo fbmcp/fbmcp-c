@@ -1,31 +1,59 @@
 # fbmcp-c
 
-The remote API of [fbmcp-w](../fbmcp-w) agents, and the backend of the fbmcp portal: config sync, remote work
-with leases, run events and results, the filtered rows and summaries, and an off-machine copy of every agent's audit trail with its hash chain checked.
+fbmcp-c is the remote API of [fbmcp-w](../fbmcp-w) agents and the backend of the fbmcp portal ([daph](../daph)). It syncs workflow configs, hands out work with leases, stores run events and results, the matched rows (as compressed segments) and summaries, and keeps an off-machine copy of every agent's audit trail with its hash chain checked.
 
-ASP.NET Core on .NET 10, EF Core (code-first), PostgreSQL 17+, Keycloak (OIDC) for portal users.
-Runs as a Windows service. The design is in [docs/plan.md](docs/plan.md); rules for contributors in [AGENTS.md](AGENTS.md).
+ASP.NET Core on .NET 10, EF Core, PostgreSQL 17+, Keycloak (OIDC) for portal users. Runs as a Windows service.
 
-## Build and test
+**In the system:** the only server; fbmcp-w agents call it, daph reads and writes through it ([docs/system.md](docs/system.md)).
 
-```sh
-dotnet build
-dotnet test     # PostgreSQL on localhost, or FBMCPC_TEST_POSTGRES="Host=...;Username=...;Password=..."
-```
-
-## Run
+## Build, test, run
 
 ```sh
+dotnet build src/Fbmcp.Api
+dotnet test tests/Fbmcp.Api.Tests tests/Fbmcp.Api.IntegrationTests tests/Fbmcp.Api.ContractTests
 dotnet run --project src/Fbmcp.Api
 ```
 
-Settings are in `src/Fbmcp.Api/appsettings.json`; put local ones in `appsettings.Local.json` (not committed).
-Installing on Windows: [docs/deploy.md](docs/deploy.md).
+- The tests need PostgreSQL. They create and drop their own databases on `FBMCPC_TEST_POSTGRES` (an Npgsql connection string, default `Host=localhost`).
+- `FBMCPC_UPDATE_OPENAPI=1 dotnet test` rewrites `docs/api/*.openapi.json` after an intended API change.
+- The host needs the system's `libzstd`.
+- Settings are in `src/Fbmcp.Api/appsettings.json`; put local ones in `appsettings.Local.json` (not committed).
+- New migration: `dotnet ef migrations add <Name> --project src/Fbmcp.Api.Data -o Migrations`.
+- The benchmark project (`bench/`) does not build at the moment, so a plain `dotnet build` of the solution fails ([docs/performance/benchmarks.md](docs/performance/benchmarks.md)).
 
 ## APIs
 
 | Document | For |
 |---|---|
 | `/openapi/agent.json` ([docs/api/agent.openapi.json](docs/api/agent.openapi.json)) | fbmcp-w agents; follows [docs/api/agent-contract.yaml](docs/api/agent-contract.yaml) |
-| `/openapi/ingest.json` | fbmdr's http reporter, sending rows and summaries |
-| `/openapi/operator.json` | the portal (`/api/v1/...`) |
+| `/openapi/ingest.json` ([docs/api/ingest.openapi.json](docs/api/ingest.openapi.json)) | Rows and summaries from agents |
+| `/openapi/operator.json` ([docs/api/operator.openapi.json](docs/api/operator.openapi.json)) | The portal (`/api/v1/...`) |
+
+## Documentation
+
+- [docs/system.md](docs/system.md): the six repositories of fbmcp and where fbmcp-c fits.
+- [docs/architecture.md](docs/architecture.md): projects, components and how a request is handled.
+- [docs/data-flow.md](docs/data-flow.md): one log line from the agent to a chart.
+- [docs/database.md](docs/database.md): tables, the segment store, append-only tables.
+- [docs/segment-format.md](docs/segment-format.md): the binary format of row segments.
+- [docs/deploy.md](docs/deploy.md): installing on Windows.
+- Features:
+  [agent API](docs/features/agent-api.md),
+  [configs](docs/features/configs.md),
+  [work and leases](docs/features/work-and-leases.md),
+  [runs](docs/features/runs.md),
+  [audit](docs/features/audit.md),
+  [ingest](docs/features/ingest.md),
+  [row queries](docs/features/row-queries.md),
+  [summaries](docs/features/summaries.md),
+  [live updates](docs/features/live-updates.md),
+  [auth](docs/features/auth.md),
+  [retention](docs/features/retention.md),
+  [operator API](docs/features/operator-api.md).
+- Performance:
+  [segment storage](docs/performance/segment-storage.md),
+  [ingest path](docs/performance/ingest-path.md),
+  [chart rollups](docs/performance/chart-rollups.md),
+  [row search](docs/performance/row-search.md),
+  [control plane](docs/performance/control-plane.md),
+  [benchmarks](docs/performance/benchmarks.md).

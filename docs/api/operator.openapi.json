@@ -59,6 +59,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -98,6 +108,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -137,6 +157,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -186,6 +216,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -254,6 +294,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -320,6 +370,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -376,6 +436,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -447,6 +517,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -486,6 +566,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -528,6 +618,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -567,6 +667,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -654,6 +764,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -693,6 +813,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -756,6 +886,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -873,6 +1013,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1007,6 +1157,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1129,6 +1289,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1170,6 +1340,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1273,6 +1453,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1379,6 +1569,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1405,6 +1605,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1438,6 +1648,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1504,6 +1724,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1533,6 +1763,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -1580,6 +1820,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1619,6 +1869,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1651,6 +1911,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1683,6 +1953,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1722,6 +2002,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       },
@@ -1779,6 +2069,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1808,6 +2108,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1898,6 +2208,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1930,6 +2250,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1966,6 +2296,16 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -1992,6 +2332,157 @@
           },
           "403": {
             "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/licenses": {
+      "get": {
+        "tags": [
+          "Licenses"
+        ],
+        "operationId": "listLicenses",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LicensesDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/licenses/daph/token": {
+      "get": {
+        "tags": [
+          "Licenses"
+        ],
+        "operationId": "getDaphLicenseToken",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DaphTokenDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/licenses/{product}": {
+      "put": {
+        "tags": [
+          "Licenses"
+        ],
+        "operationId": "putLicense",
+        "parameters": [
+          {
+            "name": "product",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PutLicenseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProductLicenseDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         }
       }
@@ -2085,6 +2576,96 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "licenses": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonObject"
+              }
+            ]
+          }
+        }
+      },
+      "AgentLicenseRowDto": {
+        "required": [
+          "agentId",
+          "displayName",
+          "online",
+          "disabled",
+          "registeredAt",
+          "licenses"
+        ],
+        "type": "object",
+        "properties": {
+          "agentId": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "registeredAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "licenses": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgentLicenses"
+              }
+            ]
+          }
+        }
+      },
+      "AgentLicenses": {
+        "type": "object",
+        "properties": {
+          "fbmcpW": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
+          },
+          "fbme": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
+          },
+          "fbmp": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
           }
         }
       },
@@ -2385,6 +2966,20 @@
           }
         }
       },
+      "DaphTokenDto": {
+        "required": [
+          "token"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "HistogramSeriesDto": {
         "required": [
           "key",
@@ -2471,6 +3066,28 @@
       "JsonObject": {
         "type": "object"
       },
+      "LicensesDto": {
+        "required": [
+          "fbmcpC",
+          "daph",
+          "agents"
+        ],
+        "type": "object",
+        "properties": {
+          "fbmcpC": {
+            "$ref": "#/components/schemas/ProductLicenseDto"
+          },
+          "daph": {
+            "$ref": "#/components/schemas/ProductLicenseDto"
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentLicenseRowDto"
+            }
+          }
+        }
+      },
       "MeDto": {
         "required": [
           "id",
@@ -2490,6 +3107,53 @@
             "items": {
               "type": "string"
             }
+          }
+        }
+      },
+      "ModuleLicense": {
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "usable": {
+            "type": "boolean"
+          },
+          "inGrace": {
+            "type": "boolean"
+          },
+          "expiringSoon": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "customer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "licenseId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -2828,6 +3492,135 @@
               {
                 "$ref": "#/components/schemas/JsonObject"
               }
+            ]
+          }
+        }
+      },
+      "ProblemDetails": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "status": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "detail": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ProductLicenseDto": {
+        "required": [
+          "product",
+          "state",
+          "usable",
+          "inGrace",
+          "expiringSoon",
+          "expiresAt",
+          "customer",
+          "licenseId",
+          "reason",
+          "source",
+          "daysRemaining",
+          "graceDaysRemaining"
+        ],
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "usable": {
+            "type": "boolean"
+          },
+          "inGrace": {
+            "type": "boolean"
+          },
+          "expiringSoon": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "customer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "licenseId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "daysRemaining": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "graceDaysRemaining": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "PutLicenseRequest": {
+        "required": [
+          "token"
+        ],
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -3779,6 +4572,9 @@
     },
     {
       "name": "Live updates"
+    },
+    {
+      "name": "Licenses"
     }
   ]
 }

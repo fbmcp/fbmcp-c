@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 namespace Fbmcp.Api.Core.Segments;
 
 /// <summary>
-/// The segment format (docs/segments.md). A segment holds up to <see cref="MaxRows"/> rows of one run and one
+/// The segment format (docs/segment-format.md). A segment holds up to <see cref="MaxRows"/> rows of one run and one
 /// source, all of one UTC day, as compressed columns. Its metadata (counts, time range, value sets, per-minute
 /// rollups) travels uncompressed, so fbmcp-c stores a segment without decompressing it.
 /// </summary>

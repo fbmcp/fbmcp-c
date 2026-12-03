@@ -8,7 +8,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 
 namespace Fbmcp.Api.Auth;
 
-/// <summary>Keycloak settings (docs/plan.md 5.1).</summary>
+/// <summary>Keycloak settings (docs/features/auth.md).</summary>
 internal sealed class KeycloakOptions
 {
     public const string Section = "Keycloak";

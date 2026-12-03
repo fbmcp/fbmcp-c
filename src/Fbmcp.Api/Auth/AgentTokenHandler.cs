@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 namespace Fbmcp.Api.Auth;
 
 /// <summary>
-/// Agent tokens (docs/plan.md 5.1): `Authorization: Bearer &lt;token&gt;` or `X-Api-Key: &lt;token&gt;`.
+/// Agent tokens (docs/features/auth.md): `Authorization: Bearer &lt;token&gt;` or `X-Api-Key: &lt;token&gt;`.
 /// Unknown, revoked or expired: 401. A disabled agent authenticates, and the policy then answers 403.
 /// </summary>
 internal sealed class AgentTokenHandler(

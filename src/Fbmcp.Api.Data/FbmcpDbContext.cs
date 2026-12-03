@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace Fbmcp.Api.Data;
 
 /// <summary>
-/// The fbmcp-c database (docs/plan.md, section 4). Names are snake_case. Parts EF Core cannot
+/// The fbmcp-c database (docs/database.md). Names are snake_case. Parts EF Core cannot
 /// express (the partitioned report_rows table, the append-only triggers) are raw SQL in the migrations.
 /// </summary>
 public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : DbContext(options)
@@ -25,6 +25,8 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
     public DbSet<AuditChain> AuditChains => Set<AuditChain>();
     public DbSet<PortalAction> PortalActions => Set<PortalAction>();
+    public DbSet<StoredLicense> Licenses => Set<StoredLicense>();
+    public DbSet<LicenseClock> LicenseClock => Set<LicenseClock>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -62,6 +64,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.FbmcpVersion).HasMaxLength(64);
             e.Property(x => x.NativeVersions).HasColumnType("jsonb");
             e.Property(x => x.CreatedBy).HasMaxLength(256);
+            e.Property(x => x.Licenses).HasColumnType("jsonb");
         });
 
         modelBuilder.Entity<AgentCredential>(e =>
@@ -199,6 +202,24 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Data).HasColumnType("jsonb");
             e.HasIndex(x => new { x.TargetType, x.TargetId });
             e.HasIndex(x => x.Time);
+        });
+
+        modelBuilder.Entity<StoredLicense>(e =>
+        {
+            e.ToTable("licenses", t => t.HasCheckConstraint("ck_licenses_product", "product IN ('fbmcp-c', 'daph')"));
+            e.HasKey(x => x.Product);
+            e.Property(x => x.Product).HasMaxLength(16);
+            e.Property(x => x.Token).HasMaxLength(4096);
+            e.Property(x => x.Jti).HasMaxLength(128);
+            e.Property(x => x.Customer).HasMaxLength(256);
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+
+        modelBuilder.Entity<LicenseClock>(e =>
+        {
+            e.ToTable("license_state");
+            e.HasKey(x => x.Key);
+            e.Property(x => x.Key).HasMaxLength(32);
         });
 
         ApplySnakeCase(modelBuilder);

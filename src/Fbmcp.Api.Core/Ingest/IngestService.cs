@@ -31,7 +31,7 @@ internal enum IngestOutcome
 internal sealed record IngestResult(IngestOutcome Outcome, int Rows = 0, string? Error = null);
 
 /// <summary>
-/// Rows and summaries from the agent (Q14, docs/plan.md 5.8). Rows arrive as segments (docs/segments.md) or, from
+/// Rows and summaries from the agent (docs/features/ingest.md). Rows arrive as segments (docs/segment-format.md) or, from
 /// fbmdr's http reporter, as JSON that is turned into segments here. One request holds the rows of one run; it is
 /// stored whole or not at all, and a repeated request changes nothing.
 /// </summary>

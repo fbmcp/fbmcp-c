@@ -4,7 +4,7 @@
 namespace Fbmcp.Api.Core.Segments;
 
 /// <summary>
-/// Builds one segment from rows (docs/segments.md): the columns, the value sets, and the per-minute counts and
+/// Builds one segment from rows (docs/segment-format.md): the columns, the value sets, and the per-minute counts and
 /// numbers. The agent has its own copy of this encoder; fbmcp-c uses this one for rows that arrive as JSON.
 /// An attribute whose text is part of the raw line is stored as an offset into it, so it costs a few bytes.
 /// </summary>

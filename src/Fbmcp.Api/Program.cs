@@ -9,6 +9,7 @@ using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Audit;
 using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Ingest;
+using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Core.Maintenance;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.Runs;
@@ -19,6 +20,7 @@ using Fbmcp.Api.Data;
 using Fbmcp.Api.Hosting;
 using Fbmcp.Api.Ingest;
 using Fbmcp.Api.Jobs;
+using Fbmcp.Api.Licensing;
 using Fbmcp.Api.Operator;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -57,6 +59,7 @@ s.Configure<WorkOptions>(builder.Configuration.GetSection(WorkOptions.Section));
 s.Configure<ConfigsOptions>(builder.Configuration.GetSection(ConfigsOptions.Section));
 s.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
 s.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.Section));
+s.Configure<LicenseOptions>(builder.Configuration.GetSection(LicenseOptions.Section));
 
 string connection = builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("ConnectionStrings:Database is not set.");
@@ -80,6 +83,8 @@ s.AddScoped<RetentionService>();
 s.AddScoped<PortalActionLog>();
 s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
+s.AddSingleton<LicenseService>();
+s.AddHostedService<LicenseRefreshJob>();
 
 var keycloak = builder.Configuration.GetSection(KeycloakOptions.Section).Get<KeycloakOptions>() ?? new KeycloakOptions();
 s.AddAuthentication()
@@ -92,11 +97,11 @@ s.AddAuthorizationBuilder()
     .AddPolicy(Policies.Operator, p => p.AddAuthenticationSchemes(KeycloakSetup.Scheme).RequireRole(Roles.Operator, Roles.Admin))
     .AddPolicy(Policies.Admin, p => p.AddAuthenticationSchemes(KeycloakSetup.Scheme).RequireRole(Roles.Admin));
 
-// The portal on another origin (Q11). Only /api/v1 allows it; the agent API never does.
+// The portal on another origin. Only /api/v1 allows it; the agent API never does.
 string[] origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 s.AddCors(o => o.AddPolicy("portal", p => p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()
     .WithExposedHeaders("ETag", "Location", "Content-Disposition")));
-s.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database");
+s.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database").AddCheck<LicenseHealthCheck>("license");
 OpenApiSetup.Add(s, builder.Configuration);
 
 WebApplication app = builder.Build();
@@ -110,7 +115,7 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
-// The portal's built files on the same origin (Q11, docs/plan.md 6.2), when Portal:Path is set.
+// The portal's built files on the same origin (docs/features/operator-api.md), when Portal:Path is set.
 string? portal = app.Configuration["Portal:Path"];
 PhysicalFileProvider? portalFiles = string.IsNullOrEmpty(portal) ? null
     : new PhysicalFileProvider(Path.GetFullPath(portal, app.Environment.ContentRootPath));
@@ -124,6 +129,8 @@ app.UseCors();
 app.UseRequestDecompression();
 app.UseAuthentication();
 app.UseAuthorization();
+// After authorization: an anonymous caller gets 401, never the license state (docs/features/licensing.md).
+app.UseLicenseEnforcement();
 
 app.MapOpenApi("/openapi/{documentName}.json");
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
@@ -133,11 +140,14 @@ AgentEndpoints.Map(app);
 IngestEndpoints.Map(app);
 RouteGroupBuilder api = app.MapGroup("/api/v1").WithGroupName(OpenApiSetup.OperatorGroup).RequireCors("portal")
     .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized))
-    .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden))
+    .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), StatusCodes.Status402PaymentRequired, "application/problem+json"))
+    .WithMetadata(new RequiresLicense(StatusCodes.Status402PaymentRequired, LicenseProducts.FbmcpC, LicenseProducts.Daph));
 WorkflowAndWorkEndpoints.Map(api);
 DataEndpoints.Map(api);
 AdminEndpoints.Map(api);
 StreamEndpoints.Map(api);
+LicenseEndpoints.Map(api);
 
 if (portalFiles is not null)
 {

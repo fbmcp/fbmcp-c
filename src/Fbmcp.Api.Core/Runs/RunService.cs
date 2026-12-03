@@ -16,7 +16,7 @@ internal enum EventsOutcome
     NotFound,
 }
 
-/// <summary>Run events and results (docs/plan.md 5.5).</summary>
+/// <summary>Run events and results (docs/features/runs.md).</summary>
 internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
 {
     public const string ResultType = "run.result";

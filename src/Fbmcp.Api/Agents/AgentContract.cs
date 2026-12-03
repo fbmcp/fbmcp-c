@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 // The bodies of the agent contract (docs/api/agent-contract.yaml, a copy of fbmcp-w's openapi.yaml).
-// fbmcp-c's own copy: nothing is shared with fbmcp-w (Q9). The contract tests compare the two.
+// fbmcp-c's own copy: nothing is shared with fbmcp-w. The contract tests compare the two.
 using System.Text.Json.Nodes;
 
 namespace Fbmcp.Api.Agents;
@@ -32,6 +32,29 @@ internal sealed record NativeVersions
     public string? FbmdrFeatures { get; init; }
 }
 
+/// <summary>One module's license status as the agent checked it (fbmcp-w, fbme or fbmp).</summary>
+internal sealed record ModuleLicense
+{
+    public string? Product { get; init; }
+    public string? State { get; init; }
+    public bool Usable { get; init; }
+    public bool InGrace { get; init; }
+    public bool ExpiringSoon { get; init; }
+
+    /// <summary>UTC seconds; null for a perpetual license.</summary>
+    public long? ExpiresAt { get; init; }
+
+    public string? Customer { get; init; }
+    public string? LicenseId { get; init; }
+}
+
+internal sealed record AgentLicenses
+{
+    public ModuleLicense? FbmcpW { get; init; }
+    public ModuleLicense? Fbme { get; init; }
+    public ModuleLicense? Fbmp { get; init; }
+}
+
 internal sealed record AgentRegistration
 {
     public string? AgentId { get; init; }
@@ -41,6 +64,7 @@ internal sealed record AgentRegistration
     public NativeVersions? Native { get; init; }
     public IReadOnlyList<string>? Workflows { get; init; }
     public int? MaxConcurrentRuns { get; init; }
+    public AgentLicenses? Licenses { get; init; }
 }
 
 internal sealed record WorkItemDocument

@@ -4,7 +4,7 @@
 namespace Fbmcp.Api.Data.Migrations;
 
 /// <summary>
-/// The segment store (docs/segments.md) that replaces report_rows. Every text key compares as bytes (COLLATE "C"):
+/// The segment store (docs/database.md) that replaces report_rows. Every text key compares as bytes (COLLATE "C"):
 /// identifiers have no linguistic order, and locale-aware comparisons cost 2.1 µs per row in report_rows.
 /// No column references runs: run ownership is checked once per request, and retention deletes a run's rows itself.
 /// </summary>

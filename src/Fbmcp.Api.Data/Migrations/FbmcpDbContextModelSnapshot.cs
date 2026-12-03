@@ -64,6 +64,10 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_seen_at");
 
+                    b.Property<string>("Licenses")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("licenses");
+
                     b.Property<int?>("MaxConcurrentRuns")
                         .HasColumnType("integer")
                         .HasColumnName("max_concurrent_runs");
@@ -296,6 +300,23 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasName("pk_ingest_requests");
 
                     b.ToTable("ingest_requests");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.LicenseClock", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("key");
+
+                    b.Property<DateTimeOffset>("HighWater")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("high_water");
+
+                    b.HasKey("Key")
+                        .HasName("pk_license_state");
+
+                    b.ToTable("license_state", (string)null);
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.PortalAction", b =>
@@ -587,6 +608,54 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_run_summaries_workflow_terminal_first_ts");
 
                     b.ToTable("run_summaries");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.StoredLicense", b =>
+                {
+                    b.Property<string>("Product")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("product");
+
+                    b.Property<string>("Customer")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("customer");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<string>("Jti")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("jti");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(4096)
+                        .HasColumnType("character varying(4096)")
+                        .HasColumnName("token");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Product")
+                        .HasName("pk_licenses");
+
+                    b.ToTable("licenses", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_licenses_product", "product IN ('fbmcp-c', 'daph')");
+                        });
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.WorkItem", b =>

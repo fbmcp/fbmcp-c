@@ -1,4 +1,4 @@
-# Copy of fbmcp-w's docs/api/openapi.yaml, commit 5e6a31b8e6ce9123d47fe656cb9839f16fad5094 (2026-11-30).
+# Copy of fbmcp-w's docs/api/openapi.yaml, working tree with agent licenses (2026-12-03).
 # fbmcp-c shares no code with fbmcp-w (docs/plan.md, Q9). When fbmcp-w changes its contract, copy the
 # file again by hand; the contract tests then show what fbmcp-c must change.
 # The remote API that fbmcp-w calls (docs/plan.md, section 6).
@@ -244,6 +244,25 @@ components:
             fbmdrFeatures: { type: string }
         workflows: { type: array, items: { type: string } }
         maxConcurrentRuns: { type: integer }
+        licenses: { $ref: '#/components/schemas/AgentLicenses' }
+    ModuleLicense:
+      type: object
+      required: [product, state, usable, inGrace, expiringSoon]
+      properties:
+        product: { type: string }
+        state: { type: string }
+        usable: { type: boolean }
+        inGrace: { type: boolean }
+        expiringSoon: { type: boolean }
+        expiresAt: { type: [integer, 'null'], format: int64 }
+        customer: { type: [string, 'null'] }
+        licenseId: { type: [string, 'null'] }
+    AgentLicenses:
+      type: object
+      properties:
+        fbmcpW: { $ref: '#/components/schemas/ModuleLicense' }
+        fbme: { $ref: '#/components/schemas/ModuleLicense' }
+        fbmp: { $ref: '#/components/schemas/ModuleLicense' }
     WorkItem:
       type: object
       required: [workId, workflowId, archives]

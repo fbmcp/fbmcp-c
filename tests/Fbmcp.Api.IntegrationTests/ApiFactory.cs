@@ -30,7 +30,7 @@ public sealed class ShiftedTime : TimeProvider
 
 /// <summary>
 /// The API on its own throwaway database. The server is FBMCPC_TEST_POSTGRES (default: localhost),
-/// for example a local PostgreSQL 17+ (docs/plan.md 3.3).
+/// for example a local PostgreSQL 17+ (docs/database.md).
 /// Keycloak tokens are signed with a test key instead of fetched keys.
 /// </summary>
 public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
@@ -43,6 +43,11 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public ShiftedTime Time { get; } = new();
 
+    /// <summary>False: the host starts without fbmcp-c and daph licenses (the licensing tests).</summary>
+    protected virtual bool Licensed => true;
+
+    private readonly string _licenseDir = Path.Combine(Path.GetTempPath(), "fbmcpc_test_licenses_" + Guid.NewGuid().ToString("N")[..12]);
+
     public string ConnectionString => new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -54,6 +59,15 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Keycloak:RequireHttpsMetadata", "false");
         builder.UseSetting("Work:ExpiryCheckSeconds", "3600");
         builder.UseSetting("Work:PollCheckMilliseconds", "100");
+        // Licenses from a fresh folder, never ./licenses. FBMCP_C_LICENSE / DAPH_LICENSE must not be set when testing.
+        Directory.CreateDirectory(_licenseDir);
+        builder.UseSetting("License:Dir", _licenseDir);
+        builder.UseSetting("License:RefreshSeconds", "3600");
+        if (Licensed)
+        {
+            File.WriteAllText(Path.Combine(_licenseDir, "fbmcp-c.lic"), TestLicenses.Token("fbmcp-c", "valid_perpetual"));
+            File.WriteAllText(Path.Combine(_licenseDir, "daph.lic"), TestLicenses.Token("daph", "valid_perpetual"));
+        }
         builder.ConfigureServices(s =>
         {
             s.RemoveAll<TimeProvider>();
@@ -86,6 +100,10 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         await conn.OpenAsync();
         await using var cmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS {_database} WITH (FORCE)", conn);
         await cmd.ExecuteNonQueryAsync();
+        if (Directory.Exists(_licenseDir))
+        {
+            Directory.Delete(_licenseDir, recursive: true);
+        }
     }
 
     /// <summary>Runs <paramref name="work"/> with services from a fresh scope.</summary>

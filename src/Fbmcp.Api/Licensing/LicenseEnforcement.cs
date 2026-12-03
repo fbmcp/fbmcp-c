@@ -1,0 +1,83 @@
+// Copyright (c) 2026 Ioannis Brant-Ioannidis
+// SPDX-License-Identifier: MIT
+
+using Fbmcp.Api.Core.Licensing;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Options;
+
+namespace Fbmcp.Api.Licensing;
+
+/// <summary>
+/// Endpoint metadata: the calls need usable licenses of these products, or answer <see cref="StatusCode"/>.
+/// The agent and ingest APIs need fbmcp-c (403); the operator API needs fbmcp-c and daph (402).
+/// </summary>
+internal sealed record RequiresLicense(int StatusCode, params string[] Products);
+
+/// <summary>Endpoint metadata: the call works without licenses (/api/v1/me and /api/v1/licenses/*), so the portal can show why.</summary>
+internal sealed record AllowUnlicensed;
+
+/// <summary>Checks <see cref="RequiresLicense"/> after authorization, from <see cref="LicenseService"/>'s cache.</summary>
+internal static class LicenseEnforcement
+{
+    public static IApplicationBuilder UseLicenseEnforcement(this IApplicationBuilder app) => app.Use(async (http, next) =>
+    {
+        EndpointMetadataCollection? metadata = http.GetEndpoint()?.Metadata;
+        if (metadata?.GetMetadata<RequiresLicense>() is not { } required || metadata.GetMetadata<AllowUnlicensed>() is not null)
+        {
+            await next(http);
+            return;
+        }
+        LicenseService licenses = http.RequestServices.GetRequiredService<LicenseService>();
+        foreach (string product in required.Products)
+        {
+            ProductLicense l = licenses.Current(product);
+            if (!l.Usable)
+            {
+                await Results.Problem(
+                    title: $"The {product} license is not usable.",
+                    detail: l.Result.Reason,
+                    statusCode: required.StatusCode,
+                    type: "https://fbmcp/problems/license",
+                    extensions: new Dictionary<string, object?> { ["product"] = product, ["state"] = l.Result.State.ToString() })
+                    .ExecuteAsync(http);
+                return;
+            }
+        }
+        await next(http);
+    });
+}
+
+/// <summary>Reads the licenses at start and every License:RefreshSeconds.</summary>
+internal sealed class LicenseRefreshJob(LicenseService licenses, IOptions<LicenseOptions> options) : BackgroundService
+{
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        // Before the first request: until then every licensed call would be refused.
+        await licenses.RefreshAsync(cancellationToken);
+        await base.StartAsync(cancellationToken);
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, options.Value.RefreshSeconds)));
+        while (await timer.WaitForNextTickAsync(stoppingToken))
+        {
+            await licenses.RefreshAsync(stoppingToken);
+        }
+    }
+}
+
+/// <summary>/health/ready answers 503 while fbmcp-c's own license is not usable.</summary>
+internal sealed class LicenseHealthCheck(LicenseService licenses) : IHealthCheck
+{
+    public Task<HealthCheckResult> CheckHealthAsync(HealthCheckContext context, CancellationToken cancellationToken = default)
+    {
+        ProductLicense l = licenses.Current(LicenseProducts.FbmcpC);
+        return Task.FromResult(l.Result.State switch
+        {
+            _ when !l.Usable => HealthCheckResult.Unhealthy($"fbmcp-c license: {l.Result.State}: {l.Result.Reason}"),
+            LicenseState.Valid => HealthCheckResult.Healthy(),
+            _ => HealthCheckResult.Degraded($"fbmcp-c license: {l.Result.State}: {l.Result.Reason}"),
+        });
+    }
+}

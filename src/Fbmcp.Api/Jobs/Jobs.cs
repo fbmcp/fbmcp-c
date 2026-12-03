@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Jobs;
 
-/// <summary>Turns expired leases back into pending work (docs/plan.md 5.4).</summary>
+/// <summary>Turns expired leases back into pending work (docs/features/work-and-leases.md).</summary>
 internal sealed partial class LeaseExpiryJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<WorkOptions> options, ILogger<LeaseExpiryJob> log)
     : BackgroundService
 {
@@ -41,7 +41,7 @@ internal sealed partial class LeaseExpiryJob(IServiceScopeFactory scopes, TimePr
     private static partial void LogFailed(ILogger log, Exception ex);
 }
 
-/// <summary>Statistics of the segment store and retention (docs/plan.md 1.5 and 5.7). Runs at startup, then every IntervalHours.</summary>
+/// <summary>Statistics of the segment store and retention (docs/features/retention.md). Runs at startup, then every IntervalHours.</summary>
 internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<RetentionOptions> options, ILogger<MaintenanceJob> log)
     : BackgroundService
 {

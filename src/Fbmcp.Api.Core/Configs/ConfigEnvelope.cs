@@ -13,7 +13,7 @@ internal sealed record EnvelopeResult(JsonObject Config, IReadOnlyList<string> E
 }
 
 /// <summary>
-/// Checks the shape of a workflow config, not its content (Q7, docs/plan.md 5.3). The agent runs the
+/// Checks the shape of a workflow config, not its content (docs/features/configs.md). The agent runs the
 /// full checks with the native libraries when it pulls, so newer fbmcp-w configs pass here unchanged.
 /// </summary>
 internal static class ConfigEnvelope

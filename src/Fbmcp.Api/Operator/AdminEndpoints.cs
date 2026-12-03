@@ -9,18 +9,19 @@ using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Audit;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Data;
+using Fbmcp.Api.Licensing;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>The signed-in user, agents, tokens, audit copies and portal activity (docs/plan.md 6).</summary>
+/// <summary>The signed-in user, agents, tokens, audit copies and portal activity (docs/features/operator-api.md).</summary>
 internal static class AdminEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/me", Me).WithName("getMe").WithTags("Me").RequireAuthorization(Policies.Viewer);
+        api.MapGet("/me", Me).WithName("getMe").WithTags("Me").RequireAuthorization(Policies.Viewer).WithMetadata(new AllowUnlicensed());
 
         RouteGroupBuilder agents = api.MapGroup("/agents").WithTags("Agents");
         agents.MapGet("", ListAgents).WithName("listAgents").RequireAuthorization(Policies.Viewer);
@@ -52,7 +53,8 @@ internal static class AdminEndpoints
     private static AgentDto ToDto(Agent a, AgentRegistry registry) => new(
         a.Id, a.DisplayName, registry.IsOnline(a), a.Disabled, a.Host, a.FbmcpVersion,
         a.NativeVersions is null ? null : JsonNode.Parse(a.NativeVersions) as JsonObject, a.Workflows, a.MaxConcurrentRuns,
-        a.RegisteredAt, a.LastSeenAt, a.CreatedAt);
+        a.RegisteredAt, a.LastSeenAt, a.CreatedAt,
+        a.Licenses is null ? null : JsonNode.Parse(a.Licenses) as JsonObject);
 
     private static async Task<Ok<IReadOnlyList<AgentDto>>> ListAgents(FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
         TypedResults.Ok<IReadOnlyList<AgentDto>>((await db.Agents.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct))

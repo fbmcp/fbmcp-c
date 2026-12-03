@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>Runs, filtered rows and summaries for the portal (docs/plan.md 6).</summary>
+/// <summary>Runs, filtered rows and summaries for the portal (docs/features/operator-api.md).</summary>
 internal static class DataEndpoints
 {
     public static void Map(RouteGroupBuilder api)

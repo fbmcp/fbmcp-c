@@ -9,7 +9,7 @@ namespace Fbmcp.Api.Core.Agents;
 
 internal sealed record Registration(
     string AgentId, string? SessionId, string? Host, string? FbmcpVersion, string? NativeVersionsJson,
-    IReadOnlyList<string> Workflows, int? MaxConcurrentRuns);
+    IReadOnlyList<string> Workflows, int? MaxConcurrentRuns, string? LicensesJson = null);
 
 internal enum RegisterOutcome
 {
@@ -21,7 +21,7 @@ internal enum RegisterOutcome
     UnknownAgent,
 }
 
-/// <summary>Agents: register with the session rule, last-seen times, and the admin side (docs/plan.md 5.2).</summary>
+/// <summary>Agents: register with the session rule, last-seen times, and the admin side (docs/features/auth.md).</summary>
 internal sealed class AgentRegistry(FbmcpDbContext db, TimeProvider time, IOptions<AgentsOptions> options)
 {
     public TimeSpan ActivityWindow => TimeSpan.FromSeconds(options.Value.ActivityWindowSeconds);
@@ -46,6 +46,7 @@ internal sealed class AgentRegistry(FbmcpDbContext db, TimeProvider time, IOptio
         agent.Host = r.Host;
         agent.FbmcpVersion = r.FbmcpVersion;
         agent.NativeVersions = r.NativeVersionsJson;
+        agent.Licenses = r.LicensesJson;
         agent.Workflows = [.. r.Workflows];
         agent.MaxConcurrentRuns = r.MaxConcurrentRuns;
         agent.RegisteredAt = now;

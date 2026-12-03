@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Fbmcp.Api.Core.Audit;
 
 /// <summary>
-/// The off-machine copy of each agent's audit trail, with its hash chain checked (docs/plan.md 5.6).
-/// The MAC is kept but not checked: the key stays on the agent's machine (Q6).
+/// The off-machine copy of each agent's audit trail, with its hash chain checked (docs/features/audit.md).
+/// The MAC is kept but not checked: the key stays on the agent's machine.
 /// </summary>
 internal sealed class AuditChainService(FbmcpDbContext db, TimeProvider time)
 {

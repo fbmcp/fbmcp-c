@@ -11,10 +11,13 @@ using Fbmcp.Api.Core.Segments;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
+using Fbmcp.Api.Core.Licensing;
+using Fbmcp.Api.Licensing;
+
 namespace Fbmcp.Api.Ingest;
 
 /// <summary>
-/// Rows and summaries from the agent (Q14, docs/plan.md 5.8), with the agent's own token. Rows come as segments
+/// Rows and summaries from the agent (docs/features/ingest.md), with the agent's own token. Rows come as segments
 /// (/ingest/segments) or, from fbmdr's http reporter, as {"request": n, "rows": [...]} (/ingest/rows).
 /// </summary>
 internal static class IngestEndpoints
@@ -24,6 +27,7 @@ internal static class IngestEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         RouteGroupBuilder g = app.MapGroup("/ingest").WithGroupName(Group).RequireAuthorization(Policies.Agent).WithTags("Ingest")
+            .WithMetadata(new RequiresLicense(StatusCodes.Status403Forbidden, LicenseProducts.FbmcpC))
             .WithMetadata(new ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized), new ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
         g.MapPost("/rows", Rows).WithName("ingestRows").Accepts<JsonObject>("application/json");
         g.MapPost("/summaries", Summaries).WithName("ingestSummaries");
@@ -48,7 +52,7 @@ internal static class IngestEndpoints
         }
     }
 
-    /// <summary>The agent's compressed segments (docs/segments.md): stored as they arrive, never parsed as JSON.</summary>
+    /// <summary>The agent's compressed segments (docs/segment-format.md): stored as they arrive, never parsed as JSON.</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Segments(
         HttpRequest request, ClaimsPrincipal user, IngestService ingest, CancellationToken ct)
     {

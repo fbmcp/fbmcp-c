@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>Detail and summary rows as fbmdr's http reporter sends them for fbmcp-w (docs/plan.md 1.2 and 1.3).</summary>
+/// <summary>Detail and summary rows as fbmdr's http reporter sends them for fbmcp-w (docs/features/ingest.md).</summary>
 internal static class Rows
 {
     public static JsonObject Detail(string agent, string runId, string raw, string terminal = "T42", JsonObject? attrs = null,

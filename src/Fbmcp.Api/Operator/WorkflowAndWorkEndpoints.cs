@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>Workflows and work for the portal (docs/plan.md 6).</summary>
+/// <summary>Workflows and work for the portal (docs/features/operator-api.md).</summary>
 internal static class WorkflowAndWorkEndpoints
 {
     public static void Map(RouteGroupBuilder api)

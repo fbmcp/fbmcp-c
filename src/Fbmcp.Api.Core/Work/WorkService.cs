@@ -43,7 +43,7 @@ internal enum CancelOutcome
     NotFound,
 }
 
-/// <summary>Work items, long-poll, claims and leases (docs/plan.md 5.4).</summary>
+/// <summary>Work items, long-poll, claims and leases (docs/features/work-and-leases.md).</summary>
 internal sealed class WorkService(FbmcpDbContext db, TimeProvider time, IOptions<WorkOptions> options)
 {
     private WorkOptions O => options.Value;

@@ -11,7 +11,7 @@ using Microsoft.OpenApi;
 namespace Fbmcp.Api.Hosting;
 
 /// <summary>
-/// Three OpenAPI documents (Q13, docs/plan.md 7): the agent contract, the ingest calls, and the
+/// Three OpenAPI documents (docs/features/operator-api.md): the agent contract, the ingest calls, and the
 /// operator API the portal's client is generated from. Served at /openapi/{name}.json.
 /// </summary>
 internal static class OpenApiSetup

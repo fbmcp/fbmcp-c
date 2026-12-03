@@ -13,7 +13,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// Live updates for the portal as Server-Sent Events (Q12, docs/plan.md 6.1). The streams read the
+/// Live updates for the portal as Server-Sent Events (docs/features/live-updates.md). The streams read the
 /// database every second, so they work with one API instance or several. A reconnect sends
 /// Last-Event-ID and loses nothing. The portal reads them with fetch (EventSource cannot send the token).
 /// </summary>

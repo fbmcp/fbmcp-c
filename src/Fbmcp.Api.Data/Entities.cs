@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
-// The tables of docs/plan.md, section 4. JSON columns are strings mapped to jsonb, so the
+// The tables of docs/database.md. JSON columns are strings mapped to jsonb, so the
 // services decide how to read and write them. Times are always UTC.
 
 namespace Fbmcp.Api.Data;
@@ -60,6 +60,9 @@ public sealed class Agent
     public bool Disabled { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public string CreatedBy { get; set; } = "";
+
+    /// <summary>jsonb: the agent's license status for fbmcp-w, fbme and fbmp, as sent at registration.</summary>
+    public string? Licenses { get; set; }
 }
 
 public sealed class AgentCredential
@@ -169,7 +172,7 @@ public sealed class RunEvent
     public DateTimeOffset ReceivedAt { get; set; }
 }
 
-/// <summary>One filtered detail row (Q14), as read back from its segment (docs/segments.md). Not a table.</summary>
+/// <summary>One filtered detail row, as read back from its segment (docs/segment-format.md). Not a table.</summary>
 public sealed class ReportRow
 {
     public long Id { get; set; }
@@ -289,4 +292,35 @@ public sealed class PortalAction
 
     /// <summary>jsonb. Never token values or `sets` values.</summary>
     public string? Data { get; set; }
+}
+
+/// <summary>A license uploaded by an admin in the portal (PUT /api/v1/licenses/{product}). One per product.</summary>
+public sealed class StoredLicense
+{
+    /// <summary>fbmcp-c or daph.</summary>
+    public string Product { get; set; } = "";
+
+    /// <summary>The FBM1 token. It is not a secret (anyone may read a license); it is never written to portal_actions.</summary>
+    public string Token { get; set; } = "";
+
+    public string Jti { get; set; } = "";
+    public string Customer { get; set; } = "";
+
+    /// <summary>Null for a perpetual license.</summary>
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+    public string UpdatedBy { get; set; } = "";
+}
+
+/// <summary>
+/// license_state: the latest time the server has seen. A clock set back more than a day before it is clock skew
+/// (fbmcp-l README, section 2), so turning the clock back does not revive an expired license.
+/// </summary>
+public sealed class LicenseClock
+{
+    public const string ClockKey = "clock";
+
+    public string Key { get; set; } = ClockKey;
+    public DateTimeOffset HighWater { get; set; }
 }

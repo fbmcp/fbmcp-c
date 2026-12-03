@@ -9,7 +9,7 @@ namespace Fbmcp.Api.Core.Portal;
 /// <summary>The portal user behind a request (Keycloak sub and preferred_username).</summary>
 internal sealed record PortalUser(string Id, string Name);
 
-/// <summary>Records what portal users changed (docs/plan.md 4.1, portal_actions). Never tokens or `sets` values.</summary>
+/// <summary>Records what portal users changed (docs/database.md, portal_actions). Never tokens or `sets` values.</summary>
 internal sealed class PortalActionLog(FbmcpDbContext db, TimeProvider time)
 {
     public async Task RecordAsync(PortalUser user, string action, string targetType, string targetId, JsonObject? data, CancellationToken ct)

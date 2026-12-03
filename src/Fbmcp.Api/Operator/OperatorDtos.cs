@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
-// Bodies of the operator API (docs/plan.md 6), the portal's client is generated from them.
+// Bodies of the operator API (docs/features/operator-api.md), the portal's client is generated from them.
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Configs;
@@ -268,7 +268,8 @@ internal sealed record SummaryTotalDto(string? Terminal, DateOnly? Day, long Mat
 
 internal sealed record AgentDto(
     string Id, string? DisplayName, bool Online, bool Disabled, string? Host, string? FbmcpVersion, JsonObject? Native,
-    IReadOnlyList<string> Workflows, int? MaxConcurrentRuns, DateTimeOffset? RegisteredAt, DateTimeOffset? LastSeenAt, DateTimeOffset CreatedAt);
+    IReadOnlyList<string> Workflows, int? MaxConcurrentRuns, DateTimeOffset? RegisteredAt, DateTimeOffset? LastSeenAt, DateTimeOffset CreatedAt,
+    JsonObject? Licenses = null);
 
 internal sealed record CreateAgentRequest(string Id, string? DisplayName);
 

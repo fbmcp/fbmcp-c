@@ -9,7 +9,7 @@ namespace Fbmcp.Api.Core.Maintenance;
 
 internal sealed record RetentionReport(long RunEvents, long Runs, long AuditEntries, long Summaries, IReadOnlyList<string> Partitions);
 
-/// <summary>Deletes what is older than the configured periods (Q5, docs/plan.md 5.7). 0 keeps forever.</summary>
+/// <summary>Deletes what is older than the configured periods (docs/features/retention.md). 0 keeps forever.</summary>
 internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, PartitionService partitions, IOptions<RetentionOptions> options)
 {
     private const int Batch = 5000;
@@ -61,7 +61,7 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
             DateTimeOffset before = now.AddDays(-o.AuditDays);
             audit = await InBatches(async () =>
             {
-                // The append-only trigger lets only this session setting delete (docs/plan.md 4.3).
+                // The append-only trigger lets only this session setting delete (docs/database.md).
                 await using var tx = await db.Database.BeginTransactionAsync(ct);
                 await db.Database.ExecuteSqlAsync($"SELECT set_config('fbmcpc.retention', 'on', true)", ct);
                 int n = await db.Database.ExecuteSqlAsync($"""

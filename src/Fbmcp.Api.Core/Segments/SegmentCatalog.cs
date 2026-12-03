@@ -14,7 +14,7 @@ internal sealed record SourceKey(string Terminal, string Archive, string InnerAr
 /// <summary>
 /// Process-wide state of the segment store: source keys and existing day partitions (both cached, so a request
 /// usually needs neither query), the cap on concurrent writers, and a version that changes with every stored
-/// request (the ETag of chart answers, docs/segments.md).
+/// request (the ETag of chart answers, docs/performance/chart-rollups.md).
 /// </summary>
 internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<IngestOptions> options) : IDisposable
 {
@@ -25,7 +25,7 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
     private long _version = DateTime.UtcNow.Ticks;
     private volatile bool _daysLoaded;
 
-    /// <summary>Concurrent COPYs. More sessions mostly add contention (docs/plan.md 12).</summary>
+    /// <summary>Concurrent COPYs. More sessions mostly add contention (docs/performance/ingest-path.md).</summary>
     public SemaphoreSlim Writers { get; } = new(Math.Max(1, options.Value.Writers), Math.Max(1, options.Value.Writers));
 
     /// <summary>Changes whenever rows are stored.</summary>

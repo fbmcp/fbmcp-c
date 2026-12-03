@@ -465,6 +465,41 @@
   },
   "components": {
     "schemas": {
+      "AgentLicenses": {
+        "type": "object",
+        "properties": {
+          "fbmcpW": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
+          },
+          "fbme": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
+          },
+          "fbmp": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
+          }
+        }
+      },
       "AgentRegistration": {
         "type": "object",
         "properties": {
@@ -519,6 +554,16 @@
               "string"
             ],
             "format": "int32"
+          },
+          "licenses": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AgentLicenses"
+              }
+            ]
           }
         }
       },
@@ -599,6 +644,53 @@
           },
           "cancelRequested": {
             "type": "boolean"
+          }
+        }
+      },
+      "ModuleLicense": {
+        "type": "object",
+        "properties": {
+          "product": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "usable": {
+            "type": "boolean"
+          },
+          "inGrace": {
+            "type": "boolean"
+          },
+          "expiringSoon": {
+            "type": "boolean"
+          },
+          "expiresAt": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "customer": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "licenseId": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

@@ -27,7 +27,7 @@ internal sealed record RowHistogram(DateTimeOffset Start, long BucketSeconds, in
 
 /// <summary>
 /// Matched rows counted per time bucket, for the portal's charts below the day level that summaries cover.
-/// Whole minutes come from the per-minute rollups (docs/segments.md); only the partial minutes at the edges, buckets
+/// Whole minutes come from the per-minute rollups (docs/performance/chart-rollups.md); only the partial minutes at the edges, buckets
 /// narrower than a minute, and text or attribute filters decode segments. A range with millions of rows returns a
 /// few hundred numbers without reading the rows.
 /// </summary>

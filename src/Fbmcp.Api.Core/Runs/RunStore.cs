@@ -51,7 +51,7 @@ internal static class RunStore
         return (await db.Runs.FromSql($"SELECT * FROM runs WHERE run_id = {proposed.RunId} FOR UPDATE").ToListAsync(ct)).First();
     }
 
-    /// <summary>Inserts or updates one summary row, keyed by run and group (docs/plan.md 5.8 rule 7).</summary>
+    /// <summary>Inserts or updates one summary row, keyed by run and group (docs/features/summaries.md).</summary>
     public static Task UpsertSummaryAsync(FbmcpDbContext db, RunSummary s, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"""
             INSERT INTO run_summaries (run_id, group_key, group_values, terminal, workflow, workflow_revision, config_hash,

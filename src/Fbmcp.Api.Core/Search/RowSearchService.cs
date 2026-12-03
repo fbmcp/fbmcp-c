@@ -6,7 +6,7 @@ using Fbmcp.Api.Data;
 
 namespace Fbmcp.Api.Core.Search;
 
-/// <summary>Filters shared by every row search (docs/plan.md 6).</summary>
+/// <summary>Filters shared by every row search (docs/features/row-queries.md).</summary>
 internal sealed record RowFilter
 {
     public string? RunId { get; init; }
@@ -26,7 +26,7 @@ internal sealed record RowFilter
 }
 
 /// <summary>
-/// Row search over segments (docs/plan.md 6, docs/segments.md): newest rows first, rows without a time before
+/// Row search over segments (docs/performance/row-search.md): newest rows first, rows without a time before
 /// them, like ORDER BY ts DESC NULLS FIRST, id DESC. Segments are read newest first until the page is certain:
 /// a row is final once no unread segment can hold a newer one.
 /// </summary>

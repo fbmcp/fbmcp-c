@@ -9,7 +9,7 @@ using Fbmcp.Api.Core.Segments;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// Chart answers (histograms, series) until new rows arrive (docs/plan.md 1.6). The ETag is the store's version and
+/// Chart answers (histograms, series) until new rows arrive (docs/performance/chart-rollups.md). The ETag is the store's version and
 /// the query, so a live page that asks again gets 304 Not Modified, and the same question from another page is
 /// answered from memory instead of from the rows.
 /// </summary>

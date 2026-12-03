@@ -25,7 +25,7 @@ internal sealed record SegRow(
 }
 
 /// <summary>
-/// A row filter made ready for segments (docs/segments.md): the SQL that picks candidate segments with indexes and
+/// A row filter made ready for segments (docs/performance/row-search.md): the SQL that picks candidate segments with indexes and
 /// skip indexes, and the check of each decoded row.
 /// </summary>
 internal sealed class CompiledFilter

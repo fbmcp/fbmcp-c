@@ -14,10 +14,13 @@ using Fbmcp.Api.Data;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
+using Fbmcp.Api.Core.Licensing;
+using Fbmcp.Api.Licensing;
+
 namespace Fbmcp.Api.Agents;
 
 /// <summary>
-/// The nine calls fbmcp-w makes (docs/plan.md 1 and 5), on the contract's exact paths. They answer
+/// The nine calls fbmcp-w makes (docs/features/agent-api.md), on the contract's exact paths. They answer
 /// only with the codes the contract names, plus 400 for a malformed request and 403 for the wrong agent.
 /// </summary>
 internal static class AgentEndpoints
@@ -27,6 +30,7 @@ internal static class AgentEndpoints
     public static void Map(IEndpointRouteBuilder app)
     {
         RouteGroupBuilder g = app.MapGroup("").WithGroupName(Group).RequireAuthorization(Policies.Agent).WithTags("Agent contract")
+            .WithMetadata(new RequiresLicense(StatusCodes.Status403Forbidden, LicenseProducts.FbmcpC))
             .WithMetadata(new ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized), new ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
 
         g.MapGet("/workflows/{workflowId}/config", GetConfig).WithName("getWorkflowConfig");
@@ -121,9 +125,10 @@ internal static class AgentEndpoints
             return TypedResults.BadRequest();
         }
         string? native = body.Native is null ? null : JsonSerializer.Serialize(body.Native, JsonSerializerOptions.Web);
+        string? licenses = body.Licenses is null ? null : JsonSerializer.Serialize(body.Licenses, JsonSerializerOptions.Web);
         RegisterOutcome outcome = await agents.RegisterAsync(new Registration(
             agentId, body.SessionId, Truncate(body.Host, 256), Truncate(body.FbmcpVersion, 64), native,
-            body.Workflows ?? [], body.MaxConcurrentRuns), ct);
+            body.Workflows ?? [], body.MaxConcurrentRuns, licenses), ct);
         return outcome switch
         {
             RegisterOutcome.Registered => TypedResults.NoContent(),

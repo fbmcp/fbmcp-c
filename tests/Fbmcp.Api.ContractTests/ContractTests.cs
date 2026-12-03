@@ -13,7 +13,7 @@ namespace Fbmcp.Api.ContractTests;
 
 /// <summary>
 /// The agent API that fbmcp-c serves against docs/api/agent-contract.yaml, fbmcp-w's contract (copied,
-/// not shared: Q9). Same paths, methods and operation ids; every response code the contract names; every
+/// not shared). Same paths, methods and operation ids; every response code the contract names; every
 /// field it names, both ways. Extra codes (400, 403, 404) and extra optional fields are allowed.
 /// </summary>
 public class ContractTests(ApiFactory api) : IClassFixture<ApiFactory>
@@ -124,7 +124,7 @@ public class ContractTests(ApiFactory api) : IClassFixture<ApiFactory>
         }
     }
 
-    /// <summary>Facts of fbmcp-w's client that the YAML does not say (docs/plan.md 1.1), checked the way the client works.</summary>
+    /// <summary>Facts of fbmcp-w's client that the YAML does not say (docs/features/agent-api.md), checked the way the client works.</summary>
     [Fact]
     public async Task The_client_can_round_trip_the_etag()
     {

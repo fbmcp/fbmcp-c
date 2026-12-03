@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 namespace Fbmcp.Api.Core.Segments;
 
 /// <summary>
-/// The system's libzstd (docs/segments.md). Segments are compressed by the agent and only decompressed here
+/// The system's libzstd (docs/performance/segment-storage.md). Segments are compressed by the agent and only decompressed here
 /// on reads; rows that arrive as JSON are compressed here.
 /// </summary>
 internal static unsafe partial class Zstd

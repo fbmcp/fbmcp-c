@@ -19,7 +19,7 @@ internal sealed record RowSeries(
 /// <summary>
 /// A numeric attribute of the rows over time, reduced to a few numbers per bucket (the M4 method: first, last, min
 /// and max per pixel column draw the same line as every row would). Whole minutes come from the per-minute numeric
-/// rollups (docs/segments.md); the partial minutes at the edges, narrow buckets, and text or attribute filters
+/// rollups (docs/performance/chart-rollups.md); the partial minutes at the edges, narrow buckets, and text or attribute filters
 /// decode segments.
 /// </summary>
 internal sealed partial class RowSeriesService(SegmentQuery segments)
