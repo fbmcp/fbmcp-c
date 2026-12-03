@@ -231,6 +231,31 @@ public static class SummarySources
     public const string Reporter = "reporter";
 }
 
+/// <summary>One category count: how many rows of a run matched a category value on a UTC day (docs/features/categories.md).</summary>
+public sealed class RunCategory
+{
+    public string RunId { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string Day { get; set; } = "";
+    public string Workflow { get; set; } = "";
+    public long? WorkflowRevision { get; set; }
+    public string ConfigHash { get; set; } = "";
+    public string Instance { get; set; } = "";
+    public string CycleId { get; set; } = "";
+    public long Matched { get; set; }
+    public DateTimeOffset? FirstTs { get; set; }
+    public DateTimeOffset? LastTs { get; set; }
+    public string Source { get; set; } = CategorySources.Result;
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
+public static class CategorySources
+{
+    public const string Result = "result";
+    public const string Reporter = "reporter";
+}
+
 public sealed class IngestRequest
 {
     public string RunId { get; set; } = "";
@@ -244,6 +269,7 @@ public static class IngestKinds
 {
     public const string Rows = "rows";
     public const string Summaries = "summaries";
+    public const string Categories = "categories";
     public const string Segments = "segments";
 }
 

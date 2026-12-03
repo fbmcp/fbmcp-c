@@ -31,6 +31,7 @@ internal static class IngestEndpoints
             .WithMetadata(new ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized), new ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
         g.MapPost("/rows", Rows).WithName("ingestRows").Accepts<JsonObject>("application/json");
         g.MapPost("/summaries", Summaries).WithName("ingestSummaries");
+        g.MapPost("/categories", Categories).WithName("ingestCategories");
         g.MapPost("/segments", Segments).WithName("ingestSegments").Accepts<byte[]>(SegmentFormat.MediaType);
     }
 
@@ -66,6 +67,10 @@ internal static class IngestEndpoints
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Summaries(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
         Answer(await ingest.IngestSummariesAsync(Claims.AgentOf(user), body, ct));
+
+    private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Categories(
+        [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
+        Answer(await ingest.IngestCategoriesAsync(Claims.AgentOf(user), body, ct));
 
     private static Results<NoContent, ValidationProblem, StatusCodeHttpResult> Answer(IngestResult r) => r.Outcome switch
     {

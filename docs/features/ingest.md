@@ -1,12 +1,13 @@
-# Ingest of rows and summaries
+# Ingest of rows, summaries and categories
 
-The agent contract carries no rows. Matched rows and summary rows reach fbmcp-c through the ingest API, with the agent's own token. Code: `src/Fbmcp.Api/Ingest/IngestEndpoints.cs` and `src/Fbmcp.Api.Core/Ingest/IngestService.cs`.
+The agent contract carries no rows. Matched rows, summary rows and category counts reach fbmcp-c through the ingest API, with the agent's own token. Code: `src/Fbmcp.Api/Ingest/IngestEndpoints.cs` and `src/Fbmcp.Api.Core/Ingest/IngestService.cs`.
 
 | Call | Body | Sent by |
 |---|---|---|
 | `POST /ingest/segments` | Binary segments ([../segment-format.md](../segment-format.md)) | fbmcp-w's own segment sender |
 | `POST /ingest/rows` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter, or any client |
 | `POST /ingest/summaries` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter |
+| `POST /ingest/categories` | `{"request": n, "rows": [ ... ]}` | fbmcp-w's own category reporter |
 
 Every call answers 204 when stored or already stored, 400 when malformed, and 403 when a row belongs to another agent or the run belongs to another agent. Bodies may be gzip-compressed (`Content-Encoding`); the limit is 32 MB.
 
@@ -23,6 +24,12 @@ A workflow gets one `http` reporter per kind, pointing at fbmcp-c:
     "body": { "mode": "batch", "format": "template", "template": "{\"request\":{{request_index}},\"rows\":{{rows}}}" } } ] }
 ```
 
+A workflow that counts categories also lists them in a `categories` section; fbmcp-w derives the values and posts the counts to `/ingest/categories` itself ([categories.md](categories.md)):
+
+```jsonc
+"categories": [ { "name": "exception", "attr": "stacktrace", "regex": "^(?<v>[^\\n]+)", "maxLength": 128, "maxValues": 64 } ]
+```
+
 fbmcp-w recognizes the `/ingest/rows` reporter and sends those rows as segments to `/ingest/segments` instead, unless `FBMCP_SEGMENTS=0` (`fbmcp-w/src/Fbmcp.Pipeline/Segments/SegmentRoute.cs`). The summary reporter stays on fbmdr. The config envelope warns when either reporter is missing ([configs.md](configs.md)).
 
 ## Rules
@@ -33,6 +40,7 @@ fbmcp-w recognizes the `/ingest/rows` reporter and sends those rows as segments 
 4. **Detail rows.** The standard columns (`instance`, `cycle_id`, `backup_dir`, `workflow`, `workflow_revision`, `config_hash`, `run_id`, `terminal`, `archive`, `file`, `line`, `raw`, `event_ts`, `event_date`, `event_time`, `inner_archive`) are known. Every other column is an attribute. `raw` and `line` are required.
 5. **JSON rows become segments.** Consecutive rows of one source, up to 1,000 and one UTC day, make one segment (`IngestService.cs:123`).
 6. **Summary rows.** The run columns, `matched`, `first_ts` and `last_ts` are known; every other column is a group column ([summaries.md](summaries.md)).
+7. **Category rows.** The run columns plus `name`, `value`, `day`, `matched`, `first_ts` and `last_ts` are known. A row needs a `name` and a non-empty `value`; `value` is capped at 512 characters ([categories.md](categories.md)).
 
 ## Storing segments
 

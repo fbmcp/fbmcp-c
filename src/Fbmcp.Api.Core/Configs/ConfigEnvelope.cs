@@ -19,7 +19,7 @@ internal sealed record EnvelopeResult(JsonObject Config, IReadOnlyList<string> E
 internal static class ConfigEnvelope
 {
     /// <summary>The sections fbmcp-w's workflow schema has; each must be an object when present.</summary>
-    public static readonly IReadOnlyList<string> Sections = ["extract", "parse", "report", "bridge", "terminal", "summary", "audit"];
+    public static readonly IReadOnlyList<string> Sections = ["extract", "parse", "report", "bridge", "terminal", "summary", "audit", "categories"];
 
     private static readonly HashSet<string> Known = new(["schemaVersion", "id", "description", .. Sections], StringComparer.Ordinal);
 

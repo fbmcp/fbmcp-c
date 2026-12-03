@@ -35,8 +35,8 @@ fbmcp-c is one ASP.NET Core host (.NET 10) in front of one PostgreSQL database. 
 
 - `Program.cs` wires everything. It registers services, the two auth schemes, four policies, CORS for `/api/v1` only, health checks, OpenAPI, and the optional portal files (`src/Fbmcp.Api/Program.cs:113`).
 - `Agents/` maps the nine contract calls on their exact paths (`AgentEndpoints.cs:32`).
-- `Ingest/` maps `/ingest/rows`, `/ingest/summaries` and `/ingest/segments` (`IngestEndpoints.cs:28`).
-- `Operator/` maps `/api/v1/...`: workflows and work, runs, rows and summaries, agents, credentials, audit, activity, and the SSE streams. `ChartCache.cs` caches chart answers.
+- `Ingest/` maps `/ingest/rows`, `/ingest/summaries`, `/ingest/categories` and `/ingest/segments` (`IngestEndpoints.cs:28`).
+- `Operator/` maps `/api/v1/...`: workflows and work, runs, rows, summaries and categories, agents, credentials, audit, activity, and the SSE streams. `ChartCache.cs` caches chart answers.
 - `Auth/` holds the agent token handler and the Keycloak JWT setup.
 - `Jobs/` holds the two `BackgroundService`s: lease expiry (every 10 s) and maintenance (statistics and retention, at start and then every 24 h).
 - `Hosting/` holds the OpenAPI documents and the database health check.
@@ -50,10 +50,10 @@ Endpoints are thin. They check the caller and the input shape, call one service,
 | `Configs/` | Workflow config revisions, ETags, and the envelope check ([features/configs.md](features/configs.md)). |
 | `Agents/` | Registration with the session rule; agent tokens ([features/auth.md](features/auth.md)). |
 | `Work/` | Work items, long-poll, claim, lease renewal, expiry ([features/work-and-leases.md](features/work-and-leases.md)). |
-| `Runs/` | Run events, `run.result`, summary rows ([features/runs.md](features/runs.md)). |
-| `Ingest/` | Rows and summaries from agents ([features/ingest.md](features/ingest.md)). |
+| `Runs/` | Run events, `run.result`, summary and category rows ([features/runs.md](features/runs.md)). |
+| `Ingest/` | Rows, summaries and categories from agents ([features/ingest.md](features/ingest.md)). |
 | `Segments/` | The segment format, its builder, the source and partition catalog, the COPY writer ([segment-format.md](segment-format.md)). |
-| `Search/` | Row pages, histograms, value series, summary totals ([features/row-queries.md](features/row-queries.md), [features/summaries.md](features/summaries.md)). |
+| `Search/` | Row pages, histograms, value series, summary and category totals ([features/row-queries.md](features/row-queries.md), [features/summaries.md](features/summaries.md), [features/categories.md](features/categories.md)). |
 | `Audit/` | The audit chain check ([features/audit.md](features/audit.md)). |
 | `Maintenance/` | Partitions and retention ([features/retention.md](features/retention.md)). |
 | `Json/` | Canonical JSON (sorted keys, compact), used by the audit chain and summary keys. |

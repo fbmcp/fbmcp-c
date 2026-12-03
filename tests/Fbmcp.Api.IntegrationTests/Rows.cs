@@ -36,6 +36,15 @@ internal static class Rows
         ["matched"] = matched, ["first_ts"] = "2026-11-30T10:00:00Z", ["last_ts"] = "2026-11-30T11:00:00Z",
     };
 
+    public static JsonObject Category(string agent, string runId, string name, string value, long matched,
+        string day = "", string cycleId = "") => new()
+    {
+        ["instance"] = agent, ["cycle_id"] = cycleId, ["workflow"] = "wf-rows",
+        ["workflow_revision"] = 1, ["config_hash"] = "cfg123", ["run_id"] = runId,
+        ["name"] = name, ["value"] = value, ["day"] = day, ["matched"] = matched,
+        ["first_ts"] = "2026-11-30T10:00:00Z", ["last_ts"] = "2026-11-30T11:00:00Z",
+    };
+
     public static JsonObject Batch(long request, params JsonObject[] rows) =>
         new() { ["request"] = request, ["rows"] = new JsonArray(rows.Select(r => (JsonNode?)r).ToArray()) };
 }

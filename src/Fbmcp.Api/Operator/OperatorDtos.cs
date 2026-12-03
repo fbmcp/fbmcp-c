@@ -240,6 +240,30 @@ internal sealed record RowSeriesDto(
     IReadOnlyList<double?> Min, IReadOnlyList<double?> Max, IReadOnlyList<double?> Avg,
     IReadOnlyList<double?> First, IReadOnlyList<double?> Last);
 
+/// <summary>The row filters and a time range (required); the numeric attributes the matching rows have.</summary>
+internal sealed record RowAttrsQuery
+{
+    public string? RunId { get; init; }
+    public string? Workflow { get; init; }
+    public string? Terminal { get; init; }
+    public string? Archive { get; init; }
+    public string? File { get; init; }
+
+    /// <summary>Event time, required.</summary>
+    public DateTimeOffset? From { get; init; }
+
+    /// <summary>Event time, exclusive, required.</summary>
+    public DateTimeOffset? To { get; init; }
+
+    public RowFilter ToFilter() => new()
+    {
+        RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
+    };
+}
+
+/// <summary>A numeric attribute: how many numeric values it has in the range, and their minimum and maximum.</summary>
+internal sealed record RowAttrDto(string Attr, long Count, double Min, double Max);
+
 internal sealed record HistogramSeriesDto(string? Key, long Total, IReadOnlyList<long> Counts);
 
 /// <summary>Bucket i covers [start + i × bucketSeconds, start + (i + 1) × bucketSeconds).</summary>
@@ -265,6 +289,38 @@ internal sealed record SummaryQuery : PageQuery
 }
 
 internal sealed record SummaryTotalDto(string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
+
+internal sealed record CategoryQuery : PageQuery
+{
+    public string? RunId { get; init; }
+    public string? Workflow { get; init; }
+
+    /// <summary>The category name (one entry of the workflow's "categories" config).</summary>
+    public string? Name { get; init; }
+
+    /// <summary>Event time: category rows whose events (first_ts to last_ts) overlap [From, To).</summary>
+    public DateTimeOffset? From { get; init; }
+
+    /// <summary>Event time, exclusive. See <see cref="From"/>.</summary>
+    public DateTimeOffset? To { get; init; }
+
+    /// <summary>For the ranking list: the most values (1-100, default 20).</summary>
+    public int? Max { get; init; }
+
+    /// <summary>For totals: the most series before the rest fold into "other" (1-20, default 8).</summary>
+    public int? MaxSeries { get; init; }
+
+    /// <summary>For totals: "day" for one bucket per UTC day, or empty for one total per value.</summary>
+    public string? By { get; init; }
+
+    public CategoryFilter ToFilter() => new(RunId, Workflow, Name, From, To);
+}
+
+/// <summary>One category value's totals, most matches first (the ranking panel).</summary>
+internal sealed record CategoryTotalDto(string Name, string Value, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
+
+/// <summary>One category value's matches on one day; a null value is everything past the top series.</summary>
+internal sealed record CategorySeriesDto(DateOnly? Day, string? Name, string? Value, long Matched, int Runs);
 
 internal sealed record AgentDto(
     string Id, string? DisplayName, bool Online, bool Disabled, string? Host, string? FbmcpVersion, JsonObject? Native,

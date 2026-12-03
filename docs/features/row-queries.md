@@ -1,6 +1,6 @@
-# Row queries: search, histogram, series
+# Row queries: search, histogram, series, attributes
 
-The portal reads matched rows three ways. All three take the same filters and read the segment store. Code: `src/Fbmcp.Api.Core/Search/`. Role: `viewer`.
+The portal reads matched rows four ways. All take the same filters and read the segment store. Code: `src/Fbmcp.Api.Core/Search/`. Role: `viewer`.
 
 ## Filters
 
@@ -43,6 +43,16 @@ The bucket width is the narrowest step of a fixed ladder (1 s, 2 s, 5 s, ... 1 d
 ## Series (`GET /api/v1/rows/series`)
 
 A numeric attribute (`attr`) per bucket: `counts`, `min`, `max`, `avg`, `first`, `last`. Empty buckets have count 0 and null values. `buckets` is 1 to 4000 (default 400). First, last, min and max per bucket are enough to draw the same line as every row would (the M4 method). An attribute value counts when it is numeric text (`SegmentFormat.TryNumber`).
+
+## Attributes (`GET /api/v1/rows/attrs`)
+
+The numeric attributes the matching rows have, most values first: what the portal offers to chart, so nobody has to guess attribute names. `from` and `to` are required. `text` and `attrs` filters are not supported here — they would decode every segment. Example answer:
+
+```json
+[{"attr":"duration_ms","count":51234,"min":3,"max":9800},{"attr":"latency","count":9120,"min":35,"max":40}]
+```
+
+An attribute appears when at least one of its values in the range is numeric text (`SegmentFormat.TryNumber`), the same rule the series endpoint counts by. Whole minutes come from the per-minute numeric rollups; the partial minutes at the edges decode segments (`RowAttrsService.cs`). Chart answers carry an ETag like the histogram and series.
 
 ## Where the numbers come from
 

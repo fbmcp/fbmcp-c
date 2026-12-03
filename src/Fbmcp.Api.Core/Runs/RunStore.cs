@@ -66,6 +66,21 @@ internal static class RunStore
                 config_hash = CASE WHEN EXCLUDED.config_hash = '' THEN run_summaries.config_hash ELSE EXCLUDED.config_hash END
             """, ct);
 
+    /// <summary>Inserts or updates one category row, keyed by run, name, value and day (docs/features/categories.md).</summary>
+    public static Task UpsertCategoryAsync(FbmcpDbContext db, RunCategory c, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"""
+            INSERT INTO run_categories (run_id, name, value, day, workflow, workflow_revision, config_hash,
+                                        instance, cycle_id, matched, first_ts, last_ts, source, received_at)
+            VALUES ({c.RunId}, {c.Name}, {c.Value}, {c.Day}, {c.Workflow}, {c.WorkflowRevision},
+                    {c.ConfigHash}, {c.Instance}, {c.CycleId}, {c.Matched}, {c.FirstTs}, {c.LastTs}, {c.Source}, {c.ReceivedAt})
+            ON CONFLICT (run_id, name, value, day) DO UPDATE SET
+                matched = EXCLUDED.matched,
+                first_ts = EXCLUDED.first_ts, last_ts = EXCLUDED.last_ts, source = EXCLUDED.source,
+                received_at = EXCLUDED.received_at,
+                workflow_revision = COALESCE(EXCLUDED.workflow_revision, run_categories.workflow_revision),
+                config_hash = CASE WHEN EXCLUDED.config_hash = '' THEN run_categories.config_hash ELSE EXCLUDED.config_hash END
+            """, ct);
+
     /// <summary>A summary row from its group values and counts.</summary>
     public static RunSummary Summary(
         string runId, JsonObject group, long matched, DateTimeOffset? first, DateTimeOffset? last,

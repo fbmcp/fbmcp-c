@@ -67,7 +67,16 @@ public class ConfigEnvelopeTests
     [InlineData("""{"schemaVersion":0}""", "schemaVersion must be an integer of 1 or more")]
     [InlineData("""{"extract":[]}""", "extract must be an object")]
     [InlineData("""{"description":5}""", "description must be a string or null")]
+    [InlineData("""{"categories":[]}""", "categories must be an object")]
     public void Shape_errors_are_refused(string json, string error) => Assert.Contains(error, Check(json).Errors);
+
+    [Fact]
+    public void Categories_are_an_object_with_entries_and_reporters_as_fbmcp_w_has_them()
+    {
+        EnvelopeResult r = Check("""{"schemaVersion":2,"categories":{"entries":[{"name":"exception","attr":"detail"}],"reporters":[]}}""");
+        Assert.True(r.Ok);
+        Assert.DoesNotContain(r.Warnings, w => w.Contains("categories", StringComparison.Ordinal));
+    }
 
     [Fact]
     public void A_newer_schema_version_is_kept_with_a_warning()

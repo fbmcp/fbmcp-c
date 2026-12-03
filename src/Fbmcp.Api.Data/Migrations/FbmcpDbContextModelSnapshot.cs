@@ -482,6 +482,95 @@ namespace Fbmcp.Api.Data.Migrations
                     b.ToTable("runs");
                 });
 
+            modelBuilder.Entity("Fbmcp.Api.Data.RunCategory", b =>
+                {
+                    b.Property<string>("RunId")
+                        .HasMaxLength(26)
+                        .HasColumnType("character(26)")
+                        .HasColumnName("run_id")
+                        .IsFixedLength();
+
+                    b.Property<string>("Name")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("value");
+
+                    b.Property<string>("Day")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("day");
+
+                    b.Property<string>("ConfigHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("config_hash");
+
+                    b.Property<string>("CycleId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("cycle_id");
+
+                    b.Property<DateTimeOffset?>("FirstTs")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_ts");
+
+                    b.Property<string>("Instance")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("instance");
+
+                    b.Property<DateTimeOffset?>("LastTs")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_ts");
+
+                    b.Property<long>("Matched")
+                        .HasColumnType("bigint")
+                        .HasColumnName("matched");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Workflow")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("workflow");
+
+                    b.Property<long?>("WorkflowRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("workflow_revision");
+
+                    b.HasKey("RunId", "Name", "Value", "Day")
+                        .HasName("pk_run_categories");
+
+                    b.HasIndex("ReceivedAt")
+                        .HasDatabaseName("ix_run_categories_received_at");
+
+                    b.HasIndex("Workflow", "Day")
+                        .HasDatabaseName("ix_run_categories_workflow_day");
+
+                    b.HasIndex("Workflow", "Name", "Matched")
+                        .IsDescending(false, false, true)
+                        .HasDatabaseName("ix_run_categories_workflow_name_matched");
+
+                    b.ToTable("run_categories");
+                });
+
             modelBuilder.Entity("Fbmcp.Api.Data.RunEvent", b =>
                 {
                     b.Property<string>("RunId")
@@ -963,6 +1052,16 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasForeignKey("WorkId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("fk_runs_work_id");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.RunCategory", b =>
+                {
+                    b.HasOne("Fbmcp.Api.Data.Run", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_run_categories_run_id");
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.RunEvent", b =>

@@ -2,7 +2,7 @@
 
 PostgreSQL 17 or newer. Names are snake_case. Times are `timestamptz` in UTC. Status values are stored as text, so adding one needs no migration. EF Core maps the ordinary tables (`src/Fbmcp.Api.Data/FbmcpDbContext.cs`); the segment store and the triggers are raw SQL in the migrations.
 
-Migrations: `Initial` (every table, the triggers, and the old `report_rows`) and `Segments` (drops `report_rows`, creates the segment store, `src/Fbmcp.Api.Data/Migrations/20261202140320_Segments.cs:17`). They run with `Database:MigrateOnStartup: true` or a migration bundle ([deploy.md](deploy.md)). `/health/ready` answers 503 while one is missing.
+Migrations: `Initial` (every table, the triggers, and the old `report_rows`), `Segments` (drops `report_rows`, creates the segment store, `src/Fbmcp.Api.Data/Migrations/20261202140320_Segments.cs:17`) and `Categories` (adds `run_categories`, `src/Fbmcp.Api.Data/Migrations/20261203093630_Categories.cs:16`). They run with `Database:MigrateOnStartup: true` or a migration bundle ([deploy.md](deploy.md)). `/health/ready` answers 503 while one is missing.
 
 ## Tables
 
@@ -16,7 +16,8 @@ Migrations: `Initial` (every table, the triggers, and the old `report_rows`) and
 | `runs` | run id (ULID from the agent) | `origin` `work`, `cycle` or `local`; `row_count`; `status`; `result` jsonb (the agent's `run.result`). |
 | `run_events` | event | PK (`run_id`, `seq`). Deleted after `Retention:RunEventsDays`. |
 | `run_summaries` | run and group | PK (`run_id`, `group_key`), where `group_key` is the SHA-256 of the canonical JSON of `group_values`. |
-| `ingest_requests` | stored ingest request | PK (`run_id`, `kind`, `request`); `kind` is `rows`, `segments` or `summaries`. Makes retries harmless. |
+| `run_categories` | run, category name, value and day | PK (`run_id`, `name`, `value`, `day`); `day` is `""` when unknown. `value` is varchar(512). See [features/categories.md](features/categories.md). |
+| `ingest_requests` | stored ingest request | PK (`run_id`, `kind`, `request`); `kind` is `rows`, `segments`, `summaries` or `categories`. Makes retries harmless. |
 | `audit_entries` | audit entry copy | PK (`agent_id`, `seq`). `raw` is text, never jsonb. Append-only. |
 | `audit_chains` | agent | `verified_through_seq`, `last_hash`, and the `broken_*` columns. |
 | `portal_actions` | change by a portal user | Who did what to which target. Append-only. |
@@ -49,7 +50,7 @@ workflows  1──* work_items *──0..1 agents   (target, claimed_by)
 agents     1──* agent_credentials
 agents     1──1 audit_chains,  1──* audit_entries,  1──* runs
 work_items 0..1──* runs          (cycle and local runs have no work item)
-runs       1──* run_events, run_summaries, ingest_requests   (on delete cascade)
+runs       1──* run_events, run_summaries, run_categories, ingest_requests   (on delete cascade)
 runs       1──* row_segments, row_rollup_*                   (by run_id, no foreign key)
 sources    1──* row_segments, row_rollup_*                   (by source_key)
 ```

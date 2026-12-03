@@ -194,6 +194,66 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task The_row_attrs_list_the_numeric_attributes_with_their_ranges()
+    {
+        using HttpClient a = await api.AgentClient("attrs-a");
+        string runId = NewRun();
+        const long At10 = 1796032800000000000; // 2026-11-30T10:00:00Z
+        const long Second = 1_000_000_000;
+        JsonObject Row(string raw, int line, long? ts, JsonNode? duration, string? latency, string terminal = "T1")
+        {
+            var attrs = new JsonObject { ["level"] = "ERROR" };
+            if (latency is not null) attrs["latency"] = latency;
+            JsonObject d = Rows.Detail("attrs-a", runId, raw, terminal: terminal, line: line, ts: ts, attrs: attrs);
+            d["duration_ms"] = duration;
+            return d;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0,
+            Row("a", 1, At10 + 10 * Second, 999, null),          // Before the range, in its first partial minute.
+            Row("b", 2, At10 + 45 * Second, 10, "35"),           // The first partial minute, inside the range.
+            Row("c", 3, At10 + 90 * Second, 30.5, "40", "T2"),   // A whole minute, from the rollups.
+            Row("d", 4, At10 + 120 * Second, 20, "x"),           // "x" is not a number.
+            Row("e", 5, At10 + 4000 * Second, 5, null),          // After the range.
+            Row("f", 6, null, 7, null)))).StatusCode);           // Without a time.
+
+        // Another workflow's rows must not leak into a workflow-filtered answer.
+        string otherRun = NewRun();
+        JsonObject other = Rows.Detail("attrs-a", otherRun, "g", line: 1, ts: At10 + 90 * Second);
+        other["workflow"] = "wf-attrs-other";
+        other["other_only"] = 1;
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, other))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        string range = "from=2026-11-30T10:00:30Z&to=2026-11-30T10:03:00Z";
+
+        // The run's own rows only: 999, 5 and 7 are outside the range or without a time.
+        // Most values first; "level" and "msg" are not numeric.
+        JsonArray mine = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/rows/attrs?{range}&runId={runId}"))!;
+        Assert.Equal(["duration_ms", "latency"], mine.Select(x => x!["attr"].S()));
+        JsonObject duration = mine[0]!.AsObject();
+        Assert.Equal((3L, 10.0, 30.5), (duration["count"]!.GetValue<long>(), duration["min"]!.GetValue<double>(), duration["max"]!.GetValue<double>()));
+        JsonObject latency = mine[1]!.AsObject();
+        Assert.Equal((2L, 35.0, 40.0), (latency["count"]!.GetValue<long>(), latency["min"]!.GetValue<double>(), latency["max"]!.GetValue<double>()));
+
+        // Another workflow's answer holds only its own attribute.
+        JsonArray byWorkflow = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/rows/attrs?{range}&workflow=wf-attrs-other"))!;
+        Assert.Equal(["other_only"], byWorkflow.Select(x => x!["attr"].S()));
+        Assert.Equal(1, byWorkflow[0]!["count"]!.GetValue<long>());
+
+        JsonArray byTerminal = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/rows/attrs?{range}&runId={runId}&terminal=T2"))!;
+        Assert.Equal(["duration_ms", "latency"], byTerminal.Select(x => x!["attr"].S()));
+        Assert.Equal((1L, 30.5, 30.5), (byTerminal[0]!["count"]!.GetValue<long>(), byTerminal[0]!["min"]!.GetValue<double>(), byTerminal[0]!["max"]!.GetValue<double>()));
+
+        // A range inside one minute decodes segments instead of rollups.
+        JsonArray narrow = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/rows/attrs?runId={runId}&from=2026-11-30T10:00:40Z&to=2026-11-30T10:00:50Z"))!;
+        Assert.Equal(["duration_ms", "latency"], narrow.Select(x => x!["attr"].S()));
+        Assert.Equal(1, narrow[0]!["count"]!.GetValue<long>());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/attrs?runId={runId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/v1/rows/attrs?from=2026-11-30T11:00:00Z&to=2026-11-30T10:00:00Z")).StatusCode);
+    }
+
+    [Fact]
     public async Task Rows_of_another_agent_or_of_mixed_runs_are_refused()
     {
         using HttpClient a = await api.AgentClient("in-b");
@@ -302,6 +362,117 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         DateTimeOffset now = api.Time.GetUtcNow();
         JsonArray recent = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/summaries/totals?{Range(now.AddHours(-1), now.AddHours(1))}&by=terminal"))!;
         Assert.Equal(["T2:0"], recent.Select(t => $"{t!["terminal"].S()}:{t["matched"]!.GetValue<long>()}"));
+    }
+
+    [Fact]
+    public async Task Categories_from_the_reporter_and_from_the_result_meet_in_one_row()
+    {
+        (HttpClient a, string workId) = await ClaimedWork("cat-a", "wf-cat");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/categories",
+            Rows.Batch(0, Rows.Category("cat-a", runId, "exception", "System.TimeoutException", 5, day: "2026-11-30"),
+                Rows.Category("cat-a", runId, "exception", "System.IOException", 0, day: "2026-11-30")))).StatusCode);
+        Run early = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal(RunOrigins.Local, early.Origin);
+
+        var result = new JsonObject
+        {
+            ["status"] = "succeeded",
+            ["categories"] = new JsonArray(new JsonObject
+            {
+                ["name"] = "exception", ["value"] = "System.TimeoutException", ["day"] = "2026-11-30", ["matched"] = 5,
+            }),
+        };
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events",
+            new { agentId = "cat-a", workId, events = new[] { Event(1, "run.result", result) } })).StatusCode);
+
+        List<RunCategory> categories = await api.WithDb(db => db.RunCategories.AsNoTracking().Where(x => x.RunId == runId).ToListAsync());
+        Assert.Equal(2, categories.Count);
+        Run late = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal((RunOrigins.Work, workId), (late.Origin, late.WorkId));
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonArray totals = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/categories?workflow=wf-rows&name=exception"))!;
+        Assert.Contains(totals, t => t!["value"].S() == "System.TimeoutException" && t["matched"]!.GetValue<long>() >= 5);
+    }
+
+    [Fact]
+    public async Task Category_totals_use_the_day_the_events_happened_and_fold_the_rest_into_other()
+    {
+        using HttpClient a = await api.AgentClient("cat-day");
+        string run1 = NewRun(), run2 = NewRun();
+        static JsonObject OnDay(string runId, string name, string value, string day, long matched)
+        {
+            JsonObject c = Rows.Category("cat-day", runId, name, value, matched);
+            c["day"] = day;
+            return c;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/categories", Rows.Batch(0,
+            OnDay(run1, "exception", "A", "2026-11-28", 4), OnDay(run1, "exception", "A", "2026-11-29", 6),
+            OnDay(run1, "exception", "B", "", 3)))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/categories", Rows.Batch(1,
+            OnDay(run2, "exception", "A", "2026-11-29", 1), OnDay(run2, "exception", "C", "2026-11-29", 2)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonArray byDay = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/categories/totals?runId={run1}&name=exception&by=day"))!;
+        // Received today, but counted on the days the events happened. A value without a day has no day.
+        Assert.Equal(["null:3", "2026-11-28:4", "2026-11-29:6"],
+            byDay.Select(t => $"{t!["day"]?.GetValue<string>() ?? "null"}:{t["matched"]!.GetValue<long>()}"));
+
+        // Only one series fits; the rest is added up into one "other" row with a null name and value.
+        JsonArray byValue = (await viewer.GetFromJsonAsync<JsonArray>(
+            "/api/v1/categories/totals?workflow=wf-rows&name=exception&maxSeries=1"))!;
+        Assert.Contains(byValue, t => t!["value"]?.GetValue<string>() == "A" && t["matched"]!.GetValue<long>() >= 11);
+        Assert.Contains(byValue, t => t!["name"] is null && t["value"] is null && t["matched"]!.GetValue<long>() >= 5);
+    }
+
+    [Fact]
+    public async Task Category_time_filters_use_the_event_time()
+    {
+        using HttpClient a = await api.AgentClient("cat-evt");
+        string runId = NewRun();
+        static JsonObject OnDay(string runId, string value, string day, long matched)
+        {
+            JsonObject c = Rows.Category("cat-evt", runId, "exception", value, matched);
+            c["day"] = day;
+            c["first_ts"] = day == "" ? null : $"{day}T08:00:00Z";
+            c["last_ts"] = day == "" ? null : $"{day}T09:00:00Z";
+            return c;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/categories", Rows.Batch(0,
+            OnDay(runId, "A", "2026-11-28", 4), OnDay(runId, "B", "2026-11-29", 6), OnDay(runId, "C", "", 1)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        string Range(DateTimeOffset from, DateTimeOffset to) =>
+            $"runId={runId}&name=exception&from={Uri.EscapeDataString(from.ToString("O"))}&to={Uri.EscapeDataString(to.ToString("O"))}";
+
+        // All three were received now; only the one whose events happened on the 29th is in the range.
+        string nov29 = Range(new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero));
+        JsonArray totals = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/categories/totals?{nov29}&by=day"))!;
+        Assert.Equal(["2026-11-29:6"], totals.Select(t => $"{t!["day"]?.GetValue<string>()}:{t["matched"]!.GetValue<long>()}"));
+        JsonArray list = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/categories?{nov29}"))!;
+        Assert.Equal(["B"], list.Select(t => t!["value"].S()));
+
+        // "Nothing found" has no event times, so it falls in the range it was received in.
+        DateTimeOffset now = api.Time.GetUtcNow();
+        JsonArray recent = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/categories/totals?{Range(now.AddHours(-1), now.AddHours(1))}"))!;
+        Assert.Equal(["C:1"], recent.Select(t => $"{t!["value"]?.GetValue<string>()}:{t["matched"]!.GetValue<long>()}"));
+    }
+
+    [Fact]
+    public async Task A_category_row_needs_a_name_and_a_value()
+    {
+        using HttpClient a = await api.AgentClient("cat-bad");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/categories",
+            Rows.Batch(0, Rows.Category("cat-bad", runId, "", "x", 1)))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/categories",
+            Rows.Batch(0, Rows.Category("cat-bad", runId, "exception", "", 1)))).StatusCode);
+        // A value longer than the column is capped, not refused.
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/categories",
+            Rows.Batch(0, Rows.Category("cat-bad", runId, "exception", new string('x', 600), 1)))).StatusCode);
+        RunCategory c = await api.WithDb(db => db.RunCategories.AsNoTracking().SingleAsync(x => x.RunId == runId));
+        Assert.Equal(512, c.Value.Length);
     }
 
     [Fact]

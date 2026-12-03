@@ -21,6 +21,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<Run> Runs => Set<Run>();
     public DbSet<RunEvent> RunEvents => Set<RunEvent>();
     public DbSet<RunSummary> RunSummaries => Set<RunSummary>();
+    public DbSet<RunCategory> RunCategories => Set<RunCategory>();
     public DbSet<IngestRequest> IngestRequests => Set<IngestRequest>();
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
     public DbSet<AuditChain> AuditChains => Set<AuditChain>();
@@ -158,10 +159,27 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.HasIndex(x => x.ReceivedAt);
         });
 
+        modelBuilder.Entity<RunCategory>(e =>
+        {
+            e.HasKey(x => new { x.RunId, x.Name, x.Value, x.Day });
+            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Name).HasMaxLength(128);
+            e.Property(x => x.Value).HasMaxLength(512);
+            e.Property(x => x.Day).HasMaxLength(10);
+            e.Property(x => x.Workflow).HasMaxLength(64);
+            e.Property(x => x.ConfigHash).HasMaxLength(128);
+            e.Property(x => x.Instance).HasMaxLength(128);
+            e.Property(x => x.CycleId).HasMaxLength(64);
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.Workflow, x.Name, x.Matched }).IsDescending(false, false, true);
+            e.HasIndex(x => new { x.Workflow, x.Day });
+            e.HasIndex(x => x.ReceivedAt);
+        });
+
         modelBuilder.Entity<IngestRequest>(e =>
         {
-            e.HasKey(x => new { x.RunId, x.Kind, x.Request });
-            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
+            e.HasKey(x => new { x.RunId, x.Kind, x.Request });            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
             e.Property(x => x.Kind).HasMaxLength(16);
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
         });

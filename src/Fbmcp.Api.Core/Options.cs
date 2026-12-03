@@ -35,7 +35,7 @@ public sealed class ConfigsOptions
     public const string Section = "Configs";
 
     /// <summary>The highest workflow schemaVersion fbmcp-c knows; higher ones get a warning.</summary>
-    public int MaxSchemaVersion { get; set; } = 1;
+    public int MaxSchemaVersion { get; set; } = 2;
 
     public int MaxConfigBytes { get; set; } = 1024 * 1024;
 }

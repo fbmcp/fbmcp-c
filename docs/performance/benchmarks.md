@@ -2,11 +2,9 @@
 
 `bench/Fbmcp.Api.Bench` loads generated rows into a throwaway database (`fbmcpc_bench`) and times the queries the portal makes at each drill-down level, through the same services the API uses.
 
-> **Status: the benchmark does not build today.** It was written for the old `report_rows` table, which the `Segments` migration dropped. It still `COPY`s into `report_rows` (`bench/Fbmcp.Api.Bench/Program.cs:97`) and constructs the search services from a `FbmcpDbContext`, while they now take a `SegmentQuery` (`Program.cs:185`). `dotnet build` of the solution fails on it (error CS1503) until it is ported to segments. No numbers in this repository describe the current segment store.
+## What it measures
 
-## What it measures (once ported)
-
-1. **Load.** One agent, three workflows (`atm-errors`, `network-timeouts`, `printer-faults`, weighted 45/40/15), 200 terminals with a skewed distribution, more rows by day than by night, one run per workflow and day. Each row has `level`, `msg` and a numeric `duration_ms` attribute. Summaries per terminal and day are derived from the rows; then `VACUUM ANALYZE`.
+1. **Load.** One agent, three workflows (`atm-errors`, `network-timeouts`, `printer-faults`, weighted 45/40/15), 200 terminals with a skewed distribution, more rows by day than by night, one run per workflow and day. Each row has `level`, `msg` and a numeric `duration_ms` attribute. The rows are stored as segments the way `/ingest/rows` stores them: one `SegmentBuilder` per workflow and terminal, cut at 1,000 rows and at each UTC day, then `SegmentStore.CopyAsync`, which also writes the per-minute rollups (`bench/Fbmcp.Api.Bench/Program.cs:98`). Summaries per terminal and day are derived from the per-minute rollup (`row_rollup_1m`), so their first and last times are to the minute; then `VACUUM ANALYZE`.
 2. **Queries**, each run once to warm the cache, then `--runs` times:
 
 | Level | Query |
@@ -20,7 +18,7 @@
 
 ## Output
 
-A Markdown table on stdout: level, query, rows covered (the answer's total), median ms, max ms. The first line names the PostgreSQL version, the row count, rows per day, summary rows and the table size. Median shows the usual latency of a warm query; max shows the worst of the runs.
+A Markdown table on stdout: level, query, rows covered (the answer's total), median ms, max ms. The first line names the PostgreSQL version, the row count, rows per day, summary rows and the size of the `row_segments` partitions. Median shows the usual latency of a warm query; max shows the worst of the runs.
 
 ## Running it
 

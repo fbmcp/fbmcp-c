@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Text.Json.Nodes;
+using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -132,6 +133,35 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
                     JsonValues.Time(JsonValues.Get(entry, "lastTs")),
                     run.WorkflowId, run.Revision, run.ConfigHash ?? "", instance, run.CycleId ?? "", SummarySources.Result, now);
                 await RunStore.UpsertSummaryAsync(db, s, ct);
+            }
+        }
+
+        if (JsonValues.Get(data, "categories") is JsonArray categories)
+        {
+            string instance = JsonValues.String(JsonValues.Get(data, "instanceId")) ?? run.AgentId;
+            foreach (JsonObject entry in categories.OfType<JsonObject>())
+            {
+                string name = JsonValues.String(JsonValues.Get(entry, "name")) ?? "";
+                string value = IngestService.CategoryValue(JsonValues.String(JsonValues.Get(entry, "value")));
+                if (name.Length == 0 || value.Length == 0) continue;
+                var c = new RunCategory
+                {
+                    RunId = run.RunId,
+                    Name = name,
+                    Value = value,
+                    Day = IngestService.CategoryDay(JsonValues.String(JsonValues.Get(entry, "day"))),
+                    Workflow = run.WorkflowId,
+                    WorkflowRevision = run.Revision,
+                    ConfigHash = run.ConfigHash ?? "",
+                    Instance = instance,
+                    CycleId = run.CycleId ?? "",
+                    Matched = JsonValues.Long(JsonValues.Get(entry, "matched")) ?? 0,
+                    FirstTs = JsonValues.Time(JsonValues.Get(entry, "firstTs")),
+                    LastTs = JsonValues.Time(JsonValues.Get(entry, "lastTs")),
+                    Source = CategorySources.Result,
+                    ReceivedAt = now,
+                };
+                await RunStore.UpsertCategoryAsync(db, c, ct);
             }
         }
     }

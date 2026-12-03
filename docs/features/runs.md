@@ -16,7 +16,7 @@ A run is one execution of a workflow on an agent, named by a ULID the agent pick
 5. A `run.result` event:
    - stores its data in `runs.result` and sets `status`, `finished_at`, `revision`, `config_hash`, `cycle_id` from it;
    - finishes the work item, unless it is finished already (the first result wins);
-   - writes each `summary` entry to `run_summaries` ([summaries.md](summaries.md)).
+   - writes each `summary` entry to `run_summaries` ([summaries.md](summaries.md)) and each `categories` entry to `run_categories` ([categories.md](categories.md)).
 
 A late result from an agent that lost its lease is still stored with its run.
 
@@ -28,6 +28,8 @@ Example batch:
   {"seq":9,"type":"run.result","time":"2026-11-30T10:00:42Z","data":{
      "status":"succeeded","revision":3,"configHash":"9f2c...",
      "summary":[{"group":{"terminal":"T42","day":"2026-11-30"},"matched":17,
+                 "firstTs":"2026-11-30T08:01:12Z","lastTs":"2026-11-30T09:58:40Z"}],
+      "categories":[{"name":"exception","value":"System.TimeoutException","day":"2026-11-30","matched":17,
                  "firstTs":"2026-11-30T08:01:12Z","lastTs":"2026-11-30T09:58:40Z"}]}}]}
 ```
 

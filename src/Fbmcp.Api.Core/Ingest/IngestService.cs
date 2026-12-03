@@ -232,6 +232,67 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, Segmen
         return new IngestResult(IngestOutcome.Stored, batch.Rows.Count);
     }
 
+    /// <summary>/ingest/categories: matched rows per category value and day, from fbmcp-w's own reporter (docs/features/categories.md).</summary>
+    public async Task<IngestResult> IngestCategoriesAsync(string agentId, JsonObject body, CancellationToken ct)
+    {
+        if (Parse(body, agentId) is not { } batch)
+        {
+            return Invalid(body, agentId);
+        }
+        // A category row has fixed columns (name, value, day); anything else is ignored. Checked before the
+        // transaction so a malformed row changes nothing.
+        foreach (JsonObject r in batch.Rows)
+        {
+            if (string.IsNullOrEmpty(JsonValues.String(r["name"])) || CategoryValue(JsonValues.String(r["value"])).Length == 0)
+            {
+                return new IngestResult(IngestOutcome.Invalid, Error: "a category row needs a name and a non-empty value");
+            }
+        }
+        DateTimeOffset now = time.GetUtcNow();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await EnsureRunAsync(batch, agentId, now, ct) is null)
+        {
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent");
+        }
+        if (!await ClaimRequestAsync(batch, IngestKinds.Categories, batch.Rows.Count, now, ct))
+        {
+            return new IngestResult(IngestOutcome.Duplicate);
+        }
+        foreach (JsonObject r in batch.Rows)
+        {
+            var c = new RunCategory
+            {
+                RunId = batch.RunId,
+                Name = JsonValues.String(r["name"])!,
+                Value = CategoryValue(JsonValues.String(r["value"])),
+                Day = CategoryDay(JsonValues.String(r["day"])),
+                Workflow = JsonValues.String(r["workflow"]) ?? "",
+                WorkflowRevision = JsonValues.Long(r["workflow_revision"]),
+                ConfigHash = JsonValues.String(r["config_hash"]) ?? "",
+                Instance = agentId,
+                CycleId = JsonValues.String(r["cycle_id"]) ?? "",
+                Matched = JsonValues.Long(r["matched"]) ?? 0,
+                FirstTs = JsonValues.Time(r["first_ts"]),
+                LastTs = JsonValues.Time(r["last_ts"]),
+                Source = CategorySources.Reporter,
+                ReceivedAt = now,
+            };
+            await RunStore.UpsertCategoryAsync(db, c, ct);
+        }
+        await tx.CommitAsync(ct);
+        return new IngestResult(IngestOutcome.Stored, batch.Rows.Count);
+    }
+
+    private const int MaxCategoryValue = 512;
+
+    /// <summary>The category value, defensively capped at the column width (the agent truncates first).</summary>
+    internal static string CategoryValue(string? value) =>
+        value is null ? "" : value.Length <= MaxCategoryValue ? value : value[..MaxCategoryValue];
+
+    /// <summary>A "yyyy-MM-dd" day, or "" for rows without one. Anything else is treated as no day.</summary>
+    internal static string CategoryDay(string? day) =>
+        DateOnly.TryParseExact(day, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) ? day! : "";
+
     private sealed record Batch(long Request, string RunId, IReadOnlyList<JsonObject> Rows, string Workflow, long? Revision, string ConfigHash, string CycleId);
 
     /// <summary>The request number and rows; null when the body is not a valid batch of one run of this agent.</summary>

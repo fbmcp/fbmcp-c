@@ -30,9 +30,9 @@ fbmcp-c checks the shape of a config, not its content (`src/Fbmcp.Api.Core/Confi
 | The config is a JSON object of at most `Configs:MaxConfigBytes` (1 MB). | Error |
 | `id`, when present, is the string `{workflowId}`. | Error |
 | `schemaVersion`, when present, is an integer of 1 or more. | Error |
-| `schemaVersion` above `Configs:MaxSchemaVersion` (1). | Warning |
+| `schemaVersion` above `Configs:MaxSchemaVersion` (2). | Warning |
 | `description` is a string or null. | Error |
-| `extract`, `parse`, `report`, `bridge`, `terminal`, `summary`, `audit`, when present, are objects. | Error |
+| `extract`, `parse`, `report`, `bridge`, `terminal`, `summary`, `audit`, `categories`, when present, are objects. `categories` holds `entries` and `reporters`, as fbmcp-w's schema has it; fbmcp-w checks the entries. | Error |
 | Any other top-level key. | Warning; kept. |
 | No `http` reporter in `report.reporters` whose URL ends in `/ingest/rows`. | Warning |
 | No `http` reporter in `summary.reporters` whose URL ends in `/ingest/summaries`. | Warning |

@@ -1,6 +1,6 @@
 # fbmcp-c
 
-fbmcp-c is the remote API of [fbmcp-w](../fbmcp-w) agents and the backend of the fbmcp portal ([daph](../daph)). It syncs workflow configs, hands out work with leases, stores run events and results, the matched rows (as compressed segments) and summaries, and keeps an off-machine copy of every agent's audit trail with its hash chain checked.
+fbmcp-c is the remote API of [fbmcp-w](../fbmcp-w) agents and the backend of the fbmcp portal ([daph](../daph)). It syncs workflow configs, hands out work with leases, stores run events and results, the matched rows (as compressed segments), summaries and category counts, and keeps an off-machine copy of every agent's audit trail with its hash chain checked.
 
 ASP.NET Core on .NET 10, EF Core, PostgreSQL 17+, Keycloak (OIDC) for portal users. Runs as a Windows service.
 
@@ -19,14 +19,14 @@ dotnet run --project src/Fbmcp.Api
 - The host needs the system's `libzstd`.
 - Settings are in `src/Fbmcp.Api/appsettings.json`; put local ones in `appsettings.Local.json` (not committed).
 - New migration: `dotnet ef migrations add <Name> --project src/Fbmcp.Api.Data -o Migrations`.
-- The benchmark project (`bench/`) does not build at the moment, so a plain `dotnet build` of the solution fails ([docs/performance/benchmarks.md](docs/performance/benchmarks.md)).
+- `bench/Fbmcp.Api.Bench` loads generated rows as segments and times the portal's queries ([docs/performance/benchmarks.md](docs/performance/benchmarks.md)).
 
 ## APIs
 
 | Document | For |
 |---|---|
 | `/openapi/agent.json` ([docs/api/agent.openapi.json](docs/api/agent.openapi.json)) | fbmcp-w agents; follows [docs/api/agent-contract.yaml](docs/api/agent-contract.yaml) |
-| `/openapi/ingest.json` ([docs/api/ingest.openapi.json](docs/api/ingest.openapi.json)) | Rows and summaries from agents |
+| `/openapi/ingest.json` ([docs/api/ingest.openapi.json](docs/api/ingest.openapi.json)) | Rows, summaries and categories from agents |
 | `/openapi/operator.json` ([docs/api/operator.openapi.json](docs/api/operator.openapi.json)) | The portal (`/api/v1/...`) |
 
 ## Documentation
@@ -46,6 +46,7 @@ dotnet run --project src/Fbmcp.Api
   [ingest](docs/features/ingest.md),
   [row queries](docs/features/row-queries.md),
   [summaries](docs/features/summaries.md),
+  [categories](docs/features/categories.md),
   [live updates](docs/features/live-updates.md),
   [auth](docs/features/auth.md),
   [retention](docs/features/retention.md),

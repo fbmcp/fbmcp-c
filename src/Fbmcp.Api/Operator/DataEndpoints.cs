@@ -25,11 +25,16 @@ internal static class DataEndpoints
         rows.MapGet("", SearchRows).WithName("searchRows");
         rows.MapGet("/histogram", Histogram).WithName("getRowHistogram");
         rows.MapGet("/series", Series).WithName("getRowSeries");
+        rows.MapGet("/attrs", Attrs).WithName("getRowAttrs");
         rows.MapGet("/{id:long}", GetRow).WithName("getRow");
 
         RouteGroupBuilder summaries = api.MapGroup("/summaries").WithTags("Summaries").RequireAuthorization(Policies.Viewer);
         summaries.MapGet("", ListSummaries).WithName("listSummaries");
         summaries.MapGet("/totals", Totals).WithName("getSummaryTotals");
+
+        RouteGroupBuilder categories = api.MapGroup("/categories").WithTags("Categories").RequireAuthorization(Policies.Viewer);
+        categories.MapGet("", Categories).WithName("listCategoryTotals");
+        categories.MapGet("/totals", CategoryTotals).WithName("getCategoryTotals");
     }
 
     private static async Task<Ok<PageOf<RunDto>>> ListRuns([AsParameters] RunQuery q, FbmcpDbContext db, CancellationToken ct)
@@ -116,6 +121,24 @@ internal static class DataEndpoints
         }));
     }
 
+    private static async Task<Results<Ok<IReadOnlyList<RowAttrDto>>, ValidationProblem, StatusCodeHttpResult>> Attrs(
+        [AsParameters] RowAttrsQuery q, RowAttrsService attrs, ChartCache cache, HttpContext http, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (q.From is null) errors["from"] = ["required"];
+        if (q.To is null) errors["to"] = ["required"];
+        if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+
+        string etag = cache.ETag(http.Request);
+        if (ChartCache.NotModified(http, etag)) return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+        return TypedResults.Ok(await cache.GetAsync(etag, async () =>
+        {
+            IReadOnlyList<RowAttr> found = await attrs.ListAsync(q.ToFilter(), ct);
+            return (IReadOnlyList<RowAttrDto>)[.. found.Select(a => new RowAttrDto(a.Attr, a.Count, a.Min, a.Max))];
+        }));
+    }
+
     private static async Task<Results<Ok<RowDto>, NotFound>> GetRow(long id, RowSearchService search, CancellationToken ct) =>
         await search.GetAsync(id, ct) is { } r ? TypedResults.Ok(RowDto.From(r)) : TypedResults.NotFound();
 
@@ -132,5 +155,40 @@ internal static class DataEndpoints
             by.Contains("terminal", StringComparison.Ordinal), by.Contains("day", StringComparison.Ordinal), ct);
         return TypedResults.Ok<IReadOnlyList<SummaryTotalDto>>(totals
             .Select(t => new SummaryTotalDto(t.Terminal, t.Day, t.Matched, t.Runs, t.FirstTs, t.LastTs)).ToList());
+    }
+
+    /// <summary>The top category values of a range, most matches first (the ranking panel).</summary>
+    private static async Task<Results<Ok<IReadOnlyList<CategoryTotalDto>>, ValidationProblem>> Categories(
+        [AsParameters] CategoryQuery q, CategoryQueries categories, CancellationToken ct)
+    {
+        if (q.Max is < 1 or > CategoryQueries.MaxTop)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["max"] = [$"1-{CategoryQueries.MaxTop}"] });
+        }
+        IReadOnlyList<CategoryTotal> totals = await categories.TopAsync(q.ToFilter(), q.Max ?? 20, ct);
+        return TypedResults.Ok<IReadOnlyList<CategoryTotalDto>>(totals
+            .Select(t => new CategoryTotalDto(t.Name, t.Value, t.Matched, t.Runs, t.FirstTs, t.LastTs)).ToList());
+    }
+
+    /// <summary>Matches per category value per day (or per value), the top series and one "other".</summary>
+    private static async Task<Results<Ok<IReadOnlyList<CategorySeriesDto>>, ValidationProblem>> CategoryTotals(
+        [AsParameters] CategoryQuery q, CategoryQueries categories, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (q.MaxSeries is < 1 or > CategoryQueries.MaxSeries)
+        {
+            errors["maxSeries"] = [$"1-{CategoryQueries.MaxSeries}"];
+        }
+        if (q.By is not null && q.By != "" && q.By != "day")
+        {
+            errors["by"] = ["day or empty"];
+        }
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+        IReadOnlyList<CategorySeries> totals = await categories.TotalsAsync(q.ToFilter(), q.By == "day", q.MaxSeries ?? 8, ct);
+        return TypedResults.Ok<IReadOnlyList<CategorySeriesDto>>(totals
+            .Select(t => new CategorySeriesDto(t.Day, t.Name, t.Value, t.Matched, t.Runs)).ToList());
     }
 }

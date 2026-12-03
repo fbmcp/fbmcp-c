@@ -5,7 +5,9 @@ This page follows one matched log line from the agent to a chart in the portal. 
 ```
 fbmcp-w ─► POST /ingest/segments ─► IngestService ─► row_segments + row_rollup_1m + row_rollup_num_1m
 fbmcp-w ─► POST /ingest/summaries ─► IngestService ─► run_summaries
+fbmcp-w ─► POST /ingest/categories ─► IngestService ─► run_categories
 daph    ─► GET /api/v1/summaries/totals    ◄── run_summaries            (overview: per day)
+daph    ─► GET /api/v1/categories/totals   ◄── run_categories           (overview: per category value)
 daph    ─► GET /api/v1/rows/histogram      ◄── row_rollup_1m (+ edges decoded)   (drill into a day)
 daph    ─► GET /api/v1/rows?attrs=...      ◄── row_segments, decoded     (the rows themselves)
 ```
@@ -68,11 +70,14 @@ Our row's id is `seg_id × 1024 + position`.
 
 fbmdr's `http` reporter posts the run's summary rows to `/ingest/summaries`. The row for T42 on 2026-11-30 becomes one `run_summaries` row with `group_values = {"day":"2026-11-30","terminal":"T42"}` ([features/summaries.md](features/summaries.md)).
 
+A workflow that counts categories does the same for its category values. fbmcp-w derives the value per row (here, the exception signature `System.TimeoutException`), adds it to the row as an attribute, and posts the per-day counts to `/ingest/categories`. They become `run_categories` rows ([features/categories.md](features/categories.md)).
+
 ## 6. The portal reads it back
 
 | The user looks at | Request | Read from |
 |---|---|---|
 | Matches per day, last 30 days | `GET /api/v1/summaries/totals?workflow=atm-errors&by=day&from=...&to=...` | `run_summaries`, grouped in SQL |
+| Exception signatures per day | `GET /api/v1/categories/totals?workflow=atm-errors&name=exception&by=day&from=...&to=...` | `run_categories`, grouped in SQL |
 | 30 Nov, per terminal | `GET /api/v1/rows/histogram?workflow=atm-errors&from=2026-11-30T00:00Z&to=2026-12-01T00:00Z&by=terminal&buckets=200` | `row_rollup_1m` for whole minutes; 600-second buckets, epoch-aligned |
 | `duration_ms` over the day | `GET /api/v1/rows/series?...&attr=duration_ms&buckets=400` | `row_rollup_num_1m` |
 | The ERROR rows of T42 | `GET /api/v1/rows?terminal=T42&attrs={"level":"ERROR"}&from=...&to=...` | Segments whose `tags` contain `level␟ERROR`, decoded newest first |
