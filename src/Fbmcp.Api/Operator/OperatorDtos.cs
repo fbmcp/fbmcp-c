@@ -374,3 +374,13 @@ internal sealed record ActivityQuery : PageQuery
     public string? TargetType { get; init; }
     public string? TargetId { get; init; }
 }
+
+/// <summary>A user's dashboard. Send its eTag as If-Match when you save it.</summary>
+internal sealed record DashboardDto(
+    Guid Id, string Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile> Tiles, string ETag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+{
+    public static DashboardDto From(Fbmcp.Api.Core.Dashboards.DashboardDocument d) => new(d.Id, d.Title, d.Tiles, d.ETag, d.CreatedAt, d.UpdatedAt);
+}
+
+/// <summary>The whole dashboard: a title (1-80 characters) and at most 24 tiles in order.</summary>
+internal sealed record SaveDashboardRequest(string? Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile>? Tiles);

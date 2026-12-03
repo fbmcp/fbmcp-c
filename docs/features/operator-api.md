@@ -17,6 +17,7 @@ The operator API is the backend of the portal (daph). It lives under `/api/v1/`,
 | Audit | chain state, entries, resolve a broken chain | viewer / admin | [audit.md](audit.md) |
 | Activity | `portal_actions`, by target or time | viewer | |
 | Me | the user's name and roles | viewer | |
+| Dashboards | the user's own AI-mode dashboards, tile spec check | viewer | [dashboards.md](dashboards.md) |
 | Streams | run events, work changes (SSE) | viewer | [live-updates.md](live-updates.md) |
 
 Lists are paged with `page` and `pageSize` (1 to 500, default 50) and share one shape:

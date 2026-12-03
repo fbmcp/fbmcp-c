@@ -83,6 +83,7 @@ s.AddScoped<RowAttrsService>();
 s.AddScoped<PartitionService>();
 s.AddScoped<RetentionService>();
 s.AddScoped<PortalActionLog>();
+s.AddScoped<Fbmcp.Api.Core.Dashboards.DashboardService>();
 s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
 s.AddSingleton<LicenseService>();
@@ -150,6 +151,7 @@ DataEndpoints.Map(api);
 AdminEndpoints.Map(api);
 StreamEndpoints.Map(api);
 LicenseEndpoints.Map(api);
+DashboardEndpoints.Map(api);
 
 if (portalFiles is not null)
 {

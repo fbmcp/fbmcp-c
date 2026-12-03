@@ -28,6 +28,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<PortalAction> PortalActions => Set<PortalAction>();
     public DbSet<StoredLicense> Licenses => Set<StoredLicense>();
     public DbSet<LicenseClock> LicenseClock => Set<LicenseClock>();
+    public DbSet<Dashboard> Dashboards => Set<Dashboard>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -238,6 +239,16 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.ToTable("license_state");
             e.HasKey(x => x.Key);
             e.Property(x => x.Key).HasMaxLength(32);
+        });
+
+        modelBuilder.Entity<Dashboard>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.OwnerId).HasMaxLength(64);
+            e.Property(x => x.Title).HasMaxLength(80);
+            e.Property(x => x.Tiles).HasColumnType("jsonb");
+            e.Property(x => x.Version).IsConcurrencyToken();
+            e.HasIndex(x => x.OwnerId);
         });
 
         ApplySnakeCase(modelBuilder);

@@ -350,3 +350,23 @@ public sealed class LicenseClock
     public string Key { get; set; } = ClockKey;
     public DateTimeOffset HighWater { get; set; }
 }
+
+/// <summary>A user's own dashboard of AI-mode tiles (docs/features/dashboards.md). Only its owner reads or changes it.</summary>
+public sealed class Dashboard
+{
+    public Guid Id { get; set; }
+
+    /// <summary>The Keycloak sub of the owner.</summary>
+    public string OwnerId { get; set; } = "";
+
+    public string Title { get; set; } = "";
+
+    /// <summary>jsonb: the tiles in order, each with its id, width and spec.</summary>
+    public string Tiles { get; set; } = "[]";
+
+    /// <summary>Goes up by one on each change; the ETag is made from it.</summary>
+    public int Version { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}

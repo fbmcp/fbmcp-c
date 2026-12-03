@@ -1,0 +1,101 @@
+// Copyright (c) 2026 Ioannis Brant-Ioannidis
+// SPDX-License-Identifier: MIT
+
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+
+namespace Fbmcp.Api.IntegrationTests;
+
+public class DashboardTests(ApiFactory api) : IClassFixture<ApiFactory>
+{
+    private static object Tile(string id, string range = "last_7d") =>
+        new { id, width = 1, spec = new { kind = "total", title = "Errors", range, compare = "previousPeriod" } };
+
+    private HttpClient User(string name)
+    {
+        HttpClient c = api.CreateClient();
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.PortalToken(["viewer"], name));
+        return c;
+    }
+
+    [Fact]
+    public async Task A_user_creates_reads_updates_and_deletes_a_dashboard()
+    {
+        using HttpClient c = User("dana");
+        using HttpResponseMessage created = await c.PostAsJsonAsync("/api/v1/dashboards", new { title = "October pace", tiles = new[] { Tile("t1") } });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        JsonObject d = (await created.Content.ReadFromJsonAsync<JsonObject>())!;
+        string id = d["id"].S();
+        string etag = created.Headers.ETag!.Tag;
+        Assert.Equal(etag, d["eTag"].S());
+        Assert.Equal("total", d["tiles"]![0]!["spec"]!["kind"].S());
+        Assert.Equal("previousPeriod", d["tiles"]![0]!["spec"]!["compare"].S());
+
+        using var put = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/dashboards/{id}")
+        {
+            Content = JsonContent.Create(new { title = "October pace", tiles = new[] { Tile("t1"), Tile("t2", "today") } }),
+        };
+        put.Headers.TryAddWithoutValidation("If-Match", etag);
+        using HttpResponseMessage updated = await c.SendAsync(put);
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+        Assert.NotEqual(etag, updated.Headers.ETag!.Tag);
+
+        using var stale = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/dashboards/{id}")
+        {
+            Content = JsonContent.Create(new { title = "x", tiles = Array.Empty<object>() }),
+        };
+        stale.Headers.TryAddWithoutValidation("If-Match", etag);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await c.SendAsync(stale)).StatusCode);
+
+        JsonArray list = (await c.GetFromJsonAsync<JsonArray>("/api/v1/dashboards"))!;
+        Assert.Equal(2, list.Single(x => x!["id"].S() == id)!["tiles"]!.AsArray().Count);
+
+        Assert.Equal(HttpStatusCode.NoContent, (await c.DeleteAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await c.GetAsync($"/api/v1/dashboards/{id}")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Other_users_never_see_a_dashboard()
+    {
+        using HttpClient owner = User("olga");
+        using HttpClient other = User("otto");
+        using HttpResponseMessage created = await owner.PostAsJsonAsync("/api/v1/dashboards", new { title = "Mine", tiles = new[] { Tile("t1") } });
+        string id = (await created.Content.ReadFromJsonAsync<JsonObject>())!["id"].S();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.DeleteAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.DoesNotContain((await other.GetFromJsonAsync<JsonArray>("/api/v1/dashboards"))!, x => x!["id"].S() == id);
+    }
+
+    [Fact]
+    public async Task A_wrong_tile_is_a_validation_problem_with_its_path()
+    {
+        using HttpClient c = User("vera");
+        using HttpResponseMessage r = await c.PostAsJsonAsync("/api/v1/dashboards", new { title = "Bad", tiles = new[] { Tile("t1", "someday") } });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        JsonObject problem = (await r.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.NotNull(problem["errors"]!["tiles[0].spec.range"]);
+    }
+
+    [Fact]
+    public async Task Check_returns_the_spec_with_defaults_or_the_wrong_fields()
+    {
+        using HttpClient c = User("carl");
+        using HttpResponseMessage ok = await c.PostAsJsonAsync("/api/v1/tiles/check", new { kind = "terminals", title = "Top", range = "last_30d" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        Assert.Equal(10, (await ok.Content.ReadFromJsonAsync<JsonObject>())!["limit"]!.GetValue<int>());
+
+        using HttpResponseMessage bad = await c.PostAsJsonAsync("/api/v1/tiles/check", new { kind = "donut", title = "Top", range = "last_30d" });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.NotNull((await bad.Content.ReadFromJsonAsync<JsonObject>())!["errors"]!["kind"]);
+    }
+
+    [Fact]
+    public async Task Dashboards_need_a_signed_in_user()
+    {
+        using HttpClient anonymous = api.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/dashboards")).StatusCode);
+    }
+}

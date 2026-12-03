@@ -50,7 +50,8 @@ dotnet run --project src/Fbmcp.Api
   [live updates](docs/features/live-updates.md),
   [auth](docs/features/auth.md),
   [retention](docs/features/retention.md),
-  [operator API](docs/features/operator-api.md).
+  [operator API](docs/features/operator-api.md),
+  [dashboards](docs/features/dashboards.md).
 - Performance:
   [segment storage](docs/performance/segment-storage.md),
   [ingest path](docs/performance/ingest-path.md),
