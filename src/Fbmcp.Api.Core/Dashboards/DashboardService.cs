@@ -9,8 +9,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.Core.Dashboards;
 
-/// <summary>One tile of a dashboard: an id the portal picks, its width in a 3-column grid, and its spec.</summary>
-internal sealed record DashboardTile(string Id, int Width, TileSpec Spec);
+/// <summary>
+/// One tile of a dashboard: an id the portal picks, its width in columns of a 12-column grid, its height in rows of
+/// 40 px (null: as tall as its content), and its spec.
+/// </summary>
+internal sealed record DashboardTile(string Id, int Width, TileSpec Spec, int? Height = null);
 
 /// <summary>A dashboard as stored, with its tiles read back.</summary>
 internal sealed record DashboardDocument(Guid Id, string Title, IReadOnlyList<DashboardTile> Tiles, int Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
@@ -31,6 +34,9 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
 {
     public const int MaxDashboards = 50;
     public const int MaxTiles = 24;
+    public const int Columns = 12;
+    public const int MinHeight = 4;
+    public const int MaxHeight = 24;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
 
@@ -60,7 +66,8 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
             }
             if (t.Id is null || !TileId().IsMatch(t.Id)) errors[at + "id"] = ["1-64 letters, digits, '_', '-'"];
             else if (!ids.Add(t.Id)) errors[at + "id"] = ["used by another tile"];
-            if (t.Width is < 1 or > 3) errors[at + "width"] = ["1-3 columns"];
+            if (t.Width is < 1 or > Columns) errors[at + "width"] = [$"1-{Columns} columns of a {Columns}-column grid"];
+            if (t.Height is < MinHeight or > MaxHeight) errors[at + "height"] = [$"{MinHeight}-{MaxHeight} rows of 40 px, or null"];
             checkedTiles.Add(t with { Spec = TileSpecs.Check(t.Spec, at + "spec.", errors) });
         }
         return (title?.Trim() ?? "", checkedTiles);

@@ -31,6 +31,41 @@ internal enum TileKind
     [JsonStringEnumMemberName("attribute")] Attribute,
 }
 
+/// <summary>
+/// How a tile draws its data. The kind says what is read; the chart says how it looks. Leave it out for the kind's
+/// usual chart: number for total, bars for timeline and categoryTrend, a line for attribute, a ranked list for
+/// terminals and categories.
+/// </summary>
+internal enum TileChart
+{
+    /// <summary>One big number. Total only.</summary>
+    [JsonStringEnumMemberName("number")] Number,
+
+    /// <summary>Over time: (stacked) columns per bucket. Ranking: horizontal bars.</summary>
+    [JsonStringEnumMemberName("bar")] Bar,
+
+    /// <summary>One line per series over time.</summary>
+    [JsonStringEnumMemberName("line")] Line,
+
+    /// <summary>Lines with the area under them filled.</summary>
+    [JsonStringEnumMemberName("area")] Area,
+
+    /// <summary>Each series' (or row's) share of the whole.</summary>
+    [JsonStringEnumMemberName("pie")] Pie,
+
+    /// <summary>A pie with a hole.</summary>
+    [JsonStringEnumMemberName("donut")] Donut,
+
+    /// <summary>How the values spread: how many buckets (or rows) fall in each value band.</summary>
+    [JsonStringEnumMemberName("histogram")] Histogram,
+
+    /// <summary>Series by time as a grid of shaded cells.</summary>
+    [JsonStringEnumMemberName("heatmap")] Heatmap,
+
+    /// <summary>The numbers as a table.</summary>
+    [JsonStringEnumMemberName("table")] Table,
+}
+
 /// <summary>How a timeline is split into series.</summary>
 internal enum TileSplit
 {
@@ -102,6 +137,9 @@ internal sealed record TileSpec
 
     /// <summary>For timeline and attribute: text the raw line contains.</summary>
     public string? Text { get; init; }
+
+    /// <summary>How to draw the data (<see cref="TileSpecs.ChartsFor"/> says which fit the kind). Empty: the kind's usual chart.</summary>
+    public TileChart? Chart { get; init; }
 
     /// <summary>For terminals and categories: how many to show (1-20, default 10). For timeline: the most series (1-20, default 8).</summary>
     public int? Limit { get; init; }
@@ -182,6 +220,10 @@ internal static partial class TileSpecs
         if (s.Kind == TileKind.Attribute && (s.Attr is null || !AttrName().IsMatch(s.Attr))) Error("attr", "required: 1-128 letters, digits, '_', '.', '-'");
         if (s.Limit is not null && s.Kind is not (TileKind.Terminals or TileKind.Categories or TileKind.Timeline)) Error("limit", "only for terminals, categories and timeline");
         if (s.Limit is < 1 or > MaxLimit) Error("limit", $"1-{MaxLimit}");
+        if (s.Chart is { } chart && !ChartsFor(s.Kind).Contains(chart))
+        {
+            Error("chart", $"for {Name(s.Kind)}: one of {string.Join(", ", ChartsFor(s.Kind).Select(Name))}");
+        }
 
         return s with
         {
@@ -196,6 +238,22 @@ internal static partial class TileSpecs
             },
         };
     }
+
+    /// <summary>The charts that fit a kind's data: over time, a ranking or one number.</summary>
+    public static IReadOnlyList<TileChart> ChartsFor(TileKind kind) => kind switch
+    {
+        TileKind.Total => [TileChart.Number],
+        TileKind.Timeline or TileKind.CategoryTrend =>
+            [TileChart.Bar, TileChart.Line, TileChart.Area, TileChart.Pie, TileChart.Donut, TileChart.Histogram, TileChart.Heatmap, TileChart.Table],
+        // Averages and maxima do not add up, so they have no share of a whole (pie, donut).
+        TileKind.Attribute => [TileChart.Line, TileChart.Area, TileChart.Bar, TileChart.Histogram, TileChart.Heatmap, TileChart.Table],
+        _ => [TileChart.Bar, TileChart.Pie, TileChart.Donut, TileChart.Histogram, TileChart.Table],
+    };
+
+    /// <summary>An enum value as it is written in JSON.</summary>
+    private static string Name<T>(T value) where T : struct, Enum =>
+        typeof(T).GetField(value.ToString())!.GetCustomAttributes(typeof(JsonStringEnumMemberNameAttribute), false)
+            .OfType<JsonStringEnumMemberNameAttribute>().Single().Name;
 
     /// <summary>Null when <paramref name="range"/> is a relative range the portal can resolve.</summary>
     public static string? RangeError(string range)
@@ -224,6 +282,7 @@ internal static partial class TileSpecs
         "by" => "one of terminal, workflow, archive, file",
         "compare" => "previousPeriod",
         "agg" => "one of avg, min, max, last",
+        "chart" => "one of number, bar, line, area, pie, donut, histogram, heatmap, table",
         "from" or "to" => "an ISO 8601 time, for example 2026-11-30T00:00:00Z",
         "limit" => "a whole number",
         _ => "wrong type",

@@ -29,6 +29,7 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 | `attr` | attribute, required | The numeric attribute |
 | `agg` | attribute | `avg` (default), `min`, `max` or `last` |
 | `text` | timeline, attribute | Text the raw line contains |
+| `chart` | all | How to draw the data; leave it out for the kind's usual chart. See "Charts" |
 
 Give `range`, or `from` and `to`. A field that the kind does not use is an error, not ignored. Unknown fields are errors too.
 
@@ -41,6 +42,23 @@ Give `range`, or `from` and `to`. A field that the kind does not use is an error
 | `categoryTrend` | `GET /categories/totals?by=day` |
 | `attribute` | `GET /rows/series` |
 
+## Charts
+
+`kind` says what the portal reads; `chart` says how it draws it. Not every chart fits every kind of data:
+
+| Kind | Charts (the first is the usual one) |
+|---|---|
+| `total` | `number` |
+| `timeline`, `categoryTrend` | `bar` (stacked columns), `line`, `area`, `pie`, `donut`, `histogram`, `heatmap`, `table` |
+| `attribute` | `line`, `area`, `bar`, `histogram`, `heatmap`, `table` (no pie or donut: averages do not add up) |
+| `terminals`, `categories` | `bar` (a ranked list), `pie`, `donut`, `histogram`, `table` |
+
+- `pie` and `donut` show each series' sum over the range (or each row of a ranking) as a share.
+- `histogram` shows how the values spread: how many buckets (days, hours) or rows fall in each value band.
+- `heatmap` shows series by time as shaded cells, for example `timeline` with `by: terminal`.
+
+A chart that does not fit the kind is a 400 that names the charts that do.
+
 ## Calls (role `viewer`)
 
 | Call | Does |
@@ -52,7 +70,7 @@ Give `range`, or `from` and `to`. A field that the kind does not use is an error
 | `DELETE /api/v1/dashboards/{id}` | Deletes it |
 | `POST /api/v1/tiles/check` | Checks one spec. 200 with the spec and its defaults, or 400 with the wrong fields |
 
-- A tile is `{id, width, spec}`: `id` is 1-64 letters, digits, `_` or `-`, unique in the dashboard; `width` is 1-3 columns of a 3-column grid. At most 24 tiles.
+- A tile is `{id, width, spec}`: `id` is 1-64 letters, digits, `_` or `-`, unique in the dashboard; `width` is 1-12 columns of a 12-column grid (3 = a quarter, 4 = a third, 6 = a half, 12 = the whole row); `height` is 4-24 rows of 40 px, or null for as tall as the tile's content. At most 24 tiles. Widths saved before the 12-column grid were multiplied by 4 (migration `DashboardGrid12`).
 - A dashboard of another user is a 404, never a 403.
 - Errors are field paths, for example `tiles[1].spec.range`. The text says what the field takes, so a model can fix it.
 - Dashboard changes are not written to `portal_actions`: they change only the user's own view.

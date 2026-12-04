@@ -3843,6 +3843,15 @@
           },
           "spec": {
             "$ref": "#/components/schemas/TileSpec"
+          },
+          "height": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -5276,6 +5285,20 @@
           null
         ]
       },
+      "TileChart": {
+        "enum": [
+          "number",
+          "bar",
+          "line",
+          "area",
+          "pie",
+          "donut",
+          "histogram",
+          "heatmap",
+          "table",
+          null
+        ]
+      },
       "TileCompare": {
         "enum": [
           "previousPeriod",
@@ -5389,6 +5412,16 @@
             "type": [
               "null",
               "string"
+            ]
+          },
+          "chart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/TileChart"
+              }
             ]
           },
           "limit": {

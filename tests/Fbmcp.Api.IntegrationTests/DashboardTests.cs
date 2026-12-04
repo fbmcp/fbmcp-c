@@ -98,4 +98,25 @@ public class DashboardTests(ApiFactory api) : IClassFixture<ApiFactory>
         using HttpClient anonymous = api.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/v1/dashboards")).StatusCode);
     }
+
+    [Fact]
+    public async Task Tiles_take_a_width_of_12_columns_and_an_optional_height()
+    {
+        using HttpClient c = User("hana");
+        var half = new { id = "t1", width = 6, height = 10, spec = new { kind = "total", title = "Errors", range = "last_7d" } };
+        var full = new { id = "t2", width = 12, spec = new { kind = "total", title = "Errors", range = "last_7d" } };
+        using HttpResponseMessage created = await c.PostAsJsonAsync("/api/v1/dashboards", new { title = "Split", tiles = new object[] { half, full } });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        JsonArray tiles = (await created.Content.ReadFromJsonAsync<JsonObject>())!["tiles"]!.AsArray();
+        Assert.Equal(6, tiles[0]!["width"]!.GetValue<int>());
+        Assert.Equal(10, tiles[0]!["height"]!.GetValue<int>());
+        Assert.Null(tiles[1]!["height"]);
+
+        var wrong = new { id = "t1", width = 13, height = 2, spec = new { kind = "total", title = "Errors", range = "last_7d" } };
+        using HttpResponseMessage r = await c.PostAsJsonAsync("/api/v1/dashboards", new { title = "Bad", tiles = new[] { wrong } });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        JsonObject errors = (await r.Content.ReadFromJsonAsync<JsonObject>())!["errors"]!.AsObject();
+        Assert.NotNull(errors["tiles[0].width"]);
+        Assert.NotNull(errors["tiles[0].height"]);
+    }
 }

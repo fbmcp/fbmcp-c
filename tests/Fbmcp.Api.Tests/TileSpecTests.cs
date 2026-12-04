@@ -35,6 +35,23 @@ public class TileSpecTests
     }
 
     [Theory]
+    [InlineData("""{"kind":"timeline","title":"t","range":"today","chart":"line"}""")]
+    [InlineData("""{"kind":"timeline","title":"t","range":"today","by":"terminal","chart":"heatmap"}""")]
+    [InlineData("""{"kind":"categoryTrend","title":"t","range":"today","category":"fault","chart":"area"}""")]
+    [InlineData("""{"kind":"terminals","title":"t","range":"today","chart":"pie"}""")]
+    [InlineData("""{"kind":"categories","title":"t","range":"today","category":"fault","chart":"donut"}""")]
+    [InlineData("""{"kind":"attribute","title":"t","range":"today","attr":"temp","chart":"histogram"}""")]
+    [InlineData("""{"kind":"total","title":"t","range":"today","chart":"number"}""")]
+    public void A_chart_that_fits_the_kind_is_valid(string json) => Assert.Empty(Run(json).Errors);
+
+    [Fact]
+    public void A_chart_that_does_not_fit_says_which_do()
+    {
+        Dictionary<string, string[]> errors = Run("""{"kind":"terminals","title":"t","range":"today","chart":"line"}""").Errors;
+        Assert.Equal("for terminals: one of bar, pie, donut, histogram, table", Assert.Single(errors["chart"]));
+    }
+
+    [Theory]
     [InlineData("""{"kind":"pie","title":"t","range":"today"}""", "kind")]
     [InlineData("""{"kind":"total","title":"t","range":"today","colour":"red"}""", "colour")]
     [InlineData("""{"kind":"total","title":"","range":"today"}""", "title")]
@@ -50,6 +67,10 @@ public class TileSpecTests
     [InlineData("""{"kind":"attribute","title":"t","range":"today","attr":"bad name"}""", "attr")]
     [InlineData("""{"kind":"terminals","title":"t","range":"today","limit":50}""", "limit")]
     [InlineData("""{"kind":"total","title":"t","range":"today","limit":5}""", "limit")]
+    [InlineData("""{"kind":"total","title":"t","range":"today","chart":"pie"}""", "chart")]
+    [InlineData("""{"kind":"attribute","title":"t","range":"today","attr":"temp","chart":"pie"}""", "chart")]
+    [InlineData("""{"kind":"terminals","title":"t","range":"today","chart":"heatmap"}""", "chart")]
+    [InlineData("""{"kind":"timeline","title":"t","range":"today","chart":"radar"}""", "chart")]
     public void Wrong_specs_name_the_field(string json, string field)
     {
         (_, Dictionary<string, string[]> errors) = Run(json);
@@ -61,7 +82,7 @@ public class TileSpecTests
     {
         var errors = new Dictionary<string, string[]>();
         var good = new TileSpec { Kind = TileKind.Total, Title = "a", Range = "today" };
-        DashboardService.Check("Mine", [new("a", 1, good), new("a", 4, good with { Range = "soon" })], errors);
+        DashboardService.Check("Mine", [new("a", 1, good), new("a", 13, good with { Range = "soon" })], errors);
         Assert.Equal(["tiles[1].id", "tiles[1].spec.range", "tiles[1].width"], errors.Keys.Order(StringComparer.Ordinal));
     }
 }
