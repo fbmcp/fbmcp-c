@@ -1,6 +1,9 @@
 # .NET
 bin/
 obj/
+# Build output written with a Windows path on macOS (a folder literally named "bin\Debug").
+bin\\*
+obj\\*
 *.user
 TestResults/
 
