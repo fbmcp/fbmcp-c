@@ -108,8 +108,9 @@ jobs:
           } | ConvertTo-Json -Depth 5 | Set-Content C:\fbmcp-c\appsettings.Local.json
           # A service does not inherit the job's environment: it reads its licenses from C:\fbmcp-c\licenses.
           New-Item -ItemType Directory -Force C:\fbmcp-c\licenses | Out-Null
-          Set-Content -NoNewline C:\fbmcp-c\licenses\fbmcp-c.lic $env:FBMCP_C_LICENSE
-          Set-Content -NoNewline C:\fbmcp-c\licenses\daph.lic $env:DAPH_LICENSE
+          # WriteAllText, not Set-Content: Set-Content bound the license text as a second path.
+          [IO.File]::WriteAllText('C:\fbmcp-c\licenses\fbmcp-c.lic', $env:FBMCP_C_LICENSE)
+          [IO.File]::WriteAllText('C:\fbmcp-c\licenses\daph.lic', $env:DAPH_LICENSE)
           sc.exe create fbmcp-c binPath= "C:\fbmcp-c\Fbmcp.Api.exe" start= demand
           sc.exe start fbmcp-c
           $ok = $false
