@@ -26,6 +26,16 @@ public class LicenseVerifierTests
     private static JsonDocument Load(string product) =>
         JsonDocument.Parse(File.ReadAllText(TestData.Path($"licenses/{product}.vectors.json")));
 
+    /// <summary>The test key that signs <paramref name="product"/>'s vectors, read from the vectors file. Never in the product.</summary>
+    private static Dictionary<string, byte[]> TestKeys(string product)
+    {
+        using JsonDocument doc = Load(product);
+        return new(StringComparer.Ordinal)
+        {
+            [doc.RootElement.GetProperty("testKid").GetString()!] = Convert.FromHexString(doc.RootElement.GetProperty("testPublicKeyHex").GetString()!),
+        };
+    }
+
     [Theory]
     [MemberData(nameof(Cases))]
     public void Golden_vectors_give_the_expected_state(string product, string name)
@@ -39,7 +49,7 @@ public class LicenseVerifierTests
             c.GetProperty("token").GetString(),
             product,
             c.TryGetProperty("currentMajorOverride", out JsonElement major) ? major.GetInt32() : root.GetProperty("currentMajor").GetInt32(),
-            LicenseVerifier.PublicKeysFor(product),
+            TestKeys(product),
             c.TryGetProperty("nowUnixOverride", out JsonElement now) ? now.GetInt64() : root.GetProperty("nowUnix").GetInt64(),
             root.GetProperty("buildEpochUnix").GetInt64(),
             revoked);
@@ -51,12 +61,25 @@ public class LicenseVerifierTests
     [Theory]
     [InlineData("fbmcp-c")]
     [InlineData("daph")]
-    public void The_compiled_test_key_is_fbmcp_ls_test_key(string product)
+    public void The_server_trusts_only_real_keys(string product)
     {
         using JsonDocument doc = Load(product);
-        string kid = doc.RootElement.GetProperty("testKid").GetString()!;
-        string hex = doc.RootElement.GetProperty("testPublicKeyHex").GetString()!;
-        Assert.Equal(hex, Convert.ToHexStringLower(LicenseVerifier.PublicKeysFor(product)[kid]));
+        IReadOnlyDictionary<string, byte[]> keys = LicenseKeys.Production.For(product);
+        Assert.NotEmpty(keys);
+        Assert.DoesNotContain(doc.RootElement.GetProperty("testKid").GetString()!, keys.Keys);
+        string testHex = doc.RootElement.GetProperty("testPublicKeyHex").GetString()!;
+        Assert.DoesNotContain(testHex, keys.Values.Select(Convert.ToHexStringLower));
+    }
+
+    [Fact]
+    public void A_test_signed_license_is_an_unknown_key_for_the_server()
+    {
+        using JsonDocument doc = Load("fbmcp-c");
+        string token = doc.RootElement.GetProperty("cases").EnumerateArray()
+            .Single(x => x.GetProperty("name").GetString() == "valid_perpetual").GetProperty("token").GetString()!;
+        long now = doc.RootElement.GetProperty("nowUnix").GetInt64();
+
+        Assert.Equal(LicenseState.UnknownKey, LicenseVerifier.Verify(token, "fbmcp-c", 0, LicenseKeys.Production.For("fbmcp-c"), now).State);
     }
 
     [Fact]
@@ -66,7 +89,7 @@ public class LicenseVerifierTests
         string token = doc.RootElement.GetProperty("cases").EnumerateArray()
             .Single(x => x.GetProperty("name").GetString() == "valid_perpetual").GetProperty("token").GetString()!;
         long now = doc.RootElement.GetProperty("nowUnix").GetInt64();
-        IReadOnlyDictionary<string, byte[]> keys = LicenseVerifier.PublicKeysFor("fbmcp-c");
+        Dictionary<string, byte[]> keys = TestKeys("fbmcp-c");
 
         Assert.Equal(LicenseState.Valid, LicenseVerifier.Verify(token, "fbmcp-c", 0, keys, now, highWaterUnix: now + 3600).State);
         Assert.Equal(LicenseState.ClockSkew, LicenseVerifier.Verify(token, "fbmcp-c", 0, keys, now, highWaterUnix: now + (2 * 86_400)).State);

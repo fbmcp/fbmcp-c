@@ -263,6 +263,7 @@ components:
         fbmcpW: { $ref: '#/components/schemas/ModuleLicense' }
         fbme: { $ref: '#/components/schemas/ModuleLicense' }
         fbmp: { $ref: '#/components/schemas/ModuleLicense' }
+        fbmdr: { $ref: '#/components/schemas/ModuleLicense' }
     WorkItem:
       type: object
       required: [workId, workflowId, archives]

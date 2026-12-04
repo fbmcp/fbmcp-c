@@ -26,7 +26,7 @@ internal sealed record ProductLicenseDto(
         l.ExpiresAt, l.Result.Payload?.Customer, l.Result.Payload?.Jti, l.Result.Reason, l.Source, l.Result.DaysRemaining, l.Result.GraceDaysRemaining);
 }
 
-/// <summary>An agent's fbmcp-w, fbme and fbmp licenses, as it sent them when it last registered.</summary>
+/// <summary>An agent's fbmcp-w, fbme, fbmp and fbmdr licenses, as it sent them when it last registered.</summary>
 internal sealed record AgentLicenseRowDto(string AgentId, string? DisplayName, bool Online, bool Disabled, DateTimeOffset? RegisteredAt, AgentLicenses? Licenses);
 
 internal sealed record LicensesDto(ProductLicenseDto FbmcpC, ProductLicenseDto Daph, IReadOnlyList<AgentLicenseRowDto> Agents);

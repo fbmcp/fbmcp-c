@@ -5,7 +5,6 @@
   <PropertyGroup>
     <!-- libzstd is called through pointers (Segments/Zstd.cs). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DefineConstants Condition="'$(FbmcpEnableTestLicenseKey)' == 'true'">$(DefineConstants);FBMCP_ENABLE_TEST_LICENSE_KEY</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

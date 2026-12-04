@@ -3,6 +3,7 @@
 
 using System.Net;
 using System.Net.Http.Json;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Licensing;
@@ -11,15 +12,78 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>Tokens of fbmcp-l's golden vectors (tests/TestData/licenses).</summary>
+/// <summary>
+/// Licenses for the tests. The test host trusts only the real keys, like every build, so the tests that need a usable
+/// license use a real one issued to "fbmcp CI": FBMCP_C_LICENSE / DAPH_LICENSE (CI: GitHub secrets), else fbmcp-l's
+/// issued CI license next to this checkout (../fbmcp-l/&lt;product&gt;/issued/fbmcp-ci.lic). Expired ones are real licenses
+/// that expired in January 2026 (tests/TestData/licenses). fbmcp-l's golden vectors are signed with its test keys,
+/// which no build trusts.
+/// </summary>
 internal static class TestLicenses
 {
-    public static string Token(string product, string caseName)
+    private static readonly Dictionary<string, string?> FromEnvironment = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Reads FBMCP_C_LICENSE / DAPH_LICENSE once and clears them: the server reads the same variables, and the test host
+    /// must take its licenses only from its own folder or an upload.
+    /// </summary>
+#pragma warning disable CA2255 // Test assembly bootstrapper: reads and clears the license variables once per test process.
+    [ModuleInitializer]
+#pragma warning restore CA2255
+    internal static void Initialize()
     {
-        string path = Path.Combine(AppContext.BaseDirectory, "TestData", "licenses", $"{product}.vectors.json");
-        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(path));
+        foreach (string product in LicenseProducts.All)
+        {
+            string envVar = EnvVar(product);
+            FromEnvironment[product] = Environment.GetEnvironmentVariable(envVar);
+            Environment.SetEnvironmentVariable(envVar, null);
+        }
+    }
+
+    /// <summary>A real, usable license for <paramref name="product"/> (fbmcp-c or daph).</summary>
+    public static string Real(string product) =>
+        FromEnvironment.GetValueOrDefault(product) is { Length: > 0 } token
+            ? token.Trim()
+            : FindIssuedLicense(product) ?? throw new InvalidOperationException(
+                $"No real {product} license: set {EnvVar(product)} or issue ../fbmcp-l/{product}/issued/fbmcp-ci.lic.");
+
+    /// <summary>A real license for <paramref name="product"/> that expired in January 2026.</summary>
+    public static string Expired(string product) => File.ReadAllText(DataFile($"{product}.expired.lic")).Trim();
+
+    /// <summary>A token of fbmcp-l's golden vectors (signed with its test key).</summary>
+    public static string Vector(string product, string caseName)
+    {
+        using JsonDocument doc = JsonDocument.Parse(File.ReadAllText(DataFile($"{product}.vectors.json")));
         return doc.RootElement.GetProperty("cases").EnumerateArray()
             .Single(c => c.GetProperty("name").GetString() == caseName).GetProperty("token").GetString()!;
+    }
+
+    /// <summary>The real license with one character of its signature changed.</summary>
+    public static string Tampered(string product)
+    {
+        string token = Real(product);
+        int i = token.LastIndexOf('.') + 1;
+        return token[..i] + (token[i] == 'A' ? 'B' : 'A') + token[(i + 1)..];
+    }
+
+    private static string DataFile(string name) => Path.Combine(AppContext.BaseDirectory, "TestData", "licenses", name);
+
+    private static string EnvVar(string product) => product == LicenseProducts.FbmcpC ? "FBMCP_C_LICENSE" : "DAPH_LICENSE";
+
+    /// <summary>../fbmcp-l/&lt;product&gt;/issued/fbmcp-ci.lic, searched upwards from the test output folder.</summary>
+    private static string? FindIssuedLicense(string product)
+    {
+        string? dir = AppContext.BaseDirectory;
+        while (!string.IsNullOrEmpty(dir))
+        {
+            string candidate = Path.Combine(dir, "fbmcp-l", product, "issued", "fbmcp-ci.lic");
+            if (File.Exists(candidate))
+            {
+                return File.ReadAllText(candidate).Trim();
+            }
+            dir = Path.GetDirectoryName(dir);
+        }
+        return null;
     }
 }
 
@@ -68,7 +132,7 @@ public class LicensedApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         using HttpClient viewer = api.PortalClient("viewer");
         JsonObject body = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/licenses/daph/token"))!;
-        Assert.Equal(TestLicenses.Token("daph", "valid_perpetual"), body["token"]!.GetValue<string>());
+        Assert.Equal(TestLicenses.Real("daph"), body["token"]!.GetValue<string>());
     }
 
     [Fact]
@@ -139,12 +203,13 @@ public class UnlicensedApiTests
         try
         {
             using HttpClient admin = api.PortalClient("admin");
-            string fbmcpC = TestLicenses.Token("fbmcp-c", "valid_perpetual");
+            string fbmcpC = TestLicenses.Real("fbmcp-c");
             using HttpResponseMessage put = await Put(admin, "fbmcp-c", fbmcpC);
             Assert.Equal(HttpStatusCode.OK, put.StatusCode);
             JsonObject dto = (await put.Content.ReadFromJsonAsync<JsonObject>())!;
             Assert.Equal("database", dto["source"]!.GetValue<string>());
-            Assert.Equal("lic_valid_perpetual", dto["licenseId"]!.GetValue<string>());
+            Assert.StartsWith("lic_", dto["licenseId"]!.GetValue<string>(), StringComparison.Ordinal);
+            Assert.False(string.IsNullOrEmpty(dto["customer"]!.GetValue<string>()));
 
             // fbmcp-c alone: the agent API works, the operator API still needs daph.
             using HttpClient agent = await api.AgentClient("licensed-agent");
@@ -153,7 +218,7 @@ public class UnlicensedApiTests
             Assert.Equal(HttpStatusCode.PaymentRequired, stillRefused.StatusCode);
             Assert.Equal("daph", (await stillRefused.Content.ReadFromJsonAsync<JsonObject>())!["product"]!.GetValue<string>());
 
-            Assert.Equal(HttpStatusCode.OK, (await Put(admin, "daph", TestLicenses.Token("daph", "valid_perpetual"))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Put(admin, "daph", TestLicenses.Real("daph"))).StatusCode);
             Assert.Equal(HttpStatusCode.OK, (await admin.GetAsync("/api/v1/workflows")).StatusCode);
 
             List<Data.PortalAction> actions = await api.WithDb(db => db.PortalActions.Where(a => a.Action == "license.updated").OrderBy(a => a.Id).ToListAsync());
@@ -166,19 +231,27 @@ public class UnlicensedApiTests
         }
     }
 
+    public static TheoryData<string, string, string> NeverWorking => new()
+    {
+        // fbmcp-l's golden vectors are signed with its test key, which no build trusts.
+        { "fbmcp-c", TestLicenses.Vector("fbmcp-c", "valid_perpetual"), "UnknownKey" },
+        // daph's real license, uploaded as fbmcp-c: the same key id, but fbmcp-c's key does not match.
+        { "fbmcp-c", TestLicenses.Real("daph"), "InvalidSignature" },
+        { "daph", TestLicenses.Expired("daph"), "Expired" },
+        { "fbmcp-c", TestLicenses.Expired("fbmcp-c"), "Expired" },
+        { "fbmcp-c", TestLicenses.Tampered("fbmcp-c"), "InvalidSignature" },
+        { "daph", TestLicenses.Vector("daph", "malformed_prefix"), "InvalidFormat" },
+    };
+
     [Theory]
-    [InlineData("fbmcp-c", "fbmcp-c", "wrong_product", "WrongProduct")]
-    [InlineData("fbmcp-c", "daph", "valid_perpetual", "InvalidSignature")]
-    [InlineData("daph", "daph", "expired_past_grace", "Expired")]
-    [InlineData("fbmcp-c", "fbmcp-c", "tampered_signature", "InvalidSignature")]
-    [InlineData("daph", "daph", "malformed_prefix", "InvalidFormat")]
-    public async Task Uploads_that_can_never_work_are_refused(string product, string vectorsOf, string caseName, string state)
+    [MemberData(nameof(NeverWorking))]
+    public async Task Uploads_that_can_never_work_are_refused(string product, string token, string state)
     {
         UnlicensedApiFactory api = await Start();
         try
         {
             using HttpClient admin = api.PortalClient("admin");
-            using HttpResponseMessage r = await Put(admin, product, TestLicenses.Token(vectorsOf, caseName));
+            using HttpResponseMessage r = await Put(admin, product, token);
             Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
             Assert.Equal(state, (await r.Content.ReadFromJsonAsync<JsonObject>())!["state"]!.GetValue<string>());
             Assert.Equal(0, await api.WithDb(db => db.Licenses.CountAsync()));
@@ -196,9 +269,9 @@ public class UnlicensedApiTests
         try
         {
             using HttpClient op = api.PortalClient("operator");
-            Assert.Equal(HttpStatusCode.Forbidden, (await Put(op, "fbmcp-c", TestLicenses.Token("fbmcp-c", "valid_perpetual"))).StatusCode);
+            Assert.Equal(HttpStatusCode.Forbidden, (await Put(op, "fbmcp-c", TestLicenses.Real("fbmcp-c"))).StatusCode);
             using HttpClient admin = api.PortalClient("admin");
-            Assert.Equal(HttpStatusCode.NotFound, (await Put(admin, "fbmp", TestLicenses.Token("fbmcp-c", "valid_perpetual"))).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await Put(admin, "fbmp", TestLicenses.Real("fbmcp-c"))).StatusCode);
         }
         finally
         {
@@ -213,7 +286,7 @@ public class UnlicensedApiTests
         try
         {
             using HttpClient admin = api.PortalClient("admin");
-            Assert.Equal(HttpStatusCode.OK, (await Put(admin, "fbmcp-c", TestLicenses.Token("fbmcp-c", "valid_perpetual"))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await Put(admin, "fbmcp-c", TestLicenses.Real("fbmcp-c"))).StatusCode);
             LicenseService licenses = api.Services.GetRequiredService<LicenseService>();
             Assert.Equal(LicenseState.Valid, licenses.Current("fbmcp-c").Result.State);
 

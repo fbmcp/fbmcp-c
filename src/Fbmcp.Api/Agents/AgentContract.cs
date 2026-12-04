@@ -32,7 +32,7 @@ internal sealed record NativeVersions
     public string? FbmdrFeatures { get; init; }
 }
 
-/// <summary>One module's license status as the agent checked it (fbmcp-w, fbme or fbmp).</summary>
+/// <summary>One module's license status as the agent checked it (fbmcp-w, fbme, fbmp or fbmdr).</summary>
 internal sealed record ModuleLicense
 {
     public string? Product { get; init; }
@@ -53,6 +53,7 @@ internal sealed record AgentLicenses
     public ModuleLicense? FbmcpW { get; init; }
     public ModuleLicense? Fbme { get; init; }
     public ModuleLicense? Fbmp { get; init; }
+    public ModuleLicense? Fbmdr { get; init; }
 }
 
 internal sealed record AgentRegistration

@@ -30,7 +30,7 @@ The checks run at start and every `License:RefreshSeconds` (60), and right after
 
 | Call | Role | What it does |
 |---|---|---|
-| `GET /api/v1/licenses` | viewer | fbmcp-c's and daph's status, and each agent's fbmcp-w, fbme and fbmp status from its last registration. |
+| `GET /api/v1/licenses` | viewer | fbmcp-c's and daph's status, and each agent's fbmcp-w, fbme, fbmp and fbmdr status from its last registration. |
 | `GET /api/v1/licenses/daph/token` | viewer | daph's token, so the portal can check its own signature in the browser. |
 | `PUT /api/v1/licenses/{product}` | admin | Stores a token for `fbmcp-c` or `daph` (`src/Fbmcp.Api/Licensing/LicenseEndpoints.cs:82`). |
 
@@ -49,4 +49,7 @@ fbmcp-w sends `licenses` (`fbmcpW`, `fbme`, `fbmp`) when it registers. fbmcp-c s
 
 - fbmcp-c's keys come from `fbmcp-l/fbmcp-c/keys` (`PubKeys.Generated.cs`, generated).
 - daph's keys are copied by hand from `fbmcp-l/daph/keys` into `src/Fbmcp.Api.Core/Licensing/DaphPubKeys.cs`. fbmcp-l exports daph's keys only as TypeScript.
-- fbmcp-l's test keys are compiled in only when `FbmcpEnableTestLicenseKey` is true. That is the default outside Release builds. The tests use fbmcp-l's golden vectors in `tests/TestData/licenses`.
+- Every build trusts only these real keys (`LicenseKeys.Production`, `src/Fbmcp.Api.Core/Licensing/LicenseKeys.cs`). No build accepts fbmcp-l's test keys.
+- The verifier's unit tests use fbmcp-l's golden vectors in `tests/TestData/licenses`. They read the test key from those files (`testPublicKeyHex`) and give it to the verifier themselves.
+- The integration tests run the server with the real keys, like every build. They use real licenses issued to "fbmcp CI": `FBMCP_C_LICENSE` and `DAPH_LICENSE` (CI: GitHub secrets), else fbmcp-l's issued CI license next to this checkout (`../fbmcp-l/<product>/issued/fbmcp-ci.lic`). Without one, those tests fail and name the variable to set. The tests read the two variables once at start and clear them, so the test host takes its licenses only from its own folder or an upload.
+- Expired cases use real licenses that expired in January 2026 (`tests/TestData/licenses/<product>.expired.lic`).

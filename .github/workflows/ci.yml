@@ -3,22 +3,34 @@
 
 # Builds fbmcp-c and runs every test against PostgreSQL 17, on macOS, Linux and Windows.
 # The Windows job also installs fbmcp-c as a real Windows service and checks /health/ready.
-# It runs only when a release tag vX.Y.Z is pushed.
+# The package job then publishes the self-contained builds and the API documents
+# (uploaded as dist-* artifacts).
+#
+# It runs only as the ci stage of release.yml, when a vX.Y.Z tag is pushed. Nothing else starts it.
 name: ci
 
 on:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+  workflow_call:
+    inputs:
+      version:
+        description: The release version (X.Y.Z), used in the package names.
+        required: true
+        type: string
 
 permissions:
   contents: read
+
+# Real licenses for the tests that need a usable one (customer "fbmcp CI", issued by fbmcp-l). No build trusts
+# fbmcp-l's test keys. The integration tests read these once and clear them, so the test host does not.
+env:
+  FBMCP_C_LICENSE: ${{ secrets.FBMCP_C_LICENSE }}
+  DAPH_LICENSE: ${{ secrets.DAPH_LICENSE }}
 
 jobs:
   macos:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: PostgreSQL 17
         run: |
           brew install postgresql@17
@@ -54,7 +66,7 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -69,7 +81,7 @@ jobs:
       PGPASSWORD: postgres
       PGROOT: C:\Program Files\PostgreSQL\17
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: PostgreSQL 17
         shell: pwsh
         run: |
@@ -94,6 +106,10 @@ jobs:
             Database = @{ MigrateOnStartup = $true }
             Kestrel = @{ Endpoints = @{ Http = @{ Url = "http://127.0.0.1:5199" } } }
           } | ConvertTo-Json -Depth 5 | Set-Content C:\fbmcp-c\appsettings.Local.json
+          # A service does not inherit the job's environment: it reads its licenses from C:\fbmcp-c\licenses.
+          New-Item -ItemType Directory -Force C:\fbmcp-c\licenses | Out-Null
+          Set-Content -NoNewline C:\fbmcp-c\licenses\fbmcp-c.lic $env:FBMCP_C_LICENSE
+          Set-Content -NoNewline C:\fbmcp-c\licenses\daph.lic $env:DAPH_LICENSE
           sc.exe create fbmcp-c binPath= "C:\fbmcp-c\Fbmcp.Api.exe" start= demand
           sc.exe start fbmcp-c
           $ok = $false
@@ -106,3 +122,42 @@ jobs:
             Where-Object ProviderName -like '*fbmcp*' | Format-List TimeCreated, Message
           sc.exe stop fbmcp-c
           if (-not $ok) { throw "the service did not become ready" }
+
+  # Self-contained builds (no .NET needed): fbmcp-c-X.Y.Z-windows-x64.zip (the Windows service build,
+  # docs/deploy.md 2) and fbmcp-c-X.Y.Z-linux-{x64,arm64}.tar.gz, plus the API documents this build serves
+  # (the portal generates its client from the operator one).
+  package:
+    needs: [macos, linux, windows]
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Publish
+        run: |
+          mkdir -p dist out
+          for platform in windows-x64 linux-x64 linux-arm64; do
+            rid="${platform/windows/win}"
+            name="fbmcp-c-$VERSION-$platform"
+            dotnet publish src/Fbmcp.Api -c Release -r "$rid" --self-contained \
+              -p:Version="$VERSION" -o "out/$name"
+            cp LICENSE README.md "out/$name/"
+            if [ "$platform" = windows-x64 ]; then
+              (cd out && zip -qr "../dist/$name.zip" "$name")
+            else
+              tar -C out -czf "dist/$name.tar.gz" "$name"
+            fi
+          done
+      - name: API documents
+        run: |
+          for api in operator agent ingest; do
+            cp "docs/api/$api.openapi.json" "dist/fbmcp-c-$VERSION-$api.openapi.json"
+          done
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dist-all
+          path: dist/*
+          if-no-files-found: error

@@ -86,6 +86,7 @@ s.AddScoped<PortalActionLog>();
 s.AddScoped<Fbmcp.Api.Core.Dashboards.DashboardService>();
 s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
+s.AddSingleton(LicenseKeys.Production);
 s.AddSingleton<LicenseService>();
 s.AddHostedService<LicenseRefreshJob>();
 

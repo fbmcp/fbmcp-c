@@ -51,7 +51,7 @@ internal sealed record ProductLicense(string Product, LicenseVerificationResult 
 /// the database and files again (every License:RefreshSeconds, and after an admin uploads a license).
 /// </summary>
 internal sealed partial class LicenseService(
-    IServiceScopeFactory scopes, TimeProvider time, IOptions<LicenseOptions> options, IHostEnvironment paths, ILogger<LicenseService> log) : IDisposable
+    IServiceScopeFactory scopes, TimeProvider time, IOptions<LicenseOptions> options, IHostEnvironment paths, LicenseKeys keys, ILogger<LicenseService> log) : IDisposable
 {
     private readonly SemaphoreSlim _refresh = new(1, 1);
     private volatile Dictionary<string, ProductLicense> _current = Initial();
@@ -114,13 +114,13 @@ internal sealed partial class LicenseService(
         }
     }
 
-    private static LicenseVerificationResult Verify(string product, string? token, long now, long? highWater) =>
+    private LicenseVerificationResult Verify(string product, string? token, long now, long? highWater) =>
         LicenseVerifier.Verify(
-            token, product, LicenseVerifier.CurrentMajor, LicenseVerifier.PublicKeysFor(product), now,
+            token, product, LicenseVerifier.CurrentMajor, keys.For(product), now,
             LicenseVerifier.BuildEpochUnix, LicenseVerifier.RevokedJtis, highWater);
 
     /// <summary>The usable license that runs longest; with none usable, the first one found (its reason is shown).</summary>
-    private static ProductLicense Choose(string product, IEnumerable<(string Source, string? Token)> candidates, long now, long? highWater)
+    private ProductLicense Choose(string product, IEnumerable<(string Source, string? Token)> candidates, long now, long? highWater)
     {
         ProductLicense? best = null;
         ProductLicense? firstFound = null;

@@ -61,7 +61,7 @@ public sealed class Agent
     public DateTimeOffset CreatedAt { get; set; }
     public string CreatedBy { get; set; } = "";
 
-    /// <summary>jsonb: the agent's license status for fbmcp-w, fbme and fbmp, as sent at registration.</summary>
+    /// <summary>jsonb: the agent's license status for fbmcp-w, fbme, fbmp and fbmdr, as sent at registration.</summary>
     public string? Licenses { get; set; }
 }
 

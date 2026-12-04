@@ -497,6 +497,16 @@
                 "$ref": "#/components/schemas/ModuleLicense"
               }
             ]
+          },
+          "fbmdr": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
           }
         }
       },

@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Agents;
+using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Data;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
@@ -59,14 +60,14 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Keycloak:RequireHttpsMetadata", "false");
         builder.UseSetting("Work:ExpiryCheckSeconds", "3600");
         builder.UseSetting("Work:PollCheckMilliseconds", "100");
-        // Licenses from a fresh folder, never ./licenses. FBMCP_C_LICENSE / DAPH_LICENSE must not be set when testing.
+        // Licenses from a fresh folder, never ./licenses. TestLicenses clears FBMCP_C_LICENSE / DAPH_LICENSE at start.
         Directory.CreateDirectory(_licenseDir);
         builder.UseSetting("License:Dir", _licenseDir);
         builder.UseSetting("License:RefreshSeconds", "3600");
         if (Licensed)
         {
-            File.WriteAllText(Path.Combine(_licenseDir, "fbmcp-c.lic"), TestLicenses.Token("fbmcp-c", "valid_perpetual"));
-            File.WriteAllText(Path.Combine(_licenseDir, "daph.lic"), TestLicenses.Token("daph", "valid_perpetual"));
+            File.WriteAllText(Path.Combine(_licenseDir, "fbmcp-c.lic"), TestLicenses.Real("fbmcp-c"));
+            File.WriteAllText(Path.Combine(_licenseDir, "daph.lic"), TestLicenses.Real("daph"));
         }
         builder.ConfigureServices(s =>
         {

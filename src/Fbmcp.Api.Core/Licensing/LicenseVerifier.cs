@@ -26,38 +26,6 @@ internal static class LicenseVerifier
     /// <summary>Licenses withdrawn before they expired. Empty until one is.</summary>
     public static IReadOnlySet<string> RevokedJtis { get; } = new HashSet<string>(StringComparer.Ordinal);
 
-    /// <summary>The public keys that sign licenses for <paramref name="product"/>. Test keys only in test-key builds.</summary>
-    public static IReadOnlyDictionary<string, byte[]> PublicKeysFor(string product)
-    {
-        var keys = new Dictionary<string, byte[]>(StringComparer.Ordinal);
-        switch (product)
-        {
-            case LicenseProducts.FbmcpC:
-                Add(keys, ProductionLicensePublicKeys.Keys);
-#if FBMCP_ENABLE_TEST_LICENSE_KEY
-                Add(keys, TestLicensePublicKeys.Keys);
-#endif
-                break;
-            case LicenseProducts.Daph:
-                Add(keys, DaphProductionLicensePublicKeys.Keys);
-#if FBMCP_ENABLE_TEST_LICENSE_KEY
-                Add(keys, DaphTestLicensePublicKeys.Keys);
-#endif
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(nameof(product), product, "Unknown product.");
-        }
-        return keys;
-    }
-
-    private static void Add(Dictionary<string, byte[]> keys, IReadOnlyDictionary<string, byte[]> from)
-    {
-        foreach ((string kid, byte[] key) in from)
-        {
-            keys.TryAdd(kid, key);
-        }
-    }
-
     public static LicenseVerificationResult Verify(
         string? token,
         string expectedProduct,
