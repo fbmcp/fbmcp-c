@@ -22,6 +22,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<RunEvent> RunEvents => Set<RunEvent>();
     public DbSet<RunSummary> RunSummaries => Set<RunSummary>();
     public DbSet<RunCategory> RunCategories => Set<RunCategory>();
+    public DbSet<RunRuleSummary> RunRuleSummaries => Set<RunRuleSummary>();
     public DbSet<IngestRequest> IngestRequests => Set<IngestRequest>();
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
     public DbSet<AuditChain> AuditChains => Set<AuditChain>();
@@ -178,6 +179,25 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.HasIndex(x => x.ReceivedAt);
         });
 
+        modelBuilder.Entity<RunRuleSummary>(e =>
+        {
+            e.HasKey(x => new { x.RunId, x.Rule, x.Outcome, x.Terminal, x.Day });
+            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Rule).HasMaxLength(64);
+            e.Property(x => x.Outcome).HasMaxLength(16);
+            e.Property(x => x.Terminal).HasMaxLength(256);
+            e.Property(x => x.Day).HasMaxLength(10);
+            e.Property(x => x.Workflow).HasMaxLength(64);
+            e.Property(x => x.ConfigHash).HasMaxLength(128);
+            e.Property(x => x.Instance).HasMaxLength(128);
+            e.Property(x => x.CycleId).HasMaxLength(64);
+            e.Property(x => x.Sketch).HasColumnType("jsonb");
+            e.Property(x => x.Source).HasMaxLength(16);
+            e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.Workflow, x.Rule, x.Day });
+            e.HasIndex(x => x.ReceivedAt);
+        });
+
         modelBuilder.Entity<IngestRequest>(e =>
         {
             e.HasKey(x => new { x.RunId, x.Kind, x.Request });            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
@@ -245,8 +265,11 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.OwnerId).HasMaxLength(64);
+            e.Property(x => x.OwnerName).HasMaxLength(256).HasDefaultValue("");
+            e.Property(x => x.Visibility).HasMaxLength(16).HasDefaultValue("private");
             e.Property(x => x.Title).HasMaxLength(80);
             e.Property(x => x.Tiles).HasColumnType("jsonb");
+            e.Property(x => x.Filters).HasColumnType("jsonb");
             e.Property(x => x.Version).IsConcurrencyToken();
             e.HasIndex(x => x.OwnerId);
         });

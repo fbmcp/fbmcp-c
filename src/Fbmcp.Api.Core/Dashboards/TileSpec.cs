@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
+using Fbmcp.Api.Core.Rules;
 
 namespace Fbmcp.Api.Core.Dashboards;
 
@@ -29,6 +30,34 @@ internal enum TileKind
 
     /// <summary>A numeric row attribute over time (row series).</summary>
     [JsonStringEnumMemberName("attribute")] Attribute,
+
+    /// <summary>A rule's instances per outcome over time (rule totals by day, or the rule histogram).</summary>
+    [JsonStringEnumMemberName("ruleOutcomes")] RuleOutcomes,
+
+    /// <summary>A rule's duration percentiles over time (rule durations).</summary>
+    [JsonStringEnumMemberName("ruleDurations")] RuleDurations,
+
+    /// <summary>
+    /// Every workflow as one row of cells over time, each cell against that workflow's own usual, the most unusual
+    /// first (the portal's Explore with all workflows; summaries by day, or the row histogram, per workflow). No
+    /// workflow: it shows them all.
+    /// </summary>
+    [JsonStringEnumMemberName("workflows")] Workflows,
+
+    /// <summary>
+    /// What needs attention: the last 24 hours against the usual day, worst first (the portal's Overview list, from
+    /// summaries, rule totals, agents and work). No range: always the last 24 hours.
+    /// </summary>
+    [JsonStringEnumMemberName("attention")] Attention,
+
+    /// <summary>The newest runs and their status (work). No range.</summary>
+    [JsonStringEnumMemberName("runs")] Runs,
+
+    /// <summary>The agents, online or not (agents). No range and no workflow.</summary>
+    [JsonStringEnumMemberName("agents")] Agents,
+
+    /// <summary>A text note: the <see cref="TileSpec.Note"/>, up to 2000 characters. Reads no data.</summary>
+    [JsonStringEnumMemberName("note")] Note,
 }
 
 /// <summary>
@@ -102,7 +131,7 @@ internal sealed record TileSpec
     /// <summary>1-80 characters.</summary>
     public required string Title { get; init; }
 
-    /// <summary>A line under the title, at most 200 characters.</summary>
+    /// <summary>A line under the title, at most 200 characters. For note tiles, required: the note, at most 2000.</summary>
     public string? Note { get; init; }
 
     /// <summary>Only this workflow. Empty: every workflow.</summary>
@@ -135,13 +164,20 @@ internal sealed record TileSpec
     /// <summary>For attribute: the value per bucket. Default avg.</summary>
     public TileAgg? Agg { get; init; }
 
+    /// <summary>For ruleOutcomes and ruleDurations, required with <see cref="Workflow"/>: the rule's name.</summary>
+    public string? Rule { get; init; }
+
     /// <summary>For timeline and attribute: text the raw line contains.</summary>
     public string? Text { get; init; }
 
     /// <summary>How to draw the data (<see cref="TileSpecs.ChartsFor"/> says which fit the kind). Empty: the kind's usual chart.</summary>
     public TileChart? Chart { get; init; }
 
-    /// <summary>For terminals and categories: how many to show (1-20, default 10). For timeline: the most series (1-20, default 8).</summary>
+    /// <summary>
+    /// For terminals and categories: how many to show (1-20, default 10). For timeline: the most series (1-20,
+    /// default 8). For attention and runs: the most items (1-20, default 8). For workflows: the most rows (1-20,
+    /// default 10).
+    /// </summary>
     public int? Limit { get; init; }
 }
 
@@ -189,14 +225,27 @@ internal static partial class TileSpecs
         void Error(string field, string message) => errors[prefix + field] = [message];
 
         if (string.IsNullOrWhiteSpace(s.Title) || s.Title.Trim().Length > 80) Error("title", "1-80 characters");
-        if (s.Note is { Length: > 200 }) Error("note", "at most 200 characters");
+        bool status = IsStatus(s.Kind);
+        if (s.Kind == TileKind.Note)
+        {
+            if (string.IsNullOrWhiteSpace(s.Note)) Error("note", "required for note tiles: the text, 1-2000 characters");
+            else if (s.Note.Length > 2000) Error("note", "at most 2000 characters");
+        }
+        else if (s.Note is { Length: > 200 }) Error("note", "at most 200 characters");
+        if (status && s.Workflow is not null && s.Kind is TileKind.Agents or TileKind.Note) Error("workflow", $"{Name(s.Kind)} tiles have no workflow; leave it out");
+        if (s.Kind == TileKind.Workflows && s.Workflow is not null) Error("workflow", "workflows tiles show every workflow; leave it out");
+        if (status && s.Terminal is not null) Error("terminal", $"{Name(s.Kind)} tiles have no terminal; leave it out");
         if (s.Workflow is { Length: 0 or > 128 }) Error("workflow", "1-128 characters, or leave it out for every workflow");
         if (s.Terminal is { Length: 0 or > 256 }) Error("terminal", "1-256 characters, or leave it out for every terminal");
         if (s.Text is { Length: 0 or > 256 }) Error("text", "1-256 characters");
 
         bool hasRange = !string.IsNullOrWhiteSpace(s.Range);
         bool hasFixed = s.From is not null || s.To is not null;
-        if (hasRange && hasFixed) Error("range", "give range, or from and to, not both");
+        if (status)
+        {
+            if (hasRange || hasFixed) Error("range", $"{Name(s.Kind)} tiles have no range; leave range, from and to out");
+        }
+        else if (hasRange && hasFixed) Error("range", "give range, or from and to, not both");
         else if (!hasRange && !hasFixed) Error("range", "required: today, yesterday, last_week, last_Nd or last_Nh; or give from and to");
         else if (hasRange && RangeError(s.Range!) is { } rangeError) Error("range", rangeError);
         else if (hasFixed)
@@ -218,9 +267,17 @@ internal static partial class TileSpecs
         if (categoryKind && string.IsNullOrWhiteSpace(s.Category)) Error("category", "required: the category name from the workflow's categories");
         if (s.Category is { Length: > 128 }) Error("category", "at most 128 characters");
         if (s.Kind == TileKind.Attribute && (s.Attr is null || !AttrName().IsMatch(s.Attr))) Error("attr", "required: 1-128 letters, digits, '_', '.', '-'");
-        if (s.Limit is not null && s.Kind is not (TileKind.Terminals or TileKind.Categories or TileKind.Timeline)) Error("limit", "only for terminals, categories and timeline");
+        bool ruleKind = s.Kind is TileKind.RuleOutcomes or TileKind.RuleDurations;
+        if (s.Rule is not null && !ruleKind) Error("rule", "only for ruleOutcomes and ruleDurations");
+        if (ruleKind && !RuleNames.IsValid(s.Rule)) Error("rule", "required: the rule's name from list_rules (lower case letters, digits, '_', '-')");
+        if (ruleKind && string.IsNullOrWhiteSpace(s.Workflow)) Error("workflow", "required for rule tiles: the workflow the rule belongs to");
+        if (s.Limit is not null && s.Kind is not (TileKind.Terminals or TileKind.Categories or TileKind.Timeline or TileKind.Attention or TileKind.Runs or TileKind.Workflows))
+        {
+            Error("limit", "only for terminals, categories, timeline, attention, runs and workflows");
+        }
         if (s.Limit is < 1 or > MaxLimit) Error("limit", $"1-{MaxLimit}");
-        if (s.Chart is { } chart && !ChartsFor(s.Kind).Contains(chart))
+        if (s.Chart is not null && status) Error("chart", $"{Name(s.Kind)} tiles have one way to draw; leave chart out");
+        else if (s.Chart is { } chart && !ChartsFor(s.Kind).Contains(chart))
         {
             Error("chart", $"for {Name(s.Kind)}: one of {string.Join(", ", ChartsFor(s.Kind).Select(Name))}");
         }
@@ -232,14 +289,17 @@ internal static partial class TileSpecs
             Agg = s.Kind == TileKind.Attribute ? s.Agg ?? TileAgg.Avg : null,
             Limit = s.Kind switch
             {
-                TileKind.Terminals or TileKind.Categories => s.Limit ?? 10,
-                TileKind.Timeline => s.Limit ?? 8,
+                TileKind.Terminals or TileKind.Categories or TileKind.Workflows => s.Limit ?? 10,
+                TileKind.Timeline or TileKind.Attention or TileKind.Runs => s.Limit ?? 8,
                 _ => null,
             },
         };
     }
 
-    /// <summary>The charts that fit a kind's data: over time, a ranking or one number.</summary>
+    /// <summary>Kinds that show status or text, not a range of data: no range, no terminal, no chart.</summary>
+    public static bool IsStatus(TileKind kind) => kind is TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Note;
+
+    /// <summary>The charts that fit a kind's data: over time, a ranking or one number. None for status kinds.</summary>
     public static IReadOnlyList<TileChart> ChartsFor(TileKind kind) => kind switch
     {
         TileKind.Total => [TileChart.Number],
@@ -247,6 +307,14 @@ internal static partial class TileSpecs
             [TileChart.Bar, TileChart.Line, TileChart.Area, TileChart.Pie, TileChart.Donut, TileChart.Histogram, TileChart.Heatmap, TileChart.Table],
         // Averages and maxima do not add up, so they have no share of a whole (pie, donut).
         TileKind.Attribute => [TileChart.Line, TileChart.Area, TileChart.Bar, TileChart.Histogram, TileChart.Heatmap, TileChart.Table],
+        // Outcomes add up like matches over time.
+        TileKind.RuleOutcomes =>
+            [TileChart.Bar, TileChart.Line, TileChart.Area, TileChart.Pie, TileChart.Donut, TileChart.Heatmap, TileChart.Table],
+        // Percentiles neither add up nor spread into bands: lines, columns or numbers only.
+        TileKind.RuleDurations => [TileChart.Line, TileChart.Area, TileChart.Bar, TileChart.Table],
+        // Each row against its own usual: a grid of cells is the only way that reads.
+        TileKind.Workflows => [TileChart.Heatmap],
+        TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Note => [],
         _ => [TileChart.Bar, TileChart.Pie, TileChart.Donut, TileChart.Histogram, TileChart.Table],
     };
 
@@ -278,7 +346,7 @@ internal static partial class TileSpecs
         _ when e.Message.Contains("could not be mapped", StringComparison.Ordinal) => "unknown field; leave it out",
         _ when e.Message.Contains("missing required properties", StringComparison.Ordinal) => "kind and title are required",
         "" => "not a tile spec: " + e.Message,
-        "kind" => "one of total, timeline, terminals, categories, categoryTrend, attribute",
+        "kind" => "one of total, timeline, terminals, categories, categoryTrend, attribute, ruleOutcomes, ruleDurations, workflows, attention, runs, agents, note",
         "by" => "one of terminal, workflow, archive, file",
         "compare" => "previousPeriod",
         "agg" => "one of avg, min, max, last",

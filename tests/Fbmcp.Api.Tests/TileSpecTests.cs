@@ -42,6 +42,8 @@ public class TileSpecTests
     [InlineData("""{"kind":"categories","title":"t","range":"today","category":"fault","chart":"donut"}""")]
     [InlineData("""{"kind":"attribute","title":"t","range":"today","attr":"temp","chart":"histogram"}""")]
     [InlineData("""{"kind":"total","title":"t","range":"today","chart":"number"}""")]
+    [InlineData("""{"kind":"ruleOutcomes","title":"t","range":"today","workflow":"atm","rule":"payment","chart":"donut"}""")]
+    [InlineData("""{"kind":"ruleDurations","title":"t","range":"today","workflow":"atm","rule":"card-read","terminal":"T1","chart":"area"}""")]
     public void A_chart_that_fits_the_kind_is_valid(string json) => Assert.Empty(Run(json).Errors);
 
     [Fact]
@@ -71,10 +73,35 @@ public class TileSpecTests
     [InlineData("""{"kind":"attribute","title":"t","range":"today","attr":"temp","chart":"pie"}""", "chart")]
     [InlineData("""{"kind":"terminals","title":"t","range":"today","chart":"heatmap"}""", "chart")]
     [InlineData("""{"kind":"timeline","title":"t","range":"today","chart":"radar"}""", "chart")]
+    [InlineData("""{"kind":"ruleOutcomes","title":"t","range":"today","workflow":"atm"}""", "rule")]
+    [InlineData("""{"kind":"ruleOutcomes","title":"t","range":"today","workflow":"atm","rule":"Pay Ment"}""", "rule")]
+    [InlineData("""{"kind":"ruleDurations","title":"t","range":"today","rule":"payment"}""", "workflow")]
+    [InlineData("""{"kind":"timeline","title":"t","range":"today","rule":"payment"}""", "rule")]
+    [InlineData("""{"kind":"ruleDurations","title":"t","range":"today","workflow":"atm","rule":"payment","chart":"pie"}""", "chart")]
+    [InlineData("""{"kind":"ruleOutcomes","title":"t","range":"today","workflow":"atm","rule":"payment","limit":5}""", "limit")]
+    [InlineData("""{"kind":"ruleOutcomes","title":"t","range":"today","workflow":"atm","rule":"payment","text":"x"}""", "text")]
+    [InlineData("""{"kind":"note","title":"t"}""", "note")]
+    [InlineData("""{"kind":"agents","title":"t","range":"today"}""", "range")]
+    [InlineData("""{"kind":"agents","title":"t","workflow":"atm"}""", "workflow")]
+    [InlineData("""{"kind":"runs","title":"t","terminal":"T1"}""", "terminal")]
+    [InlineData("""{"kind":"attention","title":"t","chart":"table"}""", "chart")]
+    [InlineData("""{"kind":"title","title":"t"}""", "kind")]
     public void Wrong_specs_name_the_field(string json, string field)
     {
         (_, Dictionary<string, string[]> errors) = Run(json);
         Assert.True(errors.ContainsKey(field), string.Join("; ", errors.Select(e => $"{e.Key}: {string.Join(",", e.Value)}")));
+    }
+
+    [Fact]
+    public void A_rule_tile_has_no_limit_by_default()
+    {
+        (TileSpec? s, Dictionary<string, string[]> errors) =
+            Run("""{"kind":"ruleDurations","title":"t","range":"last_7d","workflow":"atm","rule":"payment"}""");
+        Assert.Empty(errors);
+        Assert.Equal(TileKind.RuleDurations, s!.Kind);
+        Assert.Equal("payment", s.Rule);
+        Assert.Null(s.Limit);
+        Assert.Null(s.Agg);
     }
 
     [Fact]
@@ -84,5 +111,78 @@ public class TileSpecTests
         var good = new TileSpec { Kind = TileKind.Total, Title = "a", Range = "today" };
         DashboardService.Check("Mine", [new("a", 1, good), new("a", 13, good with { Range = "soon" })], errors);
         Assert.Equal(["tiles[1].id", "tiles[1].spec.range", "tiles[1].width"], errors.Keys.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void Filters_that_set_nothing_are_null()
+    {
+        var errors = new Dictionary<string, string[]>();
+        Assert.Null(DashboardService.CheckFilters(null, errors));
+        Assert.Null(DashboardService.CheckFilters(new DashboardFilters { Workflow = " ", Terminal = "" }, errors));
+        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void Filters_are_trimmed_and_their_range_lower_cased()
+    {
+        var errors = new Dictionary<string, string[]>();
+        DashboardFilters? f = DashboardService.CheckFilters(new DashboardFilters { Range = " Last_24H ", Terminal = " T-013 " }, errors);
+        Assert.Empty(errors);
+        Assert.Equal("last_24h", f!.Range);
+        Assert.Equal("T-013", f.Terminal);
+        Assert.Null(f.Workflow);
+    }
+
+    [Theory]
+    [InlineData("soon", null, null, "filters.range")]
+    [InlineData("last_7d", "2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z", "filters.range")]
+    [InlineData(null, "2026-11-02T00:00:00Z", "2026-11-01T00:00:00Z", "filters.to")]
+    [InlineData(null, "2026-11-01T00:00:00Z", null, "filters.to")]
+    public void Wrong_filters_name_the_field(string? range, string? from, string? to, string field)
+    {
+        var errors = new Dictionary<string, string[]>();
+        DashboardService.CheckFilters(new DashboardFilters
+        {
+            Range = range,
+            From = from is null ? null : DateTimeOffset.Parse(from, System.Globalization.CultureInfo.InvariantCulture),
+            To = to is null ? null : DateTimeOffset.Parse(to, System.Globalization.CultureInfo.InvariantCulture),
+        }, errors);
+        Assert.Contains(field, errors.Keys);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"attention","title":"Needs attention","workflow":"atm"}""")]
+    [InlineData("""{"kind":"runs","title":"Runs"}""")]
+    [InlineData("""{"kind":"agents","title":"Agents"}""")]
+    [InlineData("""{"kind":"note","title":"Read me","note":"Call the branch before restarting T-013."}""")]
+    public void Status_and_note_tiles_need_no_range(string json) => Assert.Empty(Run(json).Errors);
+
+    [Fact]
+    public void Attention_and_runs_show_8_items_by_default()
+    {
+        Assert.Equal(8, Run("""{"kind":"runs","title":"Runs"}""").Spec!.Limit);
+        Assert.Equal(5, Run("""{"kind":"attention","title":"a","limit":5}""").Spec!.Limit);
+        Assert.Null(Run("""{"kind":"agents","title":"a"}""").Spec!.Limit);
+    }
+
+    [Fact]
+    public void A_note_may_be_longer_than_a_line_under_the_title()
+    {
+        string text = new('x', 1500);
+        Assert.Empty(Run($$"""{"kind":"note","title":"t","note":"{{text}}"}""").Errors);
+        Assert.Contains("note", Run($$"""{"kind":"total","title":"t","range":"today","note":"{{text}}"}""").Errors.Keys);
+    }
+
+    [Fact]
+    public void A_workflows_tile_shows_every_workflow_as_a_heatmap()
+    {
+        var ok = Run("""{"kind":"workflows","title":"All workflows","range":"last_7d","terminal":"T-01"}""");
+        Assert.Empty(ok.Errors);
+        Assert.Equal(TileKind.Workflows, ok.Spec!.Kind);
+        Assert.Equal(10, ok.Spec.Limit);
+        Assert.Empty(Run("""{"kind":"workflows","title":"w","range":"today","chart":"heatmap","limit":20}""").Errors);
+        Assert.Contains("workflow", Run("""{"kind":"workflows","title":"w","range":"today","workflow":"atm"}""").Errors.Keys);
+        Assert.Contains("chart", Run("""{"kind":"workflows","title":"w","range":"today","chart":"bar"}""").Errors.Keys);
+        Assert.Contains("range", Run("""{"kind":"workflows","title":"w"}""").Errors.Keys);
     }
 }

@@ -47,6 +47,7 @@ internal sealed class PartitionService(FbmcpDbContext db, SegmentCatalog catalog
         long minute = SegmentFormat.MinuteOf(before.ToUnixTimeMilliseconds() * 1_000_000L);
         await db.Database.ExecuteSqlAsync($"DELETE FROM row_rollup_1m WHERE minute < {minute} AND minute >= 1440", ct);
         await db.Database.ExecuteSqlAsync($"DELETE FROM row_rollup_num_1m WHERE minute < {minute} AND minute >= 1440", ct);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM rule_rollup_1m WHERE minute < {minute}", ct);
         if (dropped.Count > 0) catalog.ForgetDays();
         return dropped;
     }

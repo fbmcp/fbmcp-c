@@ -32,6 +32,7 @@ internal static class IngestEndpoints
         g.MapPost("/rows", Rows).WithName("ingestRows").Accepts<JsonObject>("application/json");
         g.MapPost("/summaries", Summaries).WithName("ingestSummaries");
         g.MapPost("/categories", Categories).WithName("ingestCategories");
+        g.MapPost("/rules", Rules).WithName("ingestRules");
         g.MapPost("/segments", Segments).WithName("ingestSegments").Accepts<byte[]>(SegmentFormat.MediaType);
     }
 
@@ -71,6 +72,11 @@ internal static class IngestEndpoints
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Categories(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
         Answer(await ingest.IngestCategoriesAsync(Claims.AgentOf(user), body, ct));
+
+    /// <summary>Rule summary rows from fbmcp-w's rule summary reporter (docs/features/rules.md).</summary>
+    private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rules(
+        [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
+        Answer(await ingest.IngestRulesAsync(Claims.AgentOf(user), body, ct));
 
     private static Results<NoContent, ValidationProblem, StatusCodeHttpResult> Answer(IngestResult r) => r.Outcome switch
     {

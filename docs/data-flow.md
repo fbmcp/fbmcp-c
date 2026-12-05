@@ -6,8 +6,12 @@ This page follows one matched log line from the agent to a chart in the portal. 
 fbmcp-w ─► POST /ingest/segments ─► IngestService ─► row_segments + row_rollup_1m + row_rollup_num_1m
 fbmcp-w ─► POST /ingest/summaries ─► IngestService ─► run_summaries
 fbmcp-w ─► POST /ingest/categories ─► IngestService ─► run_categories
+fbmcp-w ─► POST /ingest/segments (rule) ─► IngestService ─► row_segments (rule set) + rule_rollup_1m
+fbmcp-w ─► run.result rules / POST /ingest/rules ─► run_rule_summaries
 daph    ─► GET /api/v1/summaries/totals    ◄── run_summaries            (overview: per day)
 daph    ─► GET /api/v1/categories/totals   ◄── run_categories           (overview: per category value)
+daph    ─► GET /api/v1/rules/totals        ◄── run_rule_summaries       (rules: counts and percentiles)
+daph    ─► GET /api/v1/rules/histogram     ◄── rule_rollup_1m           (rules: per minute or wider)
 daph    ─► GET /api/v1/rows/histogram      ◄── row_rollup_1m (+ edges decoded)   (drill into a day)
 daph    ─► GET /api/v1/rows?attrs=...      ◄── row_segments, decoded     (the rows themselves)
 ```

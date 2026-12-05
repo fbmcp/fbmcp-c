@@ -176,6 +176,9 @@ public sealed class RunEvent
 public sealed class ReportRow
 {
     public long Id { get; set; }
+
+    /// <summary>'' for a match row; the rule's name for a rule row (docs/features/rules.md).</summary>
+    public string Rule { get; set; } = "";
     public DateTimeOffset ReceivedAt { get; set; }
     public string RunId { get; set; } = "";
     public long Request { get; set; }
@@ -256,6 +259,48 @@ public static class CategorySources
     public const string Reporter = "reporter";
 }
 
+/// <summary>
+/// One rule's instances with one outcome, on one terminal and UTC day, in one run (docs/features/rules.md). Durations
+/// are whole milliseconds over the instances that have one; <see cref="Sketch"/> is their histogram, for percentiles.
+/// </summary>
+public sealed class RunRuleSummary
+{
+    public string RunId { get; set; } = "";
+    public string Rule { get; set; } = "";
+    public string Outcome { get; set; } = "";
+    public string Terminal { get; set; } = "";
+    public string Day { get; set; } = "";
+    public string Workflow { get; set; } = "";
+    public long? WorkflowRevision { get; set; }
+    public string ConfigHash { get; set; } = "";
+    public string Instance { get; set; } = "";
+    public string CycleId { get; set; } = "";
+    public long Count { get; set; }
+    public long DurCount { get; set; }
+    public long DurSumMs { get; set; }
+    public long? DurMinMs { get; set; }
+    public long? DurMaxMs { get; set; }
+
+    /// <summary>jsonb {"b":[…],"n":[…]}, or null without durations.</summary>
+    public string? Sketch { get; set; }
+
+    public DateTimeOffset? FirstTs { get; set; }
+    public DateTimeOffset? LastTs { get; set; }
+    public string Source { get; set; } = SummarySources.Result;
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
+/// <summary>How a rule instance ended (fbmcp-w's RuleOutcome).</summary>
+public static class RuleOutcomes
+{
+    public const string Completed = "completed";
+    public const string Failed = "failed";
+    public const string Timeout = "timeout";
+    public const string Abandoned = "abandoned";
+
+    public static IReadOnlyList<string> All { get; } = [Completed, Failed, Timeout, Abandoned];
+}
+
 public sealed class IngestRequest
 {
     public string RunId { get; set; } = "";
@@ -271,6 +316,8 @@ public static class IngestKinds
     public const string Summaries = "summaries";
     public const string Categories = "categories";
     public const string Segments = "segments";
+    public const string Rules = "rules";
+    public const string RuleSegments = "rule_segments";
 }
 
 public sealed class AuditEntryCopy
@@ -359,10 +406,19 @@ public sealed class Dashboard
     /// <summary>The Keycloak sub of the owner.</summary>
     public string OwnerId { get; set; } = "";
 
+    /// <summary>The owner's user name when it was last saved, shown to others on a shared dashboard.</summary>
+    public string OwnerName { get; set; } = "";
+
+    /// <summary>"private" (only the owner) or "everyone" (every signed-in user may read it; only the owner changes it).</summary>
+    public string Visibility { get; set; } = "private";
+
     public string Title { get; set; } = "";
 
     /// <summary>jsonb: the tiles in order, each with its id, width and spec.</summary>
     public string Tiles { get; set; } = "[]";
+
+    /// <summary>jsonb, nullable: the filter bar (range or from and to, workflow, terminal); null when none is set.</summary>
+    public string? Filters { get; set; }
 
     /// <summary>Goes up by one on each change; the ETag is made from it.</summary>
     public int Version { get; set; }

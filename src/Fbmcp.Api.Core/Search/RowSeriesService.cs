@@ -48,7 +48,9 @@ internal sealed partial class RowSeriesService(SegmentQuery segments)
         if (!cf.Nothing)
         {
             long innerFrom = RowHistogramService.CeilMinute(fromNs), innerTo = SegmentFormat.MinuteOf(endNs) * SegmentFormat.NsPerMinute;
-            if (!cf.HasRowFilter && width >= 60 && innerFrom < innerTo)
+            // A rule row's bookkeeping columns have no rollups (RuleColumns), so their series always decodes.
+            bool rolledUp = !(f.Rule.Length > 0 && RuleColumns.MaybeBookkeeping(attr));
+            if (rolledUp && !cf.HasRowFilter && width >= 60 && innerFrom < innerTo)
             {
                 await RollupsAsync(cf, attr, startNs, widthNs, innerFrom, innerTo, acc, ct);
                 if (fromNs < innerFrom) await DecodeAsync(cf.WithTime(fromNs, innerFrom), attr, startNs, widthNs, acc, ct);
@@ -90,6 +92,7 @@ internal sealed partial class RowSeriesService(SegmentQuery segments)
         where.Append("r.attr = ").Append(P(attr, NpgsqlDbType.Text))
              .Append(" AND r.minute >= ").Append(P(fromNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint))
              .Append(" AND r.minute < ").Append(P(toNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint));
+        where.Append(" AND r.rule = ").Append(P(f.Rule, NpgsqlDbType.Varchar));
         if (f.RunId is not null) where.Append(" AND r.run_id = ").Append(P(f.RunId, NpgsqlDbType.Char));
         if (f.Workflow is not null) where.Append(" AND r.workflow = ").Append(P(f.Workflow, NpgsqlDbType.Varchar));
         if (cf.SourceKeys is not null) where.Append(" AND r.source_key = ANY(").Append(P(cf.SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');

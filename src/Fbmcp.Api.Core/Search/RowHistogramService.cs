@@ -144,6 +144,7 @@ internal sealed class RowHistogramService(SegmentQuery segments)
         var where = new System.Text.StringBuilder();
         where.Append("r.minute >= ").Append(P(fromNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint))
              .Append(" AND r.minute < ").Append(P(toNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint));
+        where.Append(" AND r.rule = ").Append(P(f.Rule, NpgsqlDbType.Varchar));
         if (f.RunId is not null) where.Append(" AND r.run_id = ").Append(P(f.RunId, NpgsqlDbType.Char));
         if (f.Workflow is not null) where.Append(" AND r.workflow = ").Append(P(f.Workflow, NpgsqlDbType.Varchar));
         if (cf.SourceKeys is not null) where.Append(" AND r.source_key = ANY(").Append(P(cf.SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');

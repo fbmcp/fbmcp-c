@@ -60,7 +60,9 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, Segmen
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the request's instance is not this agent");
         }
-        return await StoreAsync(header, segments, IngestKinds.Segments, agentId, time.GetUtcNow(), ct);
+        // Rule segments are numbered apart from match segments: one counter for all of a run's rule requests.
+        string kind = header.Rule.Length > 0 ? IngestKinds.RuleSegments : IngestKinds.Segments;
+        return await StoreAsync(header, segments, kind, agentId, time.GetUtcNow(), ct);
     }
 
     /// <summary>/ingest/rows, read with JsonElement so no JsonNode tree is built, then stored as segments.</summary>
@@ -105,7 +107,8 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, Segmen
                 return new IngestResult(IngestOutcome.Duplicate);
             }
             await SegmentStore.CopyAsync(conn, h, segments, ids, sourceKeys, now, ct);
-            await RunStore.RecordIngestAsync(db, h.RunId, rows, h.Revision, h.ConfigHash, h.CycleId, ct);
+            // A run's row count is its match rows; rule rows are counted by their rule summaries.
+            await RunStore.RecordIngestAsync(db, h.RunId, h.Rule.Length > 0 ? 0 : rows, h.Revision, h.ConfigHash, h.CycleId, ct);
             await tx.CommitAsync(ct);
         }
         finally
@@ -281,6 +284,46 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, Segmen
         }
         await tx.CommitAsync(ct);
         return new IngestResult(IngestOutcome.Stored, batch.Rows.Count);
+    }
+
+    /// <summary>/ingest/rules: rule summary rows from fbmcp-w's rule summary reporter (docs/features/rules.md).</summary>
+    public async Task<IngestResult> IngestRulesAsync(string agentId, JsonObject body, CancellationToken ct)
+    {
+        if (Parse(body, agentId) is not { } batch)
+        {
+            return Invalid(body, agentId);
+        }
+        DateTimeOffset now = time.GetUtcNow();
+        var rows = new List<RunRuleSummary>(batch.Rows.Count);
+        foreach (JsonObject r in batch.Rows)
+        {
+            if (Rules.RuleSummaryInput.Read(r, reporter: true, batch.RunId, SummarySources.Reporter, now) is not { } row)
+            {
+                return new IngestResult(IngestOutcome.Invalid,
+                    Error: "a rule summary row needs a rule name, an outcome, and a sketch that matches dur_count");
+            }
+            row.Workflow = JsonValues.String(r["workflow"]) ?? "";
+            row.WorkflowRevision = JsonValues.Long(r["workflow_revision"]);
+            row.ConfigHash = JsonValues.String(r["config_hash"]) ?? "";
+            row.Instance = agentId;
+            row.CycleId = JsonValues.String(r["cycle_id"]) ?? "";
+            rows.Add(row);
+        }
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await EnsureRunAsync(batch, agentId, now, ct) is null)
+        {
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent");
+        }
+        if (!await ClaimRequestAsync(batch, IngestKinds.Rules, rows.Count, now, ct))
+        {
+            return new IngestResult(IngestOutcome.Duplicate);
+        }
+        foreach (RunRuleSummary row in rows)
+        {
+            await RunStore.UpsertRuleSummaryAsync(db, row, ct);
+        }
+        await tx.CommitAsync(ct);
+        return new IngestResult(IngestOutcome.Stored, rows.Count);
     }
 
     private const int MaxCategoryValue = 512;

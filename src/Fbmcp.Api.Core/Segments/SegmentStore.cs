@@ -26,7 +26,7 @@ internal static class SegmentStore
     {
         await using (NpgsqlBinaryImporter w = await conn.BeginBinaryImportAsync("""
             COPY row_segments (seg_id, event_day, run_id, workflow, source_key, instance, cycle_id, backup_dir, workflow_revision,
-                config_hash, request, received_at, row_count, timed_rows, ts_min, ts_max, attrs, tags, open_attrs, raw_length, data)
+                config_hash, request, received_at, row_count, timed_rows, ts_min, ts_max, attrs, tags, open_attrs, raw_length, data, rule)
             FROM STDIN (FORMAT BINARY)
             """, ct))
         {
@@ -56,12 +56,13 @@ internal static class SegmentStore
                 w.Write(m.OpenAttrs(), NpgsqlDbType.Array | NpgsqlDbType.Text);
                 w.Write(m.RawLength, NpgsqlDbType.Integer);
                 w.Write(m.Data, NpgsqlDbType.Bytea);
+                w.Write(h.Rule, NpgsqlDbType.Varchar);
             }
             await w.CompleteAsync(ct);
         }
 
         await using (NpgsqlBinaryImporter w = await conn.BeginBinaryImportAsync(
-            "COPY row_rollup_1m (run_id, workflow, source_key, minute, n) FROM STDIN (FORMAT BINARY)", ct))
+            "COPY row_rollup_1m (run_id, workflow, source_key, minute, n, rule) FROM STDIN (FORMAT BINARY)", ct))
         {
             for (int s = 0; s < segments.Count; s++)
             {
@@ -73,23 +74,29 @@ internal static class SegmentStore
                     w.Write(sourceKeys[s], NpgsqlDbType.Integer);
                     w.Write(minute, NpgsqlDbType.Bigint);
                     w.Write(count, NpgsqlDbType.Integer);
+                    w.Write(h.Rule, NpgsqlDbType.Varchar);
                 }
             }
             await w.CompleteAsync(ct);
         }
 
+        if (h.Rule.Length > 0) await CopyRuleStatsAsync(conn, h, segments, sourceKeys, ct);
+
         if (!segments.Any(m => m.Numbers.Length > 0)) return;
         await using (NpgsqlBinaryImporter w = await conn.BeginBinaryImportAsync("""
             COPY row_rollup_num_1m (run_id, workflow, source_key, attr, minute, n, vmin, vmax, vsum,
-                first_ts, first_id, vfirst, last_ts, last_id, vlast) FROM STDIN (FORMAT BINARY)
+                first_ts, first_id, vfirst, last_ts, last_id, vlast, rule) FROM STDIN (FORMAT BINARY)
             """, ct))
         {
             for (int s = 0; s < segments.Count; s++)
             {
                 SegmentMeta m = segments[s];
                 long baseId = ids[s] << SegmentFormat.IdShift;
+                // A rule row's step offsets, step lines and end time get no rollup (RuleColumns).
+                HashSet<string>? names = h.Rule.Length > 0 ? new HashSet<string>(m.Attrs, StringComparer.Ordinal) : null;
                 foreach (NumberStat n in m.Numbers)
                 {
+                    if (names is not null && RuleColumns.IsBookkeeping(m.Attrs[n.Attr], names)) continue;
                     w.StartRow();
                     w.Write(h.RunId, NpgsqlDbType.Char);
                     w.Write(h.Workflow, NpgsqlDbType.Varchar);
@@ -106,9 +113,49 @@ internal static class SegmentStore
                     w.Write(n.LastTs, NpgsqlDbType.Bigint);
                     w.Write(baseId + n.LastPos, NpgsqlDbType.Bigint);
                     w.Write(n.Last, NpgsqlDbType.Double);
+                    w.Write(h.Rule, NpgsqlDbType.Varchar);
                 }
             }
             await w.CompleteAsync(ct);
         }
+    }
+
+    /// <summary>A rule segment's instances per minute and outcome, into rule_rollup_1m (docs/features/rules.md).</summary>
+    private static async Task CopyRuleStatsAsync(
+        NpgsqlConnection conn, SegmentRequestHeader h, IReadOnlyList<SegmentMeta> segments, int[] sourceKeys, CancellationToken ct)
+    {
+        await using NpgsqlBinaryImporter w = await conn.BeginBinaryImportAsync("""
+            COPY rule_rollup_1m (run_id, workflow, rule, outcome, source_key, minute, n, dur_n, dur_sum, dur_min, dur_max, sketch)
+            FROM STDIN (FORMAT BINARY)
+            """, ct);
+        for (int s = 0; s < segments.Count; s++)
+        {
+            foreach (RuleStat r in segments[s].RuleStats)
+            {
+                w.StartRow();
+                w.Write(h.RunId, NpgsqlDbType.Char);
+                w.Write(h.Workflow, NpgsqlDbType.Varchar);
+                w.Write(h.Rule, NpgsqlDbType.Varchar);
+                w.Write(r.Outcome, NpgsqlDbType.Varchar);
+                w.Write(sourceKeys[s], NpgsqlDbType.Integer);
+                w.Write(r.Minute, NpgsqlDbType.Bigint);
+                w.Write(r.Count, NpgsqlDbType.Integer);
+                w.Write(r.DurCount, NpgsqlDbType.Integer);
+                w.Write(r.DurSum, NpgsqlDbType.Bigint);
+                w.Write(r.DurMin, NpgsqlDbType.Bigint);
+                w.Write(r.DurMax, NpgsqlDbType.Bigint);
+                if (r.DurCount == 0)
+                {
+                    w.WriteNull();
+                }
+                else
+                {
+                    var sketch = new Rules.RuleSketch();
+                    foreach ((int bucket, long count) in r.Buckets) sketch.Add(bucket, count);
+                    w.Write(sketch.ToJson(), NpgsqlDbType.Jsonb);
+                }
+            }
+        }
+        await w.CompleteAsync(ct);
     }
 }

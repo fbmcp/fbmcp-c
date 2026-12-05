@@ -41,7 +41,8 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
                     LIMIT {Batch}),
                 s AS (DELETE FROM row_segments WHERE run_id IN (SELECT run_id FROM doomed)),
                 c AS (DELETE FROM row_rollup_1m WHERE run_id IN (SELECT run_id FROM doomed)),
-                v AS (DELETE FROM row_rollup_num_1m WHERE run_id IN (SELECT run_id FROM doomed))
+                v AS (DELETE FROM row_rollup_num_1m WHERE run_id IN (SELECT run_id FROM doomed)),
+                u AS (DELETE FROM rule_rollup_1m WHERE run_id IN (SELECT run_id FROM doomed))
                 DELETE FROM runs WHERE run_id IN (SELECT run_id FROM doomed)
                 """, ct));
         }
@@ -53,6 +54,9 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
                 """, ct));
             await InBatches(() => db.Database.ExecuteSqlAsync($"""
                 DELETE FROM run_categories WHERE ctid IN (SELECT ctid FROM run_categories WHERE received_at < {before} LIMIT {Batch})
+                """, ct));
+            await InBatches(() => db.Database.ExecuteSqlAsync($"""
+                DELETE FROM run_rule_summaries WHERE ctid IN (SELECT ctid FROM run_rule_summaries WHERE received_at < {before} LIMIT {Batch})
                 """, ct));
         }
         if (o.ReportRowsDays > 0)

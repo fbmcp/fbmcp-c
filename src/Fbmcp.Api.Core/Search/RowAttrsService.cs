@@ -66,6 +66,7 @@ internal sealed class RowAttrsService(SegmentQuery segments)
         var where = new StringBuilder();
         where.Append("r.minute >= ").Append(P(fromNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint))
              .Append(" AND r.minute < ").Append(P(toNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint));
+        where.Append(" AND r.rule = ").Append(P(f.Rule, NpgsqlDbType.Varchar));
         if (f.RunId is not null) where.Append(" AND r.run_id = ").Append(P(f.RunId, NpgsqlDbType.Char));
         if (f.Workflow is not null) where.Append(" AND r.workflow = ").Append(P(f.Workflow, NpgsqlDbType.Varchar));
         if (cf.SourceKeys is not null) where.Append(" AND r.source_key = ANY(").Append(P(cf.SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');
@@ -83,12 +84,15 @@ internal sealed class RowAttrsService(SegmentQuery segments)
         segments.ScanAsync(cf, null, _ => true, (_, d) =>
         {
             var local = new Dictionary<string, Acc>(StringComparer.Ordinal);
-            for (int i = 0; i < d!.Count; i++)
+            // As the rollups: a rule row's bookkeeping columns are not numeric attributes (RuleColumns).
+            var names = new HashSet<string>(d!.Attrs, StringComparer.Ordinal);
+            bool[] skip = [.. d.Attrs.Select(x => cf.Filter.Rule.Length > 0 && RuleColumns.IsBookkeeping(x, names))];
+            for (int i = 0; i < d.Count; i++)
             {
                 if (!d.HasTime(i) || !cf.InTime(d, i)) continue;
                 for (int a = 0; a < d.Attrs.Length; a++)
                 {
-                    if (d.AttrTag(a, i) == SegmentFormat.TagNull || !SegmentFormat.TryNumber(d.AttrBytes(a, i), out double v)) continue;
+                    if (skip[a] || d.AttrTag(a, i) == SegmentFormat.TagNull || !SegmentFormat.TryNumber(d.AttrBytes(a, i), out double v)) continue;
                     string name = d.Attrs[a];
                     var one = new Acc { N = 1, Min = v, Max = v };
                     local[name] = local.TryGetValue(name, out Acc? have) ? Combine(have, one) : one;

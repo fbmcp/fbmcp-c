@@ -16,7 +16,7 @@ A run is one execution of a workflow on an agent, named by a ULID the agent pick
 5. A `run.result` event:
    - stores its data in `runs.result` and sets `status`, `finished_at`, `revision`, `config_hash`, `cycle_id` from it;
    - finishes the work item, unless it is finished already (the first result wins);
-   - writes each `summary` entry to `run_summaries` ([summaries.md](summaries.md)) and each `categories` entry to `run_categories` ([categories.md](categories.md)).
+   - writes each `summary` entry to `run_summaries` ([summaries.md](summaries.md)) each `categories` entry to `run_categories` ([categories.md](categories.md)), and each `rules.summary` entry to `run_rule_summaries` ([rules.md](rules.md)).
 
 A late result from an agent that lost its lease is still stored with its run.
 

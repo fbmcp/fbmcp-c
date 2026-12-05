@@ -23,6 +23,9 @@ internal sealed record RowFilter
     /// <summary>A JSON object the row's attrs must contain, for example {"level":"ERROR"}.</summary>
     public string? Attrs { get; init; }
 
+    /// <summary>"" for match rows; a rule's name for its rule rows (docs/features/rules.md). The two never mix.</summary>
+    public string Rule { get; init; } = "";
+
 }
 
 /// <summary>

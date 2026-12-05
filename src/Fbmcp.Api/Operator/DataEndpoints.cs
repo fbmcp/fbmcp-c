@@ -3,6 +3,7 @@
 
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Api.Core.Rules;
 using Fbmcp.Api.Core.Search;
 using Fbmcp.Api.Data;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -35,6 +36,12 @@ internal static class DataEndpoints
         RouteGroupBuilder categories = api.MapGroup("/categories").WithTags("Categories").RequireAuthorization(Policies.Viewer);
         categories.MapGet("", Categories).WithName("listCategoryTotals");
         categories.MapGet("/totals", CategoryTotals).WithName("getCategoryTotals");
+
+        RouteGroupBuilder rules = api.MapGroup("/rules").WithTags("Rules").RequireAuthorization(Policies.Viewer);
+        rules.MapGet("", ListRules).WithName("listRules");
+        rules.MapGet("/totals", RuleTotals).WithName("getRuleTotals");
+        rules.MapGet("/histogram", RuleHistogram).WithName("getRuleHistogram");
+        rules.MapGet("/durations", RuleDurations).WithName("getRuleDurations");
     }
 
     private static async Task<Ok<PageOf<RunDto>>> ListRuns([AsParameters] RunQuery q, FbmcpDbContext db, CancellationToken ct)
@@ -190,5 +197,76 @@ internal static class DataEndpoints
         IReadOnlyList<CategorySeries> totals = await categories.TotalsAsync(q.ToFilter(), q.By == "day", q.MaxSeries ?? 8, ct);
         return TypedResults.Ok<IReadOnlyList<CategorySeriesDto>>(totals
             .Select(t => new CategorySeriesDto(t.Day, t.Name, t.Value, t.Matched, t.Runs)).ToList());
+    }
+
+    /// <summary>The rules of a workflow (or of all) from the latest revision, plus rules that only have results.</summary>
+    private static async Task<Ok<IReadOnlyList<RuleDto>>> ListRules(string? workflow, RuleQueries rules, CancellationToken ct) =>
+        TypedResults.Ok<IReadOnlyList<RuleDto>>([.. (await rules.ListAsync(workflow, ct)).Select(RuleDto.From)]);
+
+    /// <summary>Instances and durations per rule, and per day, terminal and outcome when asked.</summary>
+    private static async Task<Results<Ok<IReadOnlyList<RuleTotalDto>>, ValidationProblem>> RuleTotals(
+        [AsParameters] RuleQuery q, RuleQueries rules, CancellationToken ct)
+    {
+        var errors = RuleErrors(q, needRange: false);
+        string[] by = (q.By ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (by.Any(b => b is not ("day" or "terminal" or "outcome"))) errors["by"] = ["day, terminal, outcome, comma-separated"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        IReadOnlyList<RuleTotal> totals = await rules.TotalsAsync(q.ToFilter(), by.Contains("day"), by.Contains("terminal"), by.Contains("outcome"), ct);
+        return TypedResults.Ok<IReadOnlyList<RuleTotalDto>>([.. totals.Select(t => new RuleTotalDto(
+            t.Rule, t.Day, t.Terminal, t.Outcome, t.Count, t.Runs, RuleDurationsDto.From(t.Durations), t.FirstTs, t.LastTs))]);
+    }
+
+    /// <summary>Instances per time bucket of their first step, split by outcome or terminal.</summary>
+    private static async Task<Results<Ok<RowHistogramDto>, ValidationProblem, StatusCodeHttpResult>> RuleHistogram(
+        [AsParameters] RuleQuery q, RuleQueries rules, ChartCache cache, HttpContext http, CancellationToken ct)
+    {
+        var errors = RuleErrors(q, needRange: true);
+        if (q.MaxSeries is < 1 or > RuleQueries.MaxSeries) errors["maxSeries"] = [$"1-{RuleQueries.MaxSeries}"];
+        RuleSplit? split = q.By switch
+        {
+            null or "" => RuleSplit.None,
+            "outcome" => RuleSplit.Outcome,
+            "terminal" => RuleSplit.Terminal,
+            _ => null,
+        };
+        if (split is null) errors["by"] = ["outcome, terminal or empty"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+
+        string etag = cache.ETag(http.Request);
+        if (ChartCache.NotModified(http, etag)) return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+        return TypedResults.Ok(await cache.GetAsync(etag, async () =>
+        {
+            RowHistogram h = await rules.HistogramAsync(q.ToFilter(), q.Buckets ?? 200, split!.Value, q.MaxSeries ?? 8, ct);
+            return new RowHistogramDto(h.Start, h.BucketSeconds, h.Buckets, h.Total,
+                h.Series.Select(s => new HistogramSeriesDto(s.Key, s.Total, s.Counts)).ToList());
+        }));
+    }
+
+    /// <summary>Duration statistics per time bucket of the instances' first step.</summary>
+    private static async Task<Results<Ok<RuleDurationSeriesDto>, ValidationProblem, StatusCodeHttpResult>> RuleDurations(
+        [AsParameters] RuleQuery q, RuleQueries rules, ChartCache cache, HttpContext http, CancellationToken ct)
+    {
+        var errors = RuleErrors(q, needRange: true);
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+
+        string etag = cache.ETag(http.Request);
+        if (ChartCache.NotModified(http, etag)) return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+        return TypedResults.Ok(await cache.GetAsync(etag, async () =>
+        {
+            RuleDurationSeries d = await rules.DurationsAsync(q.ToFilter(), q.Buckets ?? 200, ct);
+            return new RuleDurationSeriesDto(d.Start, d.BucketSeconds, d.Buckets, [.. d.Points.Select(RuleDurationsDto.From)]);
+        }));
+    }
+
+    private static Dictionary<string, string[]> RuleErrors(RuleQuery q, bool needRange)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (q.Rule is not null && !RuleNames.IsValid(q.Rule)) errors["rule"] = ["a rule name"];
+        if (q.Outcome is not null && !RuleOutcomes.All.Contains(q.Outcome)) errors["outcome"] = ["completed, failed, timeout or abandoned"];
+        if (needRange && q.From is null) errors["from"] = ["required"];
+        if (needRange && q.To is null) errors["to"] = ["required"];
+        if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
+        if (q.Buckets is < 1 or > RuleQueries.MaxBuckets) errors["buckets"] = [$"1-{RuleQueries.MaxBuckets}"];
+        return errors;
     }
 }

@@ -5,6 +5,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Configs;
+using Fbmcp.Api.Core.Rules;
 using Fbmcp.Api.Core.Search;
 using Fbmcp.Api.Data;
 
@@ -107,12 +108,12 @@ internal sealed record RunEventDto(long Seq, string Type, DateTimeOffset Time, J
 internal sealed record RowDto(
     long Id, DateTimeOffset ReceivedAt, string RunId, string Instance, string CycleId, string BackupDir, string Workflow,
     long? WorkflowRevision, string ConfigHash, string Terminal, string Archive, string InnerArchive, string File, long Line,
-    string Raw, DateTimeOffset? Ts, long? EventTs, string? EventDate, string? EventTime, JsonObject Attrs)
+    string Raw, DateTimeOffset? Ts, long? EventTs, string? EventDate, string? EventTime, JsonObject Attrs, string Rule)
 {
     public static RowDto From(ReportRow r) => new(
         r.Id, r.ReceivedAt, r.RunId, r.Instance, r.CycleId, r.BackupDir, r.Workflow, r.WorkflowRevision, r.ConfigHash,
         r.Terminal, r.Archive, r.InnerArchive, r.File, r.Line, r.Raw, r.Ts, r.EventTs, r.EventDate, r.EventTime,
-        JsonNode.Parse(r.Attrs) as JsonObject ?? []);
+        JsonNode.Parse(r.Attrs) as JsonObject ?? [], r.Rule);
 }
 
 internal record RowQuery : PageQuery
@@ -132,10 +133,14 @@ internal record RowQuery : PageQuery
     public string? Attrs { get; init; }
 
 
+
+    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
+    public string? Rule { get; init; }
+
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = ValidObject(Attrs),
+        Text = Text, Attrs = ValidObject(Attrs), Rule = Rule ?? "",
     };
 
     /// <summary>Null for text that is not a JSON object, so a bad filter matches nothing rather than failing.</summary>
@@ -193,10 +198,14 @@ internal sealed record RowHistogramQuery
     /// <summary>The most series (1-20, default 8); the rest are added up in one series with a null key.</summary>
     public int? MaxSeries { get; init; }
 
+
+    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
+    public string? Rule { get; init; }
+
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = RowQuery.ValidObject(Attrs),
+        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Rule = Rule ?? "",
     };
 }
 
@@ -224,10 +233,14 @@ internal sealed record RowSeriesQuery
     /// <summary>The most buckets wanted (1-4000, default 400), usually about one per pixel.</summary>
     public int? Buckets { get; init; }
 
+
+    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
+    public string? Rule { get; init; }
+
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = RowQuery.ValidObject(Attrs),
+        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Rule = Rule ?? "",
     };
 }
 
@@ -255,9 +268,14 @@ internal sealed record RowAttrsQuery
     /// <summary>Event time, exclusive, required.</summary>
     public DateTimeOffset? To { get; init; }
 
+
+    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
+    public string? Rule { get; init; }
+
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
+        Rule = Rule ?? "",
     };
 }
 
@@ -322,6 +340,64 @@ internal sealed record CategoryTotalDto(string Name, string Value, long Matched,
 /// <summary>One category value's matches on one day; a null value is everything past the top series.</summary>
 internal sealed record CategorySeriesDto(DateOnly? Day, string? Name, string? Value, long Matched, int Runs);
 
+internal sealed record RuleStepDto(string Name, string Mode);
+
+/// <summary>
+/// A rule from the workflow's latest revision. inConfig is false for a rule that has results but is no longer
+/// configured; its kind and steps are then null and empty.
+/// </summary>
+internal sealed record RuleDto(
+    string Workflow, string Name, string? Kind, string? Description, string? Within, IReadOnlyList<RuleStepDto> Steps,
+    bool InConfig, bool HasResults)
+{
+    public static RuleDto From(RuleInfo r) => new(
+        r.Workflow, r.Name, r.Kind, r.Description, r.Within, [.. r.Steps.Select(s => new RuleStepDto(s.Name, s.Mode))], r.InConfig, r.HasResults);
+}
+
+internal sealed record RuleQuery
+{
+    public string? Workflow { get; init; }
+    public string? Rule { get; init; }
+    public string? RunId { get; init; }
+    public string? Terminal { get; init; }
+
+    /// <summary>completed, failed, timeout or abandoned.</summary>
+    public string? Outcome { get; init; }
+
+    /// <summary>Event time: the instances' first step. Required for the histogram and durations.</summary>
+    public DateTimeOffset? From { get; init; }
+
+    /// <summary>Event time, exclusive. See <see cref="From"/>.</summary>
+    public DateTimeOffset? To { get; init; }
+
+    /// <summary>
+    /// For totals: any of "day", "terminal", "outcome", comma-separated (default none: one total per rule).
+    /// For the histogram: "outcome", "terminal" or empty.
+    /// </summary>
+    public string? By { get; init; }
+
+    /// <summary>For the histogram and durations: the most buckets (1-2000). Buckets are at least a minute wide.</summary>
+    public int? Buckets { get; init; }
+
+    /// <summary>For the histogram: the most series before the rest fold into one with a null key (1-20, default 8).</summary>
+    public int? MaxSeries { get; init; }
+
+    public RuleFilter ToFilter() => new(Workflow, Rule, RunId, Terminal, Outcome, From, To);
+}
+
+/// <summary>Durations in whole milliseconds over the instances that have one; percentiles are within 1%.</summary>
+internal sealed record RuleDurationsDto(long Count, long? Min, double? Avg, long? Max, long? P50, long? P95, long? P99)
+{
+    public static RuleDurationsDto From(RuleDurations d) => new(d.Count, d.Min, d.Avg, d.Max, d.P50, d.P95, d.P99);
+}
+
+internal sealed record RuleTotalDto(
+    string Rule, DateOnly? Day, string? Terminal, string? Outcome, long Count, int Runs, RuleDurationsDto Durations,
+    DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
+
+/// <summary>Point i covers [start + i × bucketSeconds, start + (i + 1) × bucketSeconds).</summary>
+internal sealed record RuleDurationSeriesDto(DateTimeOffset Start, long BucketSeconds, int Buckets, IReadOnlyList<RuleDurationsDto> Points);
+
 internal sealed record AgentDto(
     string Id, string? DisplayName, bool Online, bool Disabled, string? Host, string? FbmcpVersion, JsonObject? Native,
     IReadOnlyList<string> Workflows, int? MaxConcurrentRuns, DateTimeOffset? RegisteredAt, DateTimeOffset? LastSeenAt, DateTimeOffset CreatedAt,
@@ -375,12 +451,22 @@ internal sealed record ActivityQuery : PageQuery
     public string? TargetId { get; init; }
 }
 
-/// <summary>A user's dashboard. Send its eTag as If-Match when you save it.</summary>
+/// <summary>
+/// A dashboard. Send its eTag as If-Match when you save it. Filters is null when the filter bar sets nothing.
+/// Mine is false for another user's shared dashboard, which is read-only; ownerName says whose it is.
+/// </summary>
 internal sealed record DashboardDto(
-    Guid Id, string Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile> Tiles, string ETag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+    Guid Id, string Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile> Tiles, string ETag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    Fbmcp.Api.Core.Dashboards.DashboardFilters? Filters, Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine, string OwnerName)
 {
-    public static DashboardDto From(Fbmcp.Api.Core.Dashboards.DashboardDocument d) => new(d.Id, d.Title, d.Tiles, d.ETag, d.CreatedAt, d.UpdatedAt);
+    public static DashboardDto From(Fbmcp.Api.Core.Dashboards.DashboardDocument d, string userId) =>
+        new(d.Id, d.Title, d.Tiles, d.ETag, d.CreatedAt, d.UpdatedAt, d.Filters, d.Visibility, d.OwnerId == userId, d.OwnerName);
 }
 
-/// <summary>The whole dashboard: a title (1-80 characters) and at most 24 tiles in order.</summary>
-internal sealed record SaveDashboardRequest(string? Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile>? Tiles);
+/// <summary>
+/// The whole dashboard: a title (1-80 characters), at most 24 tiles in order, the filter bar (optional; left out or
+/// null, the dashboard has none), and who may read it (optional; left out, only the owner).
+/// </summary>
+internal sealed record SaveDashboardRequest(
+    string? Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile>? Tiles, Fbmcp.Api.Core.Dashboards.DashboardFilters? Filters = null,
+    Fbmcp.Api.Core.Dashboards.DashboardVisibility? Visibility = null);

@@ -17,7 +17,7 @@ namespace Fbmcp.Api.Core.Search;
 internal sealed record SegRow(
     long SegId, DateOnly Day, string RunId, string Workflow, int SourceKey, string Instance, string CycleId, string BackupDir,
     long? Revision, string ConfigHash, DateTimeOffset ReceivedAt, int Rows, int Timed, long TsMin, long TsMax,
-    string[] Attrs, string[] Tags, string[] OpenAttrs, int RawLength, byte[]? Data)
+    string[] Attrs, string[] Tags, string[] OpenAttrs, int RawLength, byte[]? Data, string Rule = "")
 {
     public SegmentData Decode() => SegmentData.Decode(Data ?? throw new InvalidOperationException("The segment's data was not loaded."), RawLength, Attrs);
 
@@ -89,6 +89,7 @@ internal sealed class CompiledFilter
             return "$" + cmd.Parameters.Count;
         }
         if (Nothing) return "FALSE";
+        sql.Append(" AND s.rule = ").Append(P(Filter.Rule, NpgsqlDbType.Varchar));
         if (Filter.RunId is not null) sql.Append(" AND s.run_id = ").Append(P(Filter.RunId, NpgsqlDbType.Char));
         if (Filter.Workflow is not null) sql.Append(" AND s.workflow = ").Append(P(Filter.Workflow, NpgsqlDbType.Varchar));
         if (SourceKeys is not null) sql.Append(" AND s.source_key = ANY(").Append(P(SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');
@@ -215,7 +216,8 @@ internal sealed class SegmentQuery(FbmcpDbContext db, SegmentCatalog catalog)
 
     private const string Columns = """
         s.seg_id, s.event_day, s.run_id, s.workflow, s.source_key, s.instance, s.cycle_id, s.backup_dir, s.workflow_revision,
-        s.config_hash, s.received_at, s.row_count, s.timed_rows, s.ts_min, s.ts_max, s.attrs, s.tags, s.open_attrs, s.raw_length
+        s.config_hash, s.received_at, s.row_count, s.timed_rows, s.ts_min, s.ts_max, s.attrs, s.tags, s.open_attrs, s.raw_length,
+        s.rule
         """;
 
     public SegmentCatalog Catalog => catalog;
@@ -391,7 +393,7 @@ internal sealed class SegmentQuery(FbmcpDbContext db, SegmentCatalog catalog)
                 SegRow s = Read(r, false);
                 if (needsDecode(s))
                 {
-                    s = s with { Data = await r.GetFieldValueAsync<byte[]>(19, stop.Token) };
+                    s = s with { Data = await r.GetFieldValueAsync<byte[]>(20, stop.Token) };
                 }
                 await channel.Writer.WriteAsync(s, stop.Token);
             }
@@ -414,11 +416,16 @@ internal sealed class SegmentQuery(FbmcpDbContext db, SegmentCatalog catalog)
         ct.ThrowIfCancellationRequested();
     }
 
-    private static SegRow Read(NpgsqlDataReader r, bool data) => new(
-        r.GetInt64(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetString(5), r.GetString(6),
-        r.GetString(7), r.IsDBNull(8) ? null : r.GetInt64(8), r.GetString(9), r.GetFieldValue<DateTimeOffset>(10), r.GetInt32(11),
-        r.GetInt32(12), r.GetInt64(13), r.GetInt64(14), r.GetFieldValue<string[]>(15), r.GetFieldValue<string[]>(16),
-        r.GetFieldValue<string[]>(17), r.GetInt32(18), data ? r.GetFieldValue<byte[]>(19) : null);
+    /// <summary>Reads the columns in order (readers may use sequential access); <c>data</c> comes last.</summary>
+    private static SegRow Read(NpgsqlDataReader r, bool data)
+    {
+        var s = new SegRow(
+            r.GetInt64(0), r.GetFieldValue<DateOnly>(1), r.GetString(2), r.GetString(3), r.GetInt32(4), r.GetString(5), r.GetString(6),
+            r.GetString(7), r.IsDBNull(8) ? null : r.GetInt64(8), r.GetString(9), r.GetFieldValue<DateTimeOffset>(10), r.GetInt32(11),
+            r.GetInt32(12), r.GetInt64(13), r.GetInt64(14), r.GetFieldValue<string[]>(15), r.GetFieldValue<string[]>(16),
+            r.GetFieldValue<string[]>(17), r.GetInt32(18), null, r.GetString(19));
+        return data ? s with { Data = r.GetFieldValue<byte[]>(20) } : s;
+    }
 
     /// <summary>The row at <paramref name="pos"/> of a decoded segment, as the API shows it.</summary>
     public static ReportRow ToRow(SegRow s, SegmentData d, int pos, SourceKey source)
@@ -448,6 +455,7 @@ internal sealed class SegmentQuery(FbmcpDbContext db, SegmentCatalog catalog)
             EventDate = t?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             EventTime = t?.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture),
             Attrs = d.AttrsJson(pos).ToJsonString(),
+            Rule = s.Rule,
         };
     }
 }

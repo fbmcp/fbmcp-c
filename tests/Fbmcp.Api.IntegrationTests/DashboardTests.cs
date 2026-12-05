@@ -57,6 +57,85 @@ public class DashboardTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Filters_are_saved_with_the_dashboard_and_replaced_by_each_save()
+    {
+        using HttpClient c = User("fiona");
+        using HttpResponseMessage created = await c.PostAsJsonAsync("/api/v1/dashboards", new
+        {
+            title = "Branch",
+            tiles = new[] { Tile("t1") },
+            filters = new { range = "last_24h", terminal = "T-013" },
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        JsonObject d = (await created.Content.ReadFromJsonAsync<JsonObject>())!;
+        string id = d["id"].S();
+        Assert.Equal("last_24h", d["filters"]!["range"].S());
+        Assert.Equal("T-013", d["filters"]!["terminal"].S());
+
+        JsonObject read = (await c.GetFromJsonAsync<JsonObject>($"/api/v1/dashboards/{id}"))!;
+        Assert.Equal("T-013", read["filters"]!["terminal"].S());
+
+        // A save without filters clears them: PUT replaces the whole dashboard.
+        using var put = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/dashboards/{id}")
+        {
+            Content = JsonContent.Create(new { title = "Branch", tiles = new[] { Tile("t1") } }),
+        };
+        using HttpResponseMessage cleared = await c.SendAsync(put);
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+        Assert.Null((await cleared.Content.ReadFromJsonAsync<JsonObject>())!["filters"]);
+    }
+
+    [Fact]
+    public async Task A_wrong_filter_is_a_validation_problem()
+    {
+        using HttpClient c = User("felix");
+        using HttpResponseMessage r = await c.PostAsJsonAsync("/api/v1/dashboards", new
+        {
+            title = "Bad",
+            tiles = Array.Empty<object>(),
+            filters = new { range = "someday" },
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        Assert.NotNull((await r.Content.ReadFromJsonAsync<JsonObject>())!["errors"]!["filters.range"]);
+    }
+
+    [Fact]
+    public async Task A_shared_dashboard_is_read_only_for_others_and_names_its_owner()
+    {
+        using HttpClient owner = User("sam");
+        using HttpClient other = User("ruth");
+        using HttpResponseMessage created = await owner.PostAsJsonAsync("/api/v1/dashboards",
+            new { title = "Branch board", tiles = new[] { Tile("t1") }, visibility = "everyone" });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        JsonObject d = (await created.Content.ReadFromJsonAsync<JsonObject>())!;
+        string id = d["id"].S();
+        Assert.Equal("everyone", d["visibility"].S());
+        Assert.True(d["mine"]!.GetValue<bool>());
+
+        JsonObject seen = (await other.GetFromJsonAsync<JsonArray>("/api/v1/dashboards"))!.Single(x => x!["id"].S() == id)!.AsObject();
+        Assert.False(seen["mine"]!.GetValue<bool>());
+        Assert.Equal("sam", seen["ownerName"].S());
+        Assert.Equal(HttpStatusCode.OK, (await other.GetAsync($"/api/v1/dashboards/{id}")).StatusCode);
+
+        using var put = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/dashboards/{id}")
+        {
+            Content = JsonContent.Create(new { title = "Mine now", tiles = Array.Empty<object>() }),
+        };
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.SendAsync(put)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await other.DeleteAsync($"/api/v1/dashboards/{id}")).StatusCode);
+
+        // The owner stops sharing it: a save without visibility makes it private again.
+        using var unshare = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/dashboards/{id}")
+        {
+            Content = JsonContent.Create(new { title = "Branch board", tiles = new[] { Tile("t1") } }),
+        };
+        using HttpResponseMessage unshared = await owner.SendAsync(unshare);
+        Assert.Equal("private", (await unshared.Content.ReadFromJsonAsync<JsonObject>())!["visibility"].S());
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.DoesNotContain((await other.GetFromJsonAsync<JsonArray>("/api/v1/dashboards"))!, x => x!["id"].S() == id);
+    }
+
+    [Fact]
     public async Task Other_users_never_see_a_dashboard()
     {
         using HttpClient owner = User("olga");

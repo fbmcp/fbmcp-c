@@ -4,7 +4,7 @@
 
 ## Per-minute rollups
 
-Each segment carries, in its uncompressed metadata, its row count per minute and, per numeric attribute and minute, count, min, max, sum, first and last value. Ingest copies them into `row_rollup_1m` and `row_rollup_num_1m` in the same transaction as the segment (`src/Fbmcp.Api.Core/Segments/SegmentStore.cs:63`).
+Each segment carries, in its uncompressed metadata, its row count per minute and, per numeric attribute and minute, count, min, max, sum, first and last value. Ingest copies them into `row_rollup_1m` and `row_rollup_num_1m` in the same transaction as the segment (`src/Fbmcp.Api.Core/Segments/SegmentStore.cs:63`). A rule segment's bookkeeping columns are left out of `row_rollup_num_1m` ([../features/rules.md](../features/rules.md)).
 
 A histogram or series request is split in three (`RowHistogramService.cs:88`):
 

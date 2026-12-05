@@ -13,7 +13,7 @@ Content type `application/vnd.fbmcp.segments`.
 | Part | Encoding |
 |---|---|
 | magic | `FBS1` |
-| header | u32 length, then JSON: `request`, `run_id`, `instance`, `cycle_id`, `backup_dir`, `workflow`, `revision`, `config_hash` |
+| header | u32 length, then JSON: `request`, `run_id`, `instance`, `cycle_id`, `backup_dir`, `workflow`, `revision`, `config_hash`, and `rule` for rule segments |
 | segments | u32 count (1 to 4096), then each segment |
 | crc | u32 CRC-32C of every byte before it |
 
@@ -34,6 +34,17 @@ The metadata is not compressed, so fbmcp-c can index a segment without decoding 
 - varint attribute count (at most 256). Per attribute: str name, then `0` (open: more than 32 distinct values, or a JSON value) or `1` and the value set (varint count; per value `0` for missing, or `1` and str).
 - varint count of minutes; per minute: zig minute number, varint rows.
 - varint count of numeric entries; per entry: varint attribute, zig minute, varint count, f64 min, max, sum, zig first ts, varint first position, f64 first, zig last ts, varint last position, f64 last.
+- Rule segments only: the rule section (below).
+
+## Rule segments
+
+A request whose header has `rule` holds **rule rows** of that rule: one row per rule instance, the instance's first line, with the rule row columns as attributes (`outcome`, `failed_step`, `end_ts`, `duration_ms`, the step columns and the captures; [features/rules.md](features/rules.md)). The name follows fbmcp-w's rule: lower-case letters, digits, `_` and `-`, at most 64, starting with a letter. A request holds one rule.
+
+The metadata of each rule segment ends with the rule section:
+
+- varint count of entries (at most 4 × 1441); per entry: zig minute of the first step, str outcome (`completed`, `failed`, `timeout`, `abandoned`), varint instances, varint instances with a duration, zig duration sum, zig duration min, zig duration max (whole ms; 0 when none has a duration), varint bucket count, and per bucket zig sketch bucket (-1 to 2000) and varint count.
+
+A segment is refused when an outcome is unknown, the bucket counts do not add up to the instances with a duration, min is above max, or the entries count more instances than the segment has rows (`Segment.cs:270`). The columns are the same as for match rows.
 
 ## Columns (inside `data`)
 
@@ -63,7 +74,7 @@ For each attribute with at most 32 distinct text values, the segment lists them.
 
 ## Rollups written with each segment
 
-The per-minute counts and numeric entries in the metadata become rows of `row_rollup_1m` and `row_rollup_num_1m` in the same transaction (`SegmentStore.cs:63`). Charts read these instead of rows. See [performance/chart-rollups.md](performance/chart-rollups.md).
+The per-minute counts and numeric entries in the metadata become rows of `row_rollup_1m` and `row_rollup_num_1m` in the same transaction (`SegmentStore.cs:63`), with the segment's `rule` ('' for match rows). The rule section becomes rows of `rule_rollup_1m` (`SegmentStore.cs:124`). Charts read these instead of rows. See [performance/chart-rollups.md](performance/chart-rollups.md).
 
 A number is any text that matches optional spaces, optional minus, digits, optional decimals and exponent (`SegmentFormat.TryNumber`, `Segment.cs:49`).
 

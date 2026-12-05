@@ -1,6 +1,6 @@
-# Ingest of rows, summaries and categories
+# Ingest of rows, summaries, categories and rules
 
-The agent contract carries no rows. Matched rows, summary rows and category counts reach fbmcp-c through the ingest API, with the agent's own token. Code: `src/Fbmcp.Api/Ingest/IngestEndpoints.cs` and `src/Fbmcp.Api.Core/Ingest/IngestService.cs`.
+The agent contract carries no rows. Matched rows, summary rows, category counts, rule rows and rule summaries reach fbmcp-c through the ingest API, with the agent's own token. Code: `src/Fbmcp.Api/Ingest/IngestEndpoints.cs` and `src/Fbmcp.Api.Core/Ingest/IngestService.cs`.
 
 | Call | Body | Sent by |
 |---|---|---|
@@ -8,6 +8,7 @@ The agent contract carries no rows. Matched rows, summary rows and category coun
 | `POST /ingest/rows` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter, or any client |
 | `POST /ingest/summaries` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter |
 | `POST /ingest/categories` | `{"request": n, "rows": [ ... ]}` | fbmcp-w's own category reporter |
+| `POST /ingest/rules` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter, as a rule `summaryReporters` entry |
 
 Every call answers 204 when stored or already stored, 400 when malformed, and 403 when a row belongs to another agent or the run belongs to another agent. Bodies may be gzip-compressed (`Content-Encoding`); the limit is 32 MB.
 
@@ -41,6 +42,8 @@ fbmcp-w recognizes the `/ingest/rows` reporter and sends those rows as segments 
 5. **JSON rows become segments.** Consecutive rows of one source, up to 1,000 and one UTC day, make one segment (`IngestService.cs:123`).
 6. **Summary rows.** The run columns, `matched`, `first_ts` and `last_ts` are known; every other column is a group column ([summaries.md](summaries.md)).
 7. **Category rows.** The run columns plus `name`, `value`, `day`, `matched`, `first_ts` and `last_ts` are known. A row needs a `name` and a non-empty `value`; `value` is capped at 512 characters ([categories.md](categories.md)).
+8. **Rule segments.** A segment request whose header names a `rule` holds that rule's rows. Its request numbers are counted apart from the match segments' (`kind` `rule_segments`), and its rows do not add to the run's row count ([rules.md](rules.md)).
+9. **Rule summary rows.** The run columns plus `rule`, `outcome`, `terminal`, `day`, `count`, `dur_count`, `dur_sum_ms`, `dur_min_ms`, `dur_max_ms`, `dur_sketch` (JSON text), `first_ts` and `last_ts`. One invalid row (unknown rule name or outcome, a sketch that does not add up to `dur_count`) refuses the whole request (400). A row replaces the stored row of the same run, rule, outcome, terminal and day ([rules.md](rules.md)).
 
 ## Storing segments
 

@@ -77,6 +77,7 @@ s.AddSingleton<ChartCache>();
 s.AddScoped<RowSearchService>();
 s.AddScoped<SummaryQueries>();
 s.AddScoped<CategoryQueries>();
+s.AddScoped<Fbmcp.Api.Core.Rules.RuleQueries>();
 s.AddScoped<RowHistogramService>();
 s.AddScoped<RowSeriesService>();
 s.AddScoped<RowAttrsService>();

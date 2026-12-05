@@ -136,6 +136,22 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
             }
         }
 
+        // Rule summaries (docs/features/rules.md); an invalid entry is skipped, the rest of the result still counts.
+        if (JsonValues.Get(data, "rules") is JsonObject rules && JsonValues.Get(rules, "summary") is JsonArray ruleSummary)
+        {
+            string instance = JsonValues.String(JsonValues.Get(data, "instanceId")) ?? run.AgentId;
+            foreach (JsonObject entry in ruleSummary.OfType<JsonObject>())
+            {
+                if (Rules.RuleSummaryInput.Read(entry, reporter: false, run.RunId, SummarySources.Result, now) is not { } r) continue;
+                r.Workflow = run.WorkflowId;
+                r.WorkflowRevision = run.Revision;
+                r.ConfigHash = run.ConfigHash ?? "";
+                r.Instance = instance;
+                r.CycleId = run.CycleId ?? "";
+                await RunStore.UpsertRuleSummaryAsync(db, r, ct);
+            }
+        }
+
         if (JsonValues.Get(data, "categories") is JsonArray categories)
         {
             string instance = JsonValues.String(JsonValues.Get(data, "instanceId")) ?? run.AgentId;

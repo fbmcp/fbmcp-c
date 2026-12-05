@@ -1,6 +1,6 @@
 # Dashboards
 
-A dashboard is a user's own page of tiles in the portal's AI mode. Each tile is a **tile spec**: what to ask fbmcp-c and how to draw it. A spec holds no numbers. The portal reads the data for each tile with the user's own token when it draws the tile, so a dashboard always shows current data and only what the user may read.
+A dashboard is a user's page of tiles in the portal. Its owner may share it read-only with every signed-in user (see "Sharing"). Each tile is a **tile spec**: what to ask fbmcp-c and how to draw it. A spec holds no numbers. The portal reads the data for each tile with the user's own token when it draws the tile, so a dashboard always shows current data and only what the user may read.
 
 Code: `src/Fbmcp.Api.Core/Dashboards/TileSpec.cs` (the spec and its rules), `src/Fbmcp.Api.Core/Dashboards/DashboardService.cs` (storage) and `src/Fbmcp.Api/Operator/DashboardEndpoints.cs` (the calls).
 
@@ -15,23 +15,26 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 
 | Field | Kinds | Meaning |
 |---|---|---|
-| `kind` | all, required | `total`, `timeline`, `terminals`, `categories`, `categoryTrend` or `attribute` |
+| `kind` | all, required | `total`, `timeline`, `terminals`, `categories`, `categoryTrend`, `attribute`, `ruleOutcomes`, `ruleDurations`, `workflows`, `attention`, `runs`, `agents` or `note` |
 | `title` | all, required | 1-80 characters |
-| `note` | all | A line under the title, at most 200 characters |
-| `range` | all | `today`, `yesterday`, `last_week`, `last_Nd` (1-366) or `last_Nh` (1-8784), resolved in UTC when the tile is drawn |
-| `from`, `to` | all | A fixed range instead of `range`, at most 366 days |
-| `workflow` | all | Only this workflow |
-| `terminal` | not categories | Only this terminal |
+| `note` | all; required for note | A line under the title, at most 200 characters. For `note` tiles, the note itself: 1-2000 characters |
+| `range` | all but status kinds | `today`, `yesterday`, `last_week`, `last_Nd` (1-366) or `last_Nh` (1-8784), resolved in UTC when the tile is drawn |
+| `from`, `to` | all but status kinds | A fixed range instead of `range`, at most 366 days |
+| `workflow` | all but workflows, agents and note; required for rule kinds | Only this workflow |
+| `terminal` | not categories, not status kinds | Only this terminal |
 | `compare` | total, terminals | `previousPeriod`: the range of the same length just before |
 | `by` | timeline | `terminal`, `workflow`, `archive` or `file` |
-| `limit` | terminals, categories, timeline | 1-20. Default 10 (8 series for timeline) |
+| `limit` | terminals, categories, timeline, workflows, attention, runs | 1-20. Default 10 (8 series for timeline, 8 items for attention and runs; for workflows, the most rows) |
 | `category` | categories, categoryTrend, required | The category name |
 | `attr` | attribute, required | The numeric attribute |
+| `rule` | ruleOutcomes, ruleDurations, required | The rule's name, as `GET /rules` lists it ([rules.md](rules.md)) |
 | `agg` | attribute | `avg` (default), `min`, `max` or `last` |
 | `text` | timeline, attribute | Text the raw line contains |
-| `chart` | all | How to draw the data; leave it out for the kind's usual chart. See "Charts" |
+| `chart` | all but status kinds | How to draw the data; leave it out for the kind's usual chart. See "Charts" |
 
-Give `range`, or `from` and `to`. A field that the kind does not use is an error, not ignored. Unknown fields are errors too.
+A rule tile names its workflow too, because two workflows can have rules of the same name.
+
+Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, `runs`, `agents`, `note`): they show the present state or a text, so they take no range, terminal or chart. A field that the kind does not use is an error, not ignored. Unknown fields are errors too.
 
 | Kind | The portal reads |
 |---|---|
@@ -41,6 +44,13 @@ Give `range`, or `from` and `to`. A field that the kind does not use is an error
 | `categories` | `GET /categories` |
 | `categoryTrend` | `GET /categories/totals?by=day` |
 | `attribute` | `GET /rows/series` |
+| `ruleOutcomes` | `GET /rules/totals?by=day,outcome` for 3 days or more, `GET /rules/histogram?by=outcome` for less |
+| `ruleDurations` | `GET /rules/durations` (p50, p95 and p99 per bucket) |
+| `workflows` | Every workflow as one row of cells over time, each cell against that workflow's own usual, the most unusual first: `GET /summaries/totals?by=day` per workflow for 3 days or more, `GET /rows/histogram` per workflow for less (and the same buckets the day before) |
+| `attention` | What needs attention in the last 24 hours, worst first, like the portal's Overview: `GET /summaries/totals`, `GET /rows/histogram`, `GET /rules/totals`, `GET /agents`, `GET /work` |
+| `runs` | The newest runs and their status: `GET /work` |
+| `agents` | The agents, online or not: `GET /agents` |
+| `note` | Nothing: the tile shows `note` |
 
 ## Charts
 
@@ -52,6 +62,9 @@ Give `range`, or `from` and `to`. A field that the kind does not use is an error
 | `timeline`, `categoryTrend` | `bar` (stacked columns), `line`, `area`, `pie`, `donut`, `histogram`, `heatmap`, `table` |
 | `attribute` | `line`, `area`, `bar`, `histogram`, `heatmap`, `table` (no pie or donut: averages do not add up) |
 | `terminals`, `categories` | `bar` (a ranked list), `pie`, `donut`, `histogram`, `table` |
+| `ruleOutcomes` | `bar` (stacked columns, one color per outcome), `line`, `area`, `pie`, `donut`, `heatmap`, `table` |
+| `ruleDurations` | `line`, `area`, `bar`, `table` (percentiles do not add up, so no pie, donut, histogram or heatmap) |
+| `workflows` | `heatmap` (each row against its own usual; no other chart reads that way) |
 
 - `pie` and `donut` show each series' sum over the range (or each row of a ranking) as a share.
 - `histogram` shows how the values spread: how many buckets (days, hours) or rows fall in each value band.
@@ -63,18 +76,39 @@ A chart that does not fit the kind is a 400 that names the charts that do.
 
 | Call | Does |
 |---|---|
-| `GET /api/v1/dashboards` | The user's dashboards, oldest first |
-| `POST /api/v1/dashboards` | Creates one: `{title, tiles}`. 201 with an `ETag`. 409 past 50 dashboards |
-| `GET /api/v1/dashboards/{id}` | One dashboard, with an `ETag` |
-| `PUT /api/v1/dashboards/{id}` | Replaces the title and tiles. With `If-Match`, 412 when it changed since |
-| `DELETE /api/v1/dashboards/{id}` | Deletes it |
+| `GET /api/v1/dashboards` | The user's own dashboards (oldest first), then those others share (oldest first) |
+| `POST /api/v1/dashboards` | Creates one: `{title, tiles, filters, visibility}` (`filters` and `visibility` optional). 201 with an `ETag`. 409 past 50 dashboards |
+| `GET /api/v1/dashboards/{id}` | One of the user's dashboards, or one shared with everyone, with an `ETag` |
+| `PUT /api/v1/dashboards/{id}` | Replaces the title, tiles, filters (left out: none) and visibility (left out: private). With `If-Match`, 412 when it changed since. Another user's shared dashboard: 403 |
+| `DELETE /api/v1/dashboards/{id}` | Deletes it. Another user's shared dashboard: 403 |
 | `POST /api/v1/tiles/check` | Checks one spec. 200 with the spec and its defaults, or 400 with the wrong fields |
 
 - A tile is `{id, width, spec}`: `id` is 1-64 letters, digits, `_` or `-`, unique in the dashboard; `width` is 1-12 columns of a 12-column grid (3 = a quarter, 4 = a third, 6 = a half, 12 = the whole row); `height` is 4-24 rows of 40 px, or null for as tall as the tile's content. At most 24 tiles. Widths saved before the 12-column grid were multiplied by 4 (migration `DashboardGrid12`).
-- A dashboard of another user is a 404, never a 403.
+- Another user's private dashboard is a 404, never a 403.
 - Errors are field paths, for example `tiles[1].spec.range`. The text says what the field takes, so a model can fix it.
 - Dashboard changes are not written to `portal_actions`: they change only the user's own view.
 
+## Sharing
+
+`visibility` is `private` (the default: only the owner sees it) or `everyone` (every signed-in user may read it).
+Only the owner changes, shares, stops sharing or deletes a dashboard; for anyone else those calls are a 403. Each
+dashboard in a response says whether it is the caller's own (`mine`) and whose it is (`ownerName`, the owner's user
+name when they last saved it). The 50-dashboard limit counts only the user's own.
+
+Others read a shared dashboard's tiles with their own token, so each sees only the data they may read.
+
+## Filters
+
+A dashboard can save its filter bar: `filters` is `{range, from, to, workflow, terminal}`, every field optional
+(`DashboardFilters`, `DashboardService.CheckFilters`). It holds one time, workflow and terminal for the tiles that
+have none of their own. fbmcp-c only stores and checks it; the portal applies it when it draws the tiles, and the
+tiles' specs stay as saved (daph: `docs/features/dashboards.md`).
+
+- `range` takes the same values as a tile's; or give `from` and `to` (at most 366 days), not both.
+- `workflow` is at most 128 characters, `terminal` at most 256. Blank fields are left out.
+- Filters that set nothing are stored and returned as `null`.
+- Errors are field paths like `filters.range`.
+
 ## Table
 
-`dashboards`: `id` (UUID v7), `owner_id` (the Keycloak `sub`), `title`, `tiles` (jsonb), `version` (goes up on each change; the ETag is `"d{version}"`), `created_at`, `updated_at`. Index on `owner_id`.
+`dashboards`: `id` (UUID v7), `owner_id` (the Keycloak `sub`), `title`, `owner_name`, `visibility` (`private` or `everyone`; migration `SharedDashboards`), `tiles` (jsonb), `filters` (jsonb, null when none; migration `DashboardFilters`), `version` (goes up on each change; the ETag is `"d{version}"`), `created_at`, `updated_at`. Index on `owner_id`.

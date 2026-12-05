@@ -78,9 +78,20 @@ internal static class SegmentFormat
     private static bool IsSpace(byte b) => b is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'\f' or (byte)'\v';
 }
 
-/// <summary>The run a request's segments belong to (the request header).</summary>
+/// <summary>
+/// The run a request's segments belong to (the request header). <see cref="Rule"/> is '' for match rows, or the rule
+/// whose rows (one per instance) the segments hold; then each segment also carries <see cref="SegmentMeta.RuleStats"/>.
+/// </summary>
 internal sealed record SegmentRequestHeader(
-    long Request, string RunId, string Instance, string CycleId, string BackupDir, string Workflow, long? Revision, string ConfigHash);
+    long Request, string RunId, string Instance, string CycleId, string BackupDir, string Workflow, long? Revision, string ConfigHash,
+    string Rule = "");
+
+/// <summary>
+/// A rule segment's instances of one outcome whose first step is in one minute: their count, and over those with a
+/// duration (whole ms) the count, sum, min, max and duration sketch buckets (docs/features/rules.md).
+/// </summary>
+internal sealed record RuleStat(
+    long Minute, string Outcome, int Count, int DurCount, long DurSum, long DurMin, long DurMax, (int Bucket, long Count)[] Buckets);
 
 /// <summary>Per-minute numbers of one numeric attribute in one segment: what the series endpoint needs.</summary>
 internal readonly record struct NumberStat(
@@ -105,6 +116,10 @@ internal sealed class SegmentMeta
 
     public (long Minute, int Count)[] Minutes { get; init; } = [];
     public NumberStat[] Numbers { get; init; } = [];
+
+    /// <summary>Rule segments only: instances per minute and outcome.</summary>
+    public RuleStat[] RuleStats { get; init; } = [];
+
     public int RawLength { get; init; }
     public byte[] Data { get; init; } = [];
 
@@ -127,7 +142,7 @@ internal sealed class SegmentMeta
 
     public static string Tag(string attr, string? value) => value is null ? attr + "\u001e" : attr + "\u001f" + value;
 
-    public void WriteTo(ByteWriter w)
+    public void WriteTo(ByteWriter w, bool rule = false)
     {
         int metaAt = w.ReserveU32();
         int start = w.Length;
@@ -188,13 +203,33 @@ internal sealed class SegmentMeta
             w.Var((ulong)s.LastPos);
             w.F64(s.Last);
         }
+        if (rule)
+        {
+            w.Var((ulong)RuleStats.Length);
+            foreach (RuleStat r in RuleStats)
+            {
+                w.Zig(r.Minute);
+                w.Str(r.Outcome);
+                w.Var((ulong)r.Count);
+                w.Var((ulong)r.DurCount);
+                w.Zig(r.DurSum);
+                w.Zig(r.DurMin);
+                w.Zig(r.DurMax);
+                w.Var((ulong)r.Buckets.Length);
+                foreach ((int bucket, long count) in r.Buckets)
+                {
+                    w.Zig(bucket);
+                    w.Var((ulong)count);
+                }
+            }
+        }
         w.PatchU32(metaAt, (uint)(w.Length - start));
         w.U32((uint)RawLength);
         w.U32((uint)Data.Length);
         w.Bytes(Data);
     }
 
-    public static SegmentMeta Read(ref ByteReader r)
+    public static SegmentMeta Read(ref ByteReader r, bool rule = false)
     {
         int metaLen = (int)r.U32();
         int end = r.Position + metaLen;
@@ -231,6 +266,36 @@ internal sealed class SegmentMeta
             numbers[i] = new NumberStat(r.Int(attrCount - 1), r.Zig(), r.Int(rows), r.F64(), r.F64(), r.F64(),
                 r.Zig(), r.Int(rows - 1), r.F64(), r.Zig(), r.Int(rows - 1), r.F64());
         }
+        RuleStat[] ruleStats = [];
+        if (rule)
+        {
+            int statCount = r.Int(4 * (24 * 60 + 1));
+            ruleStats = new RuleStat[statCount];
+            int instances = 0;
+            for (int i = 0; i < statCount; i++)
+            {
+                long minute = r.Zig();
+                string outcome = r.Str();
+                if (!Fbmcp.Api.Data.RuleOutcomes.All.Contains(outcome)) throw new InvalidDataException("Not a rule outcome.");
+                int n = r.Int(rows), durN = r.Int(n);
+                long sum = r.Zig(), min = r.Zig(), max = r.Zig();
+                int bucketCount = r.Int(Fbmcp.Api.Core.Rules.RuleSketch.MaxBucket + 2);
+                var buckets = new (int, long)[bucketCount];
+                long inSketch = 0;
+                for (int b = 0; b < bucketCount; b++)
+                {
+                    long bucket = r.Zig();
+                    if (bucket is < Fbmcp.Api.Core.Rules.RuleSketch.ZeroBucket or > Fbmcp.Api.Core.Rules.RuleSketch.MaxBucket) throw ByteReader.Bad();
+                    int count = r.Int(durN);
+                    buckets[b] = ((int)bucket, count);
+                    inSketch += count;
+                }
+                if (inSketch != durN || (durN > 0 && (min < 0 || max < min))) throw new InvalidDataException("A rule statistic is not consistent.");
+                instances += n;
+                ruleStats[i] = new RuleStat(minute, outcome, n, durN, sum, min, max, buckets);
+            }
+            if (instances > rows) throw new InvalidDataException("A rule statistic counts more instances than rows.");
+        }
         if (r.Position != end) throw ByteReader.Bad();
         int rawLength = (int)r.U32();
         int dataLength = (int)r.U32();
@@ -240,7 +305,7 @@ internal sealed class SegmentMeta
         {
             Terminal = terminal, Archive = archive, InnerArchive = inner, File = file, Rows = rows, TimedRows = timed,
             TsMin = tsMin, TsMax = tsMax, Attrs = attrs, ValueSets = sets, Minutes = minutes, Numbers = numbers,
-            RawLength = rawLength, Data = data,
+            RuleStats = ruleStats, RawLength = rawLength, Data = data,
         };
     }
 }
@@ -252,15 +317,17 @@ internal static class SegmentRequest
     {
         var w = new ByteWriter(1 << 16);
         w.Bytes(SegmentFormat.Magic);
-        byte[] header = JsonSerializer.SerializeToUtf8Bytes(new JsonObject
+        var json = new JsonObject
         {
             ["request"] = h.Request, ["run_id"] = h.RunId, ["instance"] = h.Instance, ["cycle_id"] = h.CycleId,
             ["backup_dir"] = h.BackupDir, ["workflow"] = h.Workflow, ["revision"] = h.Revision, ["config_hash"] = h.ConfigHash,
-        });
+        };
+        if (h.Rule.Length > 0) json["rule"] = h.Rule;
+        byte[] header = JsonSerializer.SerializeToUtf8Bytes(json);
         w.U32((uint)header.Length);
         w.Bytes(header);
         w.U32((uint)segments.Count);
-        foreach (SegmentMeta s in segments) s.WriteTo(w);
+        foreach (SegmentMeta s in segments) s.WriteTo(w, h.Rule.Length > 0);
         w.U32(Crc32C(w.Span));
         return w.ToArray();
     }
@@ -280,7 +347,7 @@ internal static class SegmentRequest
             int count = (int)r.U32();
             if (count is < 1 or > 4096) return (null, null, "1-4096 segments per request");
             var list = new List<SegmentMeta>(count);
-            for (int i = 0; i < count; i++) list.Add(SegmentMeta.Read(ref r));
+            for (int i = 0; i < count; i++) list.Add(SegmentMeta.Read(ref r, header.Rule.Length > 0));
             if (!r.End) return (null, null, "bytes after the last segment");
             return (header, list, null);
         }
@@ -299,8 +366,10 @@ internal static class SegmentRequest
             string? runId = (string?)o["run_id"];
             if (!Ids.IsUlid(runId)) return null;
             long? revision = o["revision"] is JsonValue rv && rv.TryGetValue(out long rev) ? rev : null;
+            string rule = (string?)o["rule"] ?? "";
+            if (rule.Length > 0 && !Fbmcp.Api.Core.Rules.RuleNames.IsValid(rule)) return null;
             return new SegmentRequestHeader(request, runId!, (string?)o["instance"] ?? "", (string?)o["cycle_id"] ?? "",
-                (string?)o["backup_dir"] ?? "", (string?)o["workflow"] ?? "", revision, (string?)o["config_hash"] ?? "");
+                (string?)o["backup_dir"] ?? "", (string?)o["workflow"] ?? "", revision, (string?)o["config_hash"] ?? "", rule);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {

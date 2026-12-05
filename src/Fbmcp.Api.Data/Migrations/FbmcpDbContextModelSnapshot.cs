@@ -282,11 +282,23 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Filters")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("filters");
+
                     b.Property<string>("OwnerId")
                         .IsRequired()
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
                         .HasColumnName("owner_id");
+
+                    b.Property<string>("OwnerName")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasDefaultValue("")
+                        .HasColumnName("owner_name");
 
                     b.Property<string>("Tiles")
                         .IsRequired()
@@ -307,6 +319,14 @@ namespace Fbmcp.Api.Data.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("integer")
                         .HasColumnName("version");
+
+                    b.Property<string>("Visibility")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("private")
+                        .HasColumnName("visibility");
 
                     b.HasKey("Id")
                         .HasName("pk_dashboards");
@@ -655,6 +675,116 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_run_events_received_at");
 
                     b.ToTable("run_events");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.RunRuleSummary", b =>
+                {
+                    b.Property<string>("RunId")
+                        .HasMaxLength(26)
+                        .HasColumnType("character(26)")
+                        .HasColumnName("run_id")
+                        .IsFixedLength();
+
+                    b.Property<string>("Rule")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("rule");
+
+                    b.Property<string>("Outcome")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("outcome");
+
+                    b.Property<string>("Terminal")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("terminal");
+
+                    b.Property<string>("Day")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("day");
+
+                    b.Property<string>("ConfigHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("config_hash");
+
+                    b.Property<long>("Count")
+                        .HasColumnType("bigint")
+                        .HasColumnName("count");
+
+                    b.Property<string>("CycleId")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("cycle_id");
+
+                    b.Property<long>("DurCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("dur_count");
+
+                    b.Property<long?>("DurMaxMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("dur_max_ms");
+
+                    b.Property<long?>("DurMinMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("dur_min_ms");
+
+                    b.Property<long>("DurSumMs")
+                        .HasColumnType("bigint")
+                        .HasColumnName("dur_sum_ms");
+
+                    b.Property<DateTimeOffset?>("FirstTs")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_ts");
+
+                    b.Property<string>("Instance")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("instance");
+
+                    b.Property<DateTimeOffset?>("LastTs")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_ts");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("Sketch")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("sketch");
+
+                    b.Property<string>("Source")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("source");
+
+                    b.Property<string>("Workflow")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("workflow");
+
+                    b.Property<long?>("WorkflowRevision")
+                        .HasColumnType("bigint")
+                        .HasColumnName("workflow_revision");
+
+                    b.HasKey("RunId", "Rule", "Outcome", "Terminal", "Day")
+                        .HasName("pk_run_rule_summaries");
+
+                    b.HasIndex("ReceivedAt")
+                        .HasDatabaseName("ix_run_rule_summaries_received_at");
+
+                    b.HasIndex("Workflow", "Rule", "Day")
+                        .HasDatabaseName("ix_run_rule_summaries_workflow_rule_day");
+
+                    b.ToTable("run_rule_summaries");
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.RunSummary", b =>
@@ -1118,6 +1248,16 @@ namespace Fbmcp.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_run_events_run_id");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.RunRuleSummary", b =>
+                {
+                    b.HasOne("Fbmcp.Api.Data.Run", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_run_rule_summaries_run_id");
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.RunSummary", b =>

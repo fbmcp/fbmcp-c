@@ -81,6 +81,24 @@ internal static class RunStore
                 config_hash = CASE WHEN EXCLUDED.config_hash = '' THEN run_categories.config_hash ELSE EXCLUDED.config_hash END
             """, ct);
 
+    /// <summary>Inserts or updates one rule summary row, keyed by run, rule, outcome, terminal and day (docs/features/rules.md).</summary>
+    public static Task UpsertRuleSummaryAsync(FbmcpDbContext db, RunRuleSummary r, CancellationToken ct) =>
+        db.Database.ExecuteSqlAsync($"""
+            INSERT INTO run_rule_summaries (run_id, rule, outcome, terminal, day, workflow, workflow_revision, config_hash,
+                                            instance, cycle_id, count, dur_count, dur_sum_ms, dur_min_ms, dur_max_ms, sketch,
+                                            first_ts, last_ts, source, received_at)
+            VALUES ({r.RunId}, {r.Rule}, {r.Outcome}, {r.Terminal}, {r.Day}, {r.Workflow}, {r.WorkflowRevision}, {r.ConfigHash},
+                    {r.Instance}, {r.CycleId}, {r.Count}, {r.DurCount}, {r.DurSumMs}, {r.DurMinMs}, {r.DurMaxMs}, {r.Sketch}::jsonb,
+                    {r.FirstTs}, {r.LastTs}, {r.Source}, {r.ReceivedAt})
+            ON CONFLICT (run_id, rule, outcome, terminal, day) DO UPDATE SET
+                count = EXCLUDED.count, dur_count = EXCLUDED.dur_count, dur_sum_ms = EXCLUDED.dur_sum_ms,
+                dur_min_ms = EXCLUDED.dur_min_ms, dur_max_ms = EXCLUDED.dur_max_ms, sketch = EXCLUDED.sketch,
+                first_ts = EXCLUDED.first_ts, last_ts = EXCLUDED.last_ts, source = EXCLUDED.source,
+                received_at = EXCLUDED.received_at,
+                workflow_revision = COALESCE(EXCLUDED.workflow_revision, run_rule_summaries.workflow_revision),
+                config_hash = CASE WHEN EXCLUDED.config_hash = '' THEN run_rule_summaries.config_hash ELSE EXCLUDED.config_hash END
+            """, ct);
+
     /// <summary>A summary row from its group values and counts.</summary>
     public static RunSummary Summary(
         string runId, JsonObject group, long matched, DateTimeOffset? first, DateTimeOffset? last,

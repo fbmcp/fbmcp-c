@@ -11,6 +11,7 @@ The portal reads matched rows four ways. All take the same filters and read the 
 | `from`, `to` | Event time, `[from, to)`. Rows without a time never match a time range. |
 | `text` | Text the raw line contains, ignoring case. |
 | `attrs` | A JSON object every attribute of which must equal the row's, e.g. `{"level":"ERROR"}`. |
+| `rule` | Which rows: empty (the default) for match rows, or a rule's name for its rule rows ([rules.md](rules.md)). The two never mix. |
 
 `CompiledFilter` (`src/Fbmcp.Api.Core/Search/SegmentQuery.cs:31`) turns a filter into two parts: SQL that picks candidate segments by their metadata, and a per-row check run on decoded segments.
 
@@ -22,6 +23,8 @@ Rows newest first; rows without a time come before them. Paged with `page` and `
 - `total` is exact from segment counts when only whole-segment filters apply. With `text` or `attrs` it is counted up to 10,000 (`RowSearchService.MaxCountedTotal`).
 
 `GET /api/v1/rows/{id}` returns one row. The id is `seg_id × 1024 + position`, so it decodes one segment.
+
+Every row carries `rule`: '' for a match row, the rule's name for a rule row. The portal uses it to show a rule row's outcome and steps.
 
 ## Histogram (`GET /api/v1/rows/histogram`)
 
