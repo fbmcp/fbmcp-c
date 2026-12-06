@@ -457,25 +457,27 @@ internal sealed record ActivityQuery : PageQuery
 }
 
 /// <summary>
-/// A dashboard. Send its eTag as If-Match when you save it. Filters is null when the filter bar sets nothing.
+/// A dashboard. Send its eTag as If-Match when you save it. Filters is null when the filter bar sets nothing; folder
+/// is null when it is in none.
 /// Mine is false for another user's shared dashboard, which is read-only; ownerName says whose it is.
 /// </summary>
 internal sealed record DashboardDto(
     Guid Id, string Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile> Tiles, string ETag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     Fbmcp.Api.Core.Dashboards.DashboardFilters? Filters, Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine, string OwnerName,
-    string Access, int SharedWith)
+    string Access, int SharedWith, string? Folder = null)
 {
     public static DashboardDto From(Fbmcp.Api.Core.Dashboards.DashboardDocument d, string userId) =>
-        new(d.Id, d.Title, d.Tiles, d.ETag, d.CreatedAt, d.UpdatedAt, d.Filters, d.Visibility, d.OwnerId == userId, d.OwnerName, d.Access, d.SharedWith);
+        new(d.Id, d.Title, d.Tiles, d.ETag, d.CreatedAt, d.UpdatedAt, d.Filters, d.Visibility, d.OwnerId == userId, d.OwnerName, d.Access, d.SharedWith, d.Folder);
 }
 
 /// <summary>
 /// The whole dashboard: a title (1-80 characters), at most 24 tiles in order, the filter bar (optional; left out or
-/// null, the dashboard has none), and who may read it (optional; left out, only the owner).
+/// null, the dashboard has none), who may read it (optional; left out, only the owner), and its folder
+/// (optional, 1-40 characters; left out or null, none).
 /// </summary>
 internal sealed record SaveDashboardRequest(
     string? Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile>? Tiles, Fbmcp.Api.Core.Dashboards.DashboardFilters? Filters = null,
-    Fbmcp.Api.Core.Dashboards.DashboardVisibility? Visibility = null);
+    Fbmcp.Api.Core.Dashboards.DashboardVisibility? Visibility = null, string? Folder = null);
 
 /// <summary>One user a dashboard is shared with: "view" or "edit".</summary>
 internal sealed record DashboardShareDto(string UserId, string Access, string? Name);

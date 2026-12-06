@@ -20,6 +20,15 @@ A run is one execution of a workflow on an agent, named by a ULID the agent pick
 
 A late result from an agent that lost its lease is still stored with its run.
 
+### What the portal reads from a run
+
+fbmcp-c stores `run.result` and the events as they come; the portal's run page reads them for the run's statistics
+([daph docs/features/runs.md](https://github.com/)). fbmcp-w sends, in `run.result`, a `stats` object:
+`files`, `filesFailed`, `records`, `bytes` (size of the archives read), `rows`, `rejected`, `durationMs`, `rowsPerSec`,
+`cpuAvgPct`, `cpuPeakPct` (share of all cores, 0-100) and `ramPeakBytes`; and every few seconds during the run a
+`run.resources` event `{ "cpuPct": 41.5, "ramBytes": 512000000 }`. Any event type of at most 64 characters is stored, so
+these need nothing special here. CPU and memory are the agent process's, so runs that overlap share them.
+
 Example batch:
 
 ```json

@@ -242,6 +242,13 @@ components:
             fbmp: { type: string }
             fbmdr: { type: string }
             fbmdrFeatures: { type: string }
+            storage:
+              type: object
+              description: What the agent keeps (its backup folder). Sent again every few minutes with the same sessionId.
+              properties:
+                retentionDays: { type: [integer, 'null'], description: Days a backup is kept; null when kept for ever. }
+                storageBytes: { type: [integer, 'null'], format: int64 }
+                archives: { type: [integer, 'null'] }
         workflows: { type: array, items: { type: string } }
         maxConcurrentRuns: { type: integer }
         licenses: { $ref: '#/components/schemas/AgentLicenses' }

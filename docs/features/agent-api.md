@@ -7,7 +7,7 @@ The agent API is what fbmcp-w calls. The contract belongs to fbmcp-w: fbmcp-c se
 | `GET /workflows/{id}/config` | Latest revision with an `ETag`. 404 when none. | [configs.md](configs.md) |
 | `GET /workflows/{id}/config/{revision}` | One exact revision. | [configs.md](configs.md) |
 | `PUT /workflows/{id}/config` | New revision, guarded by `If-Match` or `If-None-Match: *`; else 412. | [configs.md](configs.md) |
-| `POST /agents/{agentId}/register` | Records the agent; 409 when another session is active. | [auth.md](auth.md) |
+| `POST /agents/{agentId}/register` | Records the agent; 409 when another session is active. `native` holds the library versions and `native.storage` `{retentionDays, storageBytes, archives}`, which fbmcp-w sends again every 10 minutes; `GET /agents` returns it unchanged for the portal's Coverage page. | [auth.md](auth.md) |
 | `GET /agents/{agentId}/work?wait=N` | Long-poll up to N seconds (0 to 60, default 30). 200 with an item, or 204. | [work-and-leases.md](work-and-leases.md) |
 | `POST /work/{workId}/claim` | A lease, or 409. | [work-and-leases.md](work-and-leases.md) |
 | `POST /work/{workId}/lease` | Renews the lease and says whether to cancel, or 409. | [work-and-leases.md](work-and-leases.md) |

@@ -166,6 +166,34 @@ public class TileSpecTests
     }
 
     [Fact]
+    public void A_coverage_tile_is_a_status_tile_that_may_name_a_workflow()
+    {
+        (TileSpec? s, Dictionary<string, string[]> errors) = Run("""{"kind":"coverage","title":"Data coverage","workflow":"atm-errors"}""");
+        Assert.Empty(errors);
+        Assert.Equal(TileKind.Coverage, s!.Kind);
+        Assert.Equal(8, s.Limit);
+        Assert.Equal(5, Run("""{"kind":"coverage","title":"c","limit":5}""").Spec!.Limit);
+        Assert.Contains("range", Run("""{"kind":"coverage","title":"c","range":"today"}""").Errors.Keys);
+        Assert.Contains("terminal", Run("""{"kind":"coverage","title":"c","terminal":"T-1"}""").Errors.Keys);
+        Assert.Contains("chart", Run("""{"kind":"coverage","title":"c","chart":"bar"}""").Errors.Keys);
+    }
+
+    [Fact]
+    public void A_folder_is_trimmed_and_at_most_40_characters()
+    {
+        var errors = new Dictionary<string, string[]>();
+        Assert.Null(DashboardService.CheckFolder(null, errors));
+        Assert.Null(DashboardService.CheckFolder("  ", errors));
+        Assert.Equal("Branch Nord", DashboardService.CheckFolder("  Branch   Nord ", errors));
+        Assert.Empty(errors);
+        DashboardService.CheckFolder(new string('x', 41), errors);
+        Assert.Contains("folder", errors.Keys);
+        errors.Clear();
+        DashboardService.CheckFolder("a\u0007b", errors);
+        Assert.Contains("folder", errors.Keys);
+    }
+
+    [Fact]
     public void A_note_may_be_longer_than_a_line_under_the_title()
     {
         string text = new('x', 1500);

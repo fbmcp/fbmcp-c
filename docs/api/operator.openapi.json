@@ -4746,6 +4746,12 @@
               "string"
             ],
             "format": "int32"
+          },
+          "folder": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -6578,6 +6584,12 @@
                 "$ref": "#/components/schemas/DashboardVisibility"
               }
             ]
+          },
+          "folder": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -6880,6 +6892,7 @@
           "attention",
           "runs",
           "agents",
+          "coverage",
           "note"
         ]
       },

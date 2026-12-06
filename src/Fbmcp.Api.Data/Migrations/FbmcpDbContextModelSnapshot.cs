@@ -286,6 +286,11 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("filters");
 
+                    b.Property<string>("Folder")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("folder");
+
                     b.Property<string>("OwnerId")
                         .IsRequired()
                         .HasMaxLength(64)

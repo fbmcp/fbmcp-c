@@ -63,13 +63,13 @@ internal static class DashboardAccess
 internal sealed record DashboardDocument(
     Guid Id, string Title, IReadOnlyList<DashboardTile> Tiles, int Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
     DashboardFilters? Filters = null, string OwnerId = "", string OwnerName = "", DashboardVisibility Visibility = DashboardVisibility.Private,
-    string Access = DashboardAccess.Owner, int SharedWith = 0)
+    string Access = DashboardAccess.Owner, int SharedWith = 0, string? Folder = null)
 {
     public string ETag => $"\"d{Version}\"";
 }
 
 /// <summary>What a save stores besides the title and tiles.</summary>
-internal sealed record DashboardExtras(DashboardFilters? Filters = null, DashboardVisibility Visibility = DashboardVisibility.Private);
+internal sealed record DashboardExtras(DashboardFilters? Filters = null, DashboardVisibility Visibility = DashboardVisibility.Private, string? Folder = null);
 
 internal enum SaveOutcome
 {
@@ -167,6 +167,23 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
         return range is null && !hasFixed && workflow is null && terminal is null ? null : result;
     }
 
+    /// <summary>The longest folder name.</summary>
+    public const int MaxFolder = 40;
+
+    /// <summary>Checks a folder name: trimmed, 1-40 characters, no control characters. Null (or blank) means no folder.</summary>
+    public static string? CheckFolder(string? folder, Dictionary<string, string[]> errors)
+    {
+        ArgumentNullException.ThrowIfNull(errors);
+        string? f = string.IsNullOrWhiteSpace(folder) ? null : string.Join(' ', folder.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (f is null)
+        {
+            return null;
+        }
+        if (f.Length > MaxFolder) errors["folder"] = [$"at most {MaxFolder} characters, or leave it out"];
+        else if (f.Any(char.IsControl)) errors["folder"] = ["no control characters"];
+        return f;
+    }
+
     private const string Everyone = "everyone";
 
     /// <summary>The user's own dashboards (oldest first), then those others share with them or everyone (oldest first).</summary>
@@ -201,6 +218,7 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
             OwnerId = ownerId,
             OwnerName = ownerName,
             Visibility = Name(extras.Visibility),
+            Folder = extras.Folder,
             Title = title,
             Tiles = JsonSerializer.Serialize(tiles, Json),
             Filters = Serialize(extras.Filters),
@@ -214,9 +232,9 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
     }
 
     /// <summary>
-    /// Replaces the title, tiles, filters and visibility. With <paramref name="ifMatch"/>, only when it is still the
+    /// Replaces the title, tiles, filters, visibility and folder. With <paramref name="ifMatch"/>, only when it is still the
     /// current ETag. The owner changes everything. A user with edit access changes the title, tiles and filters; the
-    /// visibility and the owner's name stay as they are. Anyone else who can read it gets <see cref="SaveOutcome.Forbidden"/>;
+    /// visibility, the folder and the owner's name stay as they are. Anyone else who can read it gets <see cref="SaveOutcome.Forbidden"/>;
     /// a dashboard they cannot read is not found.
     /// </summary>
     public async Task<(SaveOutcome Outcome, DashboardDocument? Dashboard)> UpdateAsync(
@@ -244,6 +262,7 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
         if (access == DashboardAccess.Owner)
         {
             d.Visibility = Name(extras.Visibility);
+            d.Folder = extras.Folder;
             d.OwnerName = userName;
         }
         d.Version++;
@@ -420,7 +439,7 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
     private static DashboardDocument From(Dashboard d, string access, int sharedWith) => new(
         d.Id, d.Title, JsonSerializer.Deserialize<List<DashboardTile>>(d.Tiles, Json) ?? [], d.Version, d.CreatedAt, d.UpdatedAt,
         d.Filters is null ? null : JsonSerializer.Deserialize<DashboardFilters>(d.Filters, Json),
-        d.OwnerId, d.OwnerName, d.Visibility == Everyone ? DashboardVisibility.Everyone : DashboardVisibility.Private, access, sharedWith);
+        d.OwnerId, d.OwnerName, d.Visibility == Everyone ? DashboardVisibility.Everyone : DashboardVisibility.Private, access, sharedWith, d.Folder);
 
     private static string Name(DashboardVisibility v) => v == DashboardVisibility.Everyone ? Everyone : "private";
 

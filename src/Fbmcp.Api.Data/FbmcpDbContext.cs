@@ -287,6 +287,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.OwnerId).HasMaxLength(64);
             e.Property(x => x.OwnerName).HasMaxLength(256).HasDefaultValue("");
             e.Property(x => x.Visibility).HasMaxLength(16).HasDefaultValue("private");
+            e.Property(x => x.Folder).HasMaxLength(40);
             e.Property(x => x.Title).HasMaxLength(80);
             e.Property(x => x.Tiles).HasColumnType("jsonb");
             e.Property(x => x.Filters).HasColumnType("jsonb");

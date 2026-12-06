@@ -92,12 +92,13 @@ internal static class DashboardEndpoints
         var errors = new Dictionary<string, string[]>();
         (string title, List<DashboardTile> tiles) = DashboardService.Check(body.Title, body.Tiles, errors);
         DashboardFilters? filters = DashboardService.CheckFilters(body.Filters, errors);
+        string? folder = DashboardService.CheckFolder(body.Folder, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
         (SaveOutcome outcome, DashboardDocument? doc) = await dashboards.CreateAsync(
-            Owner(p), OwnerName(p), title, tiles, new DashboardExtras(filters, body.Visibility ?? DashboardVisibility.Private), ct);
+            Owner(p), OwnerName(p), title, tiles, new DashboardExtras(filters, body.Visibility ?? DashboardVisibility.Private, folder), ct);
         if (outcome == SaveOutcome.TooMany)
         {
             return TypedResults.Conflict();
@@ -118,12 +119,13 @@ internal static class DashboardEndpoints
         var errors = new Dictionary<string, string[]>();
         (string title, List<DashboardTile> tiles) = DashboardService.Check(body.Title, body.Tiles, errors);
         DashboardFilters? filters = DashboardService.CheckFilters(body.Filters, errors);
+        string? folder = DashboardService.CheckFolder(body.Folder, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
         }
         (SaveOutcome outcome, DashboardDocument? doc) = await dashboards.UpdateAsync(
-            dashboardId, Owner(p), OwnerName(p), ifMatch, title, tiles, new DashboardExtras(filters, body.Visibility ?? DashboardVisibility.Private), ct);
+            dashboardId, Owner(p), OwnerName(p), ifMatch, title, tiles, new DashboardExtras(filters, body.Visibility ?? DashboardVisibility.Private, folder), ct);
         switch (outcome)
         {
             case SaveOutcome.Saved:

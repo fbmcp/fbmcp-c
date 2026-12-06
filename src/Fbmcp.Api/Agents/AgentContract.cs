@@ -30,6 +30,20 @@ internal sealed record NativeVersions
     public string? Fbmp { get; init; }
     public string? Fbmdr { get; init; }
     public string? FbmdrFeatures { get; init; }
+
+    /// <summary>What the agent keeps: its backup folder. Sent again every few minutes.</summary>
+    public AgentStorage? Storage { get; init; }
+}
+
+/// <summary>The agent's archive store (its backup folder), shown on the portal's Coverage page.</summary>
+internal sealed record AgentStorage
+{
+    /// <summary>Days a backup is kept; null when it is kept for ever.</summary>
+    public int? RetentionDays { get; init; }
+
+    public long? StorageBytes { get; init; }
+
+    public int? Archives { get; init; }
 }
 
 /// <summary>One module's license status as the agent checked it (fbmcp-w, fbme, fbmp or fbmdr).</summary>

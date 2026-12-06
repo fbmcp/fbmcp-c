@@ -15,7 +15,7 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 
 | Field | Kinds | Meaning |
 |---|---|---|
-| `kind` | all, required | `total`, `timeline`, `terminals`, `categories`, `categoryTrend`, `attribute`, `ruleOutcomes`, `ruleDurations`, `workflows`, `attention`, `runs`, `agents` or `note` |
+| `kind` | all, required | `total`, `timeline`, `terminals`, `categories`, `categoryTrend`, `attribute`, `ruleOutcomes`, `ruleDurations`, `workflows`, `attention`, `runs`, `agents`, `coverage` or `note` |
 | `title` | all, required | 1-80 characters |
 | `note` | all; required for note | A line under the title, at most 200 characters. For `note` tiles, the note itself: 1-2000 characters |
 | `range` | all but status kinds | `today`, `yesterday`, `last_week`, `last_Nd` (1-366) or `last_Nh` (1-8784), resolved in UTC when the tile is drawn |
@@ -24,7 +24,7 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 | `terminal` | not categories, not status kinds | Only this terminal |
 | `compare` | total, terminals | `previousPeriod`: the range of the same length just before |
 | `by` | timeline | `terminal`, `workflow`, `archive` or `file` |
-| `limit` | terminals, categories, timeline, workflows, attention, runs | 1-20. Default 10 (8 series for timeline, 8 items for attention and runs; for workflows, the most rows) |
+| `limit` | terminals, categories, timeline, workflows, attention, runs, coverage | 1-20. Default 10 (8 series for timeline, 8 items for attention, runs and coverage; for workflows, the most rows) |
 | `category` | categories, categoryTrend, required | The category name |
 | `attr` | attribute, required | The numeric attribute |
 | `rule` | ruleOutcomes, ruleDurations, required | The rule's name, as `GET /rules` lists it ([rules.md](rules.md)) |
@@ -34,7 +34,7 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 
 A rule tile names its workflow too, because two workflows can have rules of the same name.
 
-Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, `runs`, `agents`, `note`): they show the present state or a text, so they take no range, terminal or chart. A field that the kind does not use is an error, not ignored. Unknown fields are errors too.
+Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, `runs`, `agents`, `coverage`, `note`): they show the present state or a text, so they take no range, terminal or chart. A field that the kind does not use is an error, not ignored. Unknown fields are errors too.
 
 | Kind | The portal reads |
 |---|---|
@@ -50,7 +50,16 @@ Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, 
 | `attention` | What needs attention in the last 24 hours, worst first, like the portal's Overview: `GET /summaries/totals`, `GET /rows/histogram`, `GET /rules/totals`, `GET /agents`, `GET /work` |
 | `runs` | The newest runs and their status: `GET /work` |
 | `agents` | The agents, online or not: `GET /agents` |
+| `coverage` | The sources with days of data missing over the last 30 days, worst first, like the portal's Coverage page: `GET /summaries/totals?by=terminal,day`. May name a `workflow`; no range, terminal or chart |
 | `note` | Nothing: the tile shows `note` |
+
+## Folders
+
+A dashboard may sit in a folder, a plain label the portal groups its dashboard picker by. Send `folder` on every save, like
+`filters` (a save replaces the whole dashboard, so a left-out `folder` takes it out). The name is trimmed and blanks inside
+it become one space; empty or blank means none. At most 40 characters, no control characters (else 422 on `folder`).
+Folders hold nothing else: there is no folder list or folder permission, the portal builds its list from the dashboards it
+may read. The folder is the owner's: a user with edit access cannot change it, and the stored one stays.
 
 ## Charts
 
@@ -77,9 +86,9 @@ A chart that does not fit the kind is a 400 that names the charts that do.
 | Call | Does |
 |---|---|
 | `GET /api/v1/dashboards` | The user's own dashboards (oldest first), then those shared with them by name or with everyone (oldest first) |
-| `POST /api/v1/dashboards` | Creates one: `{title, tiles, filters, visibility}` (`filters` and `visibility` optional). 201 with an `ETag`. 409 past 50 dashboards |
+| `POST /api/v1/dashboards` | Creates one: `{title, tiles, filters, visibility, folder}` (`filters`, `visibility` and `folder` optional). 201 with an `ETag`. 409 past 50 dashboards |
 | `GET /api/v1/dashboards/{id}` | One of the user's dashboards, or one shared with them, with an `ETag` |
-| `PUT /api/v1/dashboards/{id}` | Replaces the title, tiles, filters (left out: none) and visibility (left out: private). With `If-Match`, 412 when it changed since. The owner changes all of it; a user with edit access changes the title, tiles and filters (not the visibility). A dashboard someone can only read: 403 |
+| `PUT /api/v1/dashboards/{id}` | Replaces the title, tiles, filters (left out: none), visibility (left out: private) and folder (left out: none). With `If-Match`, 412 when it changed since. The owner changes all of it; a user with edit access changes the title, tiles and filters (not the visibility or the folder). A dashboard someone can only read: 403 |
 | `DELETE /api/v1/dashboards/{id}` | Deletes it, with its shares. Owner only: for anyone who can only read or edit it, 403 |
 | `GET /api/v1/dashboards/{id}/shares` | The users it is shared with: `[{userId, name, access}]`. Owner only: 403 for others who can read it, 404 otherwise |
 | `PUT /api/v1/dashboards/{id}/shares` | Replaces them: `{shares: [{userId, access}]}`, `access` is `view` or `edit`, at most 50. Owner only. 400 for a user who never signed in, the owner, a duplicate or another access |
@@ -125,6 +134,6 @@ tiles' specs stay as saved (daph: `docs/features/dashboards.md`).
 
 ## Table
 
-`dashboards`: `id` (UUID v7), `owner_id` (the Keycloak `sub`), `title`, `owner_name`, `visibility` (`private` or `everyone`; migration `SharedDashboards`), `tiles` (jsonb), `filters` (jsonb, null when none; migration `DashboardFilters`), `version` (goes up on each change; the ETag is `"d{version}"`), `created_at`, `updated_at`. Index on `owner_id`.
+`dashboards`: `id` (UUID v7), `owner_id` (the Keycloak `sub`), `title`, `owner_name`, `visibility` (`private` or `everyone`; migration `SharedDashboards`), `folder` (nullable, at most 40 characters; migration `DashboardFolders`), `tiles` (jsonb), `filters` (jsonb, null when none; migration `DashboardFilters`), `version` (goes up on each change; the ETag is `"d{version}"`), `created_at`, `updated_at`. Index on `owner_id`.
 
 `dashboard_shares`: `dashboard_id` (cascade delete), `user_id`, `access` (`view` or `edit`), `created_at`; primary key `(dashboard_id, user_id)`, index on `user_id` (migration `DashboardShares`). `portal_users`: `user_id` (the Keycloak `sub`), `name`, `last_seen_at`.

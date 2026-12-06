@@ -100,6 +100,28 @@ public class DashboardTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task A_folder_is_stored_trimmed_replaced_on_each_save_and_checked()
+    {
+        using HttpClient owner = User("fay");
+        using HttpResponseMessage created = await owner.PostAsJsonAsync("/api/v1/dashboards",
+            new { title = "Branch board", tiles = new[] { Tile("t1") }, folder = "  Branch   Nord " });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        JsonObject d = (await created.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("Branch Nord", d["folder"].S());
+        string id = d["id"].S();
+
+        // A save replaces everything: without a folder the dashboard has none.
+        using HttpResponseMessage cleared = await owner.PutAsJsonAsync($"/api/v1/dashboards/{id}", new { title = "Branch board", tiles = new[] { Tile("t1") } });
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+        Assert.Null((await cleared.Content.ReadFromJsonAsync<JsonObject>())!["folder"]);
+
+        using HttpResponseMessage tooLong = await owner.PutAsJsonAsync($"/api/v1/dashboards/{id}",
+            new { title = "Branch board", tiles = new[] { Tile("t1") }, folder = new string('x', 41) });
+        Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
+        Assert.NotNull((await tooLong.Content.ReadFromJsonAsync<JsonObject>())!["errors"]!["folder"]);
+    }
+
+    [Fact]
     public async Task A_shared_dashboard_is_read_only_for_others_and_names_its_owner()
     {
         using HttpClient owner = User("sam");

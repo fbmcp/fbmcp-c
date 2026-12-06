@@ -452,6 +452,9 @@ public sealed class Dashboard
     /// <summary>"private" (only the owner) or "everyone" (every signed-in user may read it; only the owner changes it).</summary>
     public string Visibility { get; set; } = "private";
 
+    /// <summary>The owner's folder for this dashboard (1-40 characters), or null for none. A label for the picker, nothing more.</summary>
+    public string? Folder { get; set; }
+
     public string Title { get; set; } = "";
 
     /// <summary>jsonb: the tiles in order, each with its id, width and spec.</summary>

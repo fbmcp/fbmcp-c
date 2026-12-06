@@ -56,6 +56,12 @@ internal enum TileKind
     /// <summary>The agents, online or not (agents). No range and no workflow.</summary>
     [JsonStringEnumMemberName("agents")] Agents,
 
+    /// <summary>
+    /// Which sources sent data on which days: those with days missing over the last 30 days, worst first (the
+    /// portal's Coverage page; summaries by terminal and day). No range and no terminal; it may name a workflow.
+    /// </summary>
+    [JsonStringEnumMemberName("coverage")] Coverage,
+
     /// <summary>A text note: the <see cref="TileSpec.Note"/>, up to 2000 characters. Reads no data.</summary>
     [JsonStringEnumMemberName("note")] Note,
 }
@@ -175,7 +181,7 @@ internal sealed record TileSpec
 
     /// <summary>
     /// For terminals and categories: how many to show (1-20, default 10). For timeline: the most series (1-20,
-    /// default 8). For attention and runs: the most items (1-20, default 8). For workflows: the most rows (1-20,
+    /// default 8). For attention, runs and coverage: the most items (1-20, default 8). For workflows: the most rows (1-20,
     /// default 10).
     /// </summary>
     public int? Limit { get; init; }
@@ -271,9 +277,9 @@ internal static partial class TileSpecs
         if (s.Rule is not null && !ruleKind) Error("rule", "only for ruleOutcomes and ruleDurations");
         if (ruleKind && !RuleNames.IsValid(s.Rule)) Error("rule", "required: the rule's name from list_rules (lower case letters, digits, '_', '-')");
         if (ruleKind && string.IsNullOrWhiteSpace(s.Workflow)) Error("workflow", "required for rule tiles: the workflow the rule belongs to");
-        if (s.Limit is not null && s.Kind is not (TileKind.Terminals or TileKind.Categories or TileKind.Timeline or TileKind.Attention or TileKind.Runs or TileKind.Workflows))
+        if (s.Limit is not null && s.Kind is not (TileKind.Terminals or TileKind.Categories or TileKind.Timeline or TileKind.Attention or TileKind.Runs or TileKind.Workflows or TileKind.Coverage))
         {
-            Error("limit", "only for terminals, categories, timeline, attention, runs and workflows");
+            Error("limit", "only for terminals, categories, timeline, attention, runs, coverage and workflows");
         }
         if (s.Limit is < 1 or > MaxLimit) Error("limit", $"1-{MaxLimit}");
         if (s.Chart is not null && status) Error("chart", $"{Name(s.Kind)} tiles have one way to draw; leave chart out");
@@ -290,14 +296,14 @@ internal static partial class TileSpecs
             Limit = s.Kind switch
             {
                 TileKind.Terminals or TileKind.Categories or TileKind.Workflows => s.Limit ?? 10,
-                TileKind.Timeline or TileKind.Attention or TileKind.Runs => s.Limit ?? 8,
+                TileKind.Timeline or TileKind.Attention or TileKind.Runs or TileKind.Coverage => s.Limit ?? 8,
                 _ => null,
             },
         };
     }
 
     /// <summary>Kinds that show status or text, not a range of data: no range, no terminal, no chart.</summary>
-    public static bool IsStatus(TileKind kind) => kind is TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Note;
+    public static bool IsStatus(TileKind kind) => kind is TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Coverage or TileKind.Note;
 
     /// <summary>The charts that fit a kind's data: over time, a ranking or one number. None for status kinds.</summary>
     public static IReadOnlyList<TileChart> ChartsFor(TileKind kind) => kind switch
@@ -314,7 +320,7 @@ internal static partial class TileSpecs
         TileKind.RuleDurations => [TileChart.Line, TileChart.Area, TileChart.Bar, TileChart.Table],
         // Each row against its own usual: a grid of cells is the only way that reads.
         TileKind.Workflows => [TileChart.Heatmap],
-        TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Note => [],
+        TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Coverage or TileKind.Note => [],
         _ => [TileChart.Bar, TileChart.Pie, TileChart.Donut, TileChart.Histogram, TileChart.Table],
     };
 
