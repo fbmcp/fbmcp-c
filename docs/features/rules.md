@@ -46,7 +46,7 @@ The rules of the workflow's latest revision, in config order, with `name`, `kind
 
 ### `GET /api/v1/rules/totals`
 
-From `run_rule_summaries`. One row per rule, and per `day`, `terminal` and `outcome` when `by` names them (comma-separated). Each row: `count` (instances), `runs`, `durations` (`count`, `min`, `avg`, `max`, `p50`, `p95`, `p99` in ms; null without a timed instance), `firstTs`, `lastTs`. A summary row is in `[from, to)` when its instances' starts overlap it, like categories.
+From `run_rule_summaries`. One row per rule, and per `workflow`, `day`, `terminal` and `outcome` when `by` names them (`workflow` is null without it, so two workflows' rules of the same name are added up) (comma-separated). Each row: `count` (instances), `runs`, `durations` (`count`, `min`, `avg`, `max`, `p50`, `p95`, `p99` in ms; null without a timed instance), `firstTs`, `lastTs`. A summary row is in `[from, to)` when its instances' starts overlap it, like categories.
 
 ### `GET /api/v1/rules/histogram`
 

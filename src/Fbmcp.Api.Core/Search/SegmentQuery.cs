@@ -91,7 +91,7 @@ internal sealed class CompiledFilter
         if (Nothing) return "FALSE";
         sql.Append(" AND s.rule = ").Append(P(Filter.Rule, NpgsqlDbType.Varchar));
         if (Filter.RunId is not null) sql.Append(" AND s.run_id = ").Append(P(Filter.RunId, NpgsqlDbType.Char));
-        if (Filter.Workflow is not null) sql.Append(" AND s.workflow = ").Append(P(Filter.Workflow, NpgsqlDbType.Varchar));
+        if (Filter.WorkflowIds is { } workflows) sql.Append(" AND s.workflow = ANY(").Append(P(workflows, NpgsqlDbType.Array | NpgsqlDbType.Varchar)).Append(')');
         if (SourceKeys is not null) sql.Append(" AND s.source_key = ANY(").Append(P(SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');
         if (FromNs is { } from)
         {

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.Core.Search;
 
+/// <summary><c>Workflow</c> may list several ids separated by commas: any of them.</summary>
 internal sealed record CategoryFilter(string? RunId, string? Workflow, string? Name, DateTimeOffset? From, DateTimeOffset? To);
 
 /// <summary>One category value's totals over a range, most matches first.</summary>
@@ -35,7 +36,7 @@ internal sealed class CategoryQueries(FbmcpDbContext db)
                 min(c.first_ts) AS "FirstTs", max(c.last_ts) AS "LastTs"
             FROM run_categories c
             WHERE ({{f.RunId}}::text IS NULL OR c.run_id = {{f.RunId}}::text)
-              AND ({{f.Workflow}}::text IS NULL OR c.workflow = {{f.Workflow}}::text)
+              AND ({{f.Workflow}}::text IS NULL OR c.workflow = ANY(string_to_array({{f.Workflow}}::text, ',')))
               AND ({{f.Name}}::text IS NULL OR c.name = {{f.Name}}::text)
               AND ({{from}}::timestamptz IS NULL OR coalesce(c.last_ts, c.received_at) >= {{from}}::timestamptz)
               AND ({{to}}::timestamptz IS NULL OR coalesce(c.first_ts, c.received_at) < {{to}}::timestamptz)
@@ -58,7 +59,7 @@ internal sealed class CategoryQueries(FbmcpDbContext db)
                 SELECT c.name, c.value, sum(c.matched) AS total
                 FROM run_categories c
                 WHERE ({{f.RunId}}::text IS NULL OR c.run_id = {{f.RunId}}::text)
-                  AND ({{f.Workflow}}::text IS NULL OR c.workflow = {{f.Workflow}}::text)
+                  AND ({{f.Workflow}}::text IS NULL OR c.workflow = ANY(string_to_array({{f.Workflow}}::text, ',')))
                   AND ({{f.Name}}::text IS NULL OR c.name = {{f.Name}}::text)
                   AND ({{from}}::timestamptz IS NULL OR coalesce(c.last_ts, c.received_at) >= {{from}}::timestamptz)
                   AND ({{to}}::timestamptz IS NULL OR coalesce(c.first_ts, c.received_at) < {{to}}::timestamptz)
@@ -75,7 +76,7 @@ internal sealed class CategoryQueries(FbmcpDbContext db)
             FROM run_categories c
             LEFT JOIN ranked r ON r.name = c.name AND r.value = c.value
             WHERE ({{f.RunId}}::text IS NULL OR c.run_id = {{f.RunId}}::text)
-              AND ({{f.Workflow}}::text IS NULL OR c.workflow = {{f.Workflow}}::text)
+              AND ({{f.Workflow}}::text IS NULL OR c.workflow = ANY(string_to_array({{f.Workflow}}::text, ',')))
               AND ({{f.Name}}::text IS NULL OR c.name = {{f.Name}}::text)
               AND ({{from}}::timestamptz IS NULL OR coalesce(c.last_ts, c.received_at) >= {{from}}::timestamptz)
               AND ({{to}}::timestamptz IS NULL OR coalesce(c.first_ts, c.received_at) < {{to}}::timestamptz)

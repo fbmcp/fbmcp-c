@@ -36,6 +36,9 @@ internal sealed class RowHistogramService(SegmentQuery segments)
     public const int MaxBuckets = 2000;
     public const int MaxSeries = 20;
 
+    /// <summary>Split by workflow, the portal asks for every workflow in one request (the Overview heatmap has one row each).</summary>
+    public const int MaxWorkflowSeries = 200;
+
     /// <summary>
     /// The bucket widths, in seconds. A fixed ladder keeps bucket edges the same when the portal pans,
     /// so neighboring requests line up (and cache). Every width divides a day or is a whole number of days.
@@ -146,7 +149,7 @@ internal sealed class RowHistogramService(SegmentQuery segments)
              .Append(" AND r.minute < ").Append(P(toNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint));
         where.Append(" AND r.rule = ").Append(P(f.Rule, NpgsqlDbType.Varchar));
         if (f.RunId is not null) where.Append(" AND r.run_id = ").Append(P(f.RunId, NpgsqlDbType.Char));
-        if (f.Workflow is not null) where.Append(" AND r.workflow = ").Append(P(f.Workflow, NpgsqlDbType.Varchar));
+        if (f.WorkflowIds is { } workflows) where.Append(" AND r.workflow = ANY(").Append(P(workflows, NpgsqlDbType.Array | NpgsqlDbType.Varchar)).Append(')');
         if (cf.SourceKeys is not null) where.Append(" AND r.source_key = ANY(").Append(P(cf.SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');
         string bucket = $"(r.minute * {SegmentFormat.NsPerMinute} - {P(startNs, NpgsqlDbType.Bigint)}) / {P(widthNs, NpgsqlDbType.Bigint)}";
 #pragma warning disable CA2100 // Built from constants and numbered parameters only.

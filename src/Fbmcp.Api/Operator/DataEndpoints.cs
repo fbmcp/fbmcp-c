@@ -29,6 +29,8 @@ internal static class DataEndpoints
         rows.MapGet("/attrs", Attrs).WithName("getRowAttrs");
         rows.MapGet("/{id:long}", GetRow).WithName("getRow");
 
+        api.MapGet("/overview", GetOverview).WithTags("Overview").WithName("getOverview").RequireAuthorization(Policies.Viewer);
+
         RouteGroupBuilder summaries = api.MapGroup("/summaries").WithTags("Summaries").RequireAuthorization(Policies.Viewer);
         summaries.MapGet("", ListSummaries).WithName("listSummaries");
         summaries.MapGet("/totals", Totals).WithName("getSummaryTotals");
@@ -42,6 +44,13 @@ internal static class DataEndpoints
         rules.MapGet("/totals", RuleTotals).WithName("getRuleTotals");
         rules.MapGet("/histogram", RuleHistogram).WithName("getRuleHistogram");
         rules.MapGet("/durations", RuleDurations).WithName("getRuleDurations");
+    }
+
+    /// <summary>All workflows' Overview numbers in one answer; <c>at</c> (default now) is the end of the last 24 hours; <c>workflow</c> limits it to one.</summary>
+    private static async Task<Ok<OverviewDto>> GetOverview(DateTimeOffset? at, string? workflow, OverviewQueries overview, TimeProvider time, CancellationToken ct)
+    {
+        Overview o = await overview.LoadAsync(at ?? time.GetUtcNow(), workflow, ct);
+        return TypedResults.Ok(new OverviewDto(o.At, o.BaselineDays, [.. o.Workflows.Select(OverviewWorkflowDto.From)]));
     }
 
     private static async Task<Ok<PageOf<RunDto>>> ListRuns([AsParameters] RunQuery q, FbmcpDbContext db, CancellationToken ct)
@@ -85,7 +94,6 @@ internal static class DataEndpoints
         if (q.To is null) errors["to"] = ["required"];
         if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
         if (q.Buckets is < 1 or > RowHistogramService.MaxBuckets) errors["buckets"] = [$"1-{RowHistogramService.MaxBuckets}"];
-        if (q.MaxSeries is < 1 or > RowHistogramService.MaxSeries) errors["maxSeries"] = [$"1-{RowHistogramService.MaxSeries}"];
         HistogramSplit? split = q.By switch
         {
             null or "" => HistogramSplit.None,
@@ -96,6 +104,8 @@ internal static class DataEndpoints
             _ => null,
         };
         if (split is null) errors["by"] = ["terminal, workflow, archive, file or empty"];
+        int maxSeries = split == HistogramSplit.Workflow ? RowHistogramService.MaxWorkflowSeries : RowHistogramService.MaxSeries;
+        if (q.MaxSeries is < 1 || q.MaxSeries > maxSeries) errors["maxSeries"] = [$"1-{maxSeries}"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         string etag = cache.ETag(http.Request);
@@ -159,9 +169,10 @@ internal static class DataEndpoints
     {
         string by = q.By ?? "terminal";
         IReadOnlyList<SummaryTotal> totals = await summaries.TotalsAsync(q.ToFilter(),
-            by.Contains("terminal", StringComparison.Ordinal), by.Contains("day", StringComparison.Ordinal), ct);
+            by.Contains("terminal", StringComparison.Ordinal), by.Contains("day", StringComparison.Ordinal), ct,
+            by.Contains("workflow", StringComparison.Ordinal));
         return TypedResults.Ok<IReadOnlyList<SummaryTotalDto>>(totals
-            .Select(t => new SummaryTotalDto(t.Terminal, t.Day, t.Matched, t.Runs, t.FirstTs, t.LastTs)).ToList());
+            .Select(t => new SummaryTotalDto(t.Workflow, t.Terminal, t.Day, t.Matched, t.Runs, t.FirstTs, t.LastTs)).ToList());
     }
 
     /// <summary>The top category values of a range, most matches first (the ranking panel).</summary>
@@ -209,11 +220,11 @@ internal static class DataEndpoints
     {
         var errors = RuleErrors(q, needRange: false);
         string[] by = (q.By ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (by.Any(b => b is not ("day" or "terminal" or "outcome"))) errors["by"] = ["day, terminal, outcome, comma-separated"];
+        if (by.Any(b => b is not ("day" or "terminal" or "outcome" or "workflow"))) errors["by"] = ["workflow, day, terminal, outcome, comma-separated"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
-        IReadOnlyList<RuleTotal> totals = await rules.TotalsAsync(q.ToFilter(), by.Contains("day"), by.Contains("terminal"), by.Contains("outcome"), ct);
+        IReadOnlyList<RuleTotal> totals = await rules.TotalsAsync(q.ToFilter(), by.Contains("day"), by.Contains("terminal"), by.Contains("outcome"), ct, by.Contains("workflow"));
         return TypedResults.Ok<IReadOnlyList<RuleTotalDto>>([.. totals.Select(t => new RuleTotalDto(
-            t.Rule, t.Day, t.Terminal, t.Outcome, t.Count, t.Runs, RuleDurationsDto.From(t.Durations), t.FirstTs, t.LastTs))]);
+            t.Rule, t.Day, t.Terminal, t.Outcome, t.Count, t.Runs, RuleDurationsDto.From(t.Durations), t.FirstTs, t.LastTs, t.Workflow))]);
     }
 
     /// <summary>Instances per time bucket of their first step, split by outcome or terminal.</summary>

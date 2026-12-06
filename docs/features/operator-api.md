@@ -12,6 +12,7 @@ The operator API is the backend of the portal (daph). It lives under `/api/v1/`,
 | Rows | search, one row, histogram, series, numeric attributes | viewer | [row-queries.md](row-queries.md) |
 | Summaries | list, totals | viewer | [summaries.md](summaries.md) |
 | Categories | top values, totals | viewer | [categories.md](categories.md) |
+| Overview | `GET /overview?at=`: every workflow's baseline days, last 24 hours, terminals and rule numbers in one answer (`OverviewQueries.cs`) | viewer | [summaries.md](summaries.md) |
 | Rules | list, totals, histogram, durations | viewer | [rules.md](rules.md) |
 | Agents | list (with online state), read, create, disable, enable | viewer / admin | [auth.md](auth.md) |
 | Credentials | list (prefix only), create (token shown once), revoke | admin | [auth.md](auth.md) |

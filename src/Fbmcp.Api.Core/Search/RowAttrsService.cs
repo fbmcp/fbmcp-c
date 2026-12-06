@@ -68,7 +68,7 @@ internal sealed class RowAttrsService(SegmentQuery segments)
              .Append(" AND r.minute < ").Append(P(toNs / SegmentFormat.NsPerMinute, NpgsqlDbType.Bigint));
         where.Append(" AND r.rule = ").Append(P(f.Rule, NpgsqlDbType.Varchar));
         if (f.RunId is not null) where.Append(" AND r.run_id = ").Append(P(f.RunId, NpgsqlDbType.Char));
-        if (f.Workflow is not null) where.Append(" AND r.workflow = ").Append(P(f.Workflow, NpgsqlDbType.Varchar));
+        if (f.WorkflowIds is { } workflows) where.Append(" AND r.workflow = ANY(").Append(P(workflows, NpgsqlDbType.Array | NpgsqlDbType.Varchar)).Append(')');
         if (cf.SourceKeys is not null) where.Append(" AND r.source_key = ANY(").Append(P(cf.SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');
 #pragma warning disable CA2100 // Built from constants and numbered parameters only.
         cmd.CommandText = $"SELECT r.attr, sum(r.n)::bigint, min(r.vmin), max(r.vmax) FROM row_rollup_num_1m r WHERE {where} GROUP BY r.attr";

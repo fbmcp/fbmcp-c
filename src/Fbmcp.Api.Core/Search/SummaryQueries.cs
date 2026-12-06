@@ -8,7 +8,7 @@ namespace Fbmcp.Api.Core.Search;
 
 internal sealed record SummaryFilter(string? RunId, string? Workflow, string? Terminal, string? ConfigHash, DateTimeOffset? From, DateTimeOffset? To);
 
-internal sealed record SummaryTotal(string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
+internal sealed record SummaryTotal(string? Workflow, string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 
 /// <summary>Summary rows, and totals across runs (docs/features/summaries.md).</summary>
 internal sealed class SummaryQueries(FbmcpDbContext db)
@@ -41,11 +41,11 @@ internal sealed class SummaryQueries(FbmcpDbContext db)
     }
 
     /// <summary>
-    /// Matches per terminal, per day, or both. The day is the day the events happened: the summary's own
+    /// Matches per workflow, terminal, day, or any mix. The day is the day the events happened: the summary's own
     /// <c>day</c> group column (fbmcp-w's default groupBy has it). Summaries without one, or with an empty one
     /// (a terminal with nothing found), have no day. Grouped in the database, so only the totals are read.
     /// </summary>
-    public async Task<IReadOnlyList<SummaryTotal>> TotalsAsync(SummaryFilter f, bool byTerminal, bool byDay, CancellationToken ct)
+    public async Task<IReadOnlyList<SummaryTotal>> TotalsAsync(SummaryFilter f, bool byTerminal, bool byDay, CancellationToken ct, bool byWorkflow = false)
     {
         ArgumentNullException.ThrowIfNull(f);
         DateTimeOffset? from = f.From?.ToUniversalTime(), to = f.To?.ToUniversalTime();
@@ -53,6 +53,7 @@ internal sealed class SummaryQueries(FbmcpDbContext db)
         List<TotalRow> rows = await db.Database.SqlQuery<TotalRow>($$"""
             SELECT * FROM (
             SELECT
+                CASE WHEN {{byWorkflow}} THEN s.workflow END AS "Workflow",
                 CASE WHEN {{byTerminal}} THEN s.terminal END AS "Terminal",
                 CASE WHEN {{byDay}} AND s.group_values->>'day' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
                      THEN s.group_values->>'day' END AS "Day",
@@ -67,16 +68,16 @@ internal sealed class SummaryQueries(FbmcpDbContext db)
               AND ({{f.ConfigHash}}::text IS NULL OR s.config_hash = {{f.ConfigHash}}::text)
               AND ({{from}}::timestamptz IS NULL OR coalesce(s.last_ts, s.received_at) >= {{from}}::timestamptz)
               AND ({{to}}::timestamptz IS NULL OR coalesce(s.first_ts, s.received_at) < {{to}}::timestamptz)
-            GROUP BY 1, 2
+            GROUP BY 1, 2, 3
             ) t
-            ORDER BY t."Day" NULLS FIRST, t."Terminal" COLLATE "C" NULLS FIRST
+            ORDER BY t."Day" NULLS FIRST, t."Workflow" COLLATE "C" NULLS FIRST, t."Terminal" COLLATE "C" NULLS FIRST
             """).ToListAsync(ct);
-        return rows.Select(r => new SummaryTotal(r.Terminal, ParseDay(r.Day), r.Matched, r.Runs, r.FirstTs, r.LastTs)).ToList();
+        return rows.Select(r => new SummaryTotal(r.Workflow, r.Terminal, ParseDay(r.Day), r.Matched, r.Runs, r.FirstTs, r.LastTs)).ToList();
     }
 
     private static DateOnly? ParseDay(string? day) =>
         DateOnly.TryParseExact(day, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out DateOnly d) ? d : null;
 
-    private sealed record TotalRow(string? Terminal, string? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
+    private sealed record TotalRow(string? Workflow, string? Terminal, string? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 }

@@ -145,6 +145,17 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Null(other["key"]);
         Assert.Equal(4, other["total"]!.GetValue<long>());
 
+        // Several workflows, separated by commas, match any of them.
+        JsonObject some = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/histogram?{range}&by=terminal&workflow=nothing-here,wf-rows"))!;
+        Assert.Equal(4, some["total"]!.GetValue<long>());
+        JsonObject none = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/histogram?{range}&by=terminal&workflow=nothing-here,nor-here"))!;
+        Assert.Equal(0, none["total"]!.GetValue<long>());
+
+        // Terminals stop at 20 series; split by workflow, every workflow can have its own (up to 200).
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/histogram?{range}&by=terminal&maxSeries=21")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync($"/api/v1/rows/histogram?{range}&by=workflow&maxSeries=200")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/histogram?{range}&by=workflow&maxSeries=201")).StatusCode);
+
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/histogram?runId={runId}")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rows/histogram?{range}&by=colour")).StatusCode);
     }
@@ -325,6 +336,45 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.True(t1["runs"]!.GetValue<int>() >= 2);
         // A summary not grouped by day has no day.
         Assert.Contains(both, t => t!["terminal"].S() == "T3" && t["day"] is null);
+
+        // All workflows in one request: one row per workflow and day, with the workflow named.
+        JsonArray byWorkflow = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/summaries/totals?runId={run1}&by=workflow,day"))!;
+        Assert.All(byWorkflow, t => Assert.Equal("wf-rows", t!["workflow"].S()));
+        Assert.Contains(byWorkflow, t => t!["day"]?.GetValue<string>() == "2026-11-29" && t["matched"]!.GetValue<long>() == 6);
+    }
+
+    [Fact]
+    public async Task Overview_gives_every_workflow_its_baseline_days_and_terminals()
+    {
+        using HttpClient a = await api.AgentClient("ov-a");
+        await Helpers.CreateWorkflow(a, "wf-ov");
+        string runId = NewRun();
+        static JsonObject OnDay(string runId, string terminal, string day, long matched)
+        {
+            JsonObject s = Rows.Summary("ov-a", runId, terminal, matched);
+            s["workflow"] = "wf-ov";
+            s["day"] = day;
+            s["first_ts"] = $"{day}T08:00:00Z";
+            s["last_ts"] = $"{day}T09:00:00Z";
+            return s;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/summaries", Rows.Batch(0,
+            OnDay(runId, "T1", "2026-11-27", 4), OnDay(runId, "T1", "2026-11-28", 6), OnDay(runId, "T2", "2026-11-28", 2),
+            OnDay(runId, "T1", "2026-11-30", 50)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonObject overview = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/overview?at=2026-11-30T12:00:00Z"))!;
+        Assert.Equal(14, overview["baselineDays"]!.GetValue<int>());
+        JsonObject wf = overview["workflows"]!.AsArray().Select(w => w!.AsObject()).Single(w => w["workflow"].S() == "wf-ov");
+        // Whole days before today only: the 30th is today, so it is not a baseline day.
+        Assert.Equal(["2026-11-27:4", "2026-11-28:8"],
+            wf["days"]!.AsArray().Select(d => $"{d!["day"].S()}:{d["matched"]!.GetValue<long>()}"));
+        Assert.Equal(["T1:10", "T2:2"],
+            wf["terminalBaseline"]!.AsArray().OrderBy(t => t!["terminal"].S()).Select(t => $"{t!["terminal"].S()}:{t["count"]!.GetValue<long>()}"));
+        Assert.StartsWith("2026-11-30T09:00:00", wf["lastTs"].S());
+
+        JsonObject one = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/overview?at=2026-11-30T12:00:00Z&workflow=wf-ov"))!;
+        Assert.Equal(["wf-ov"], one["workflows"]!.AsArray().Select(w => w!["workflow"].S()));
     }
 
     [Fact]
@@ -394,6 +444,11 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         using HttpClient viewer = api.PortalClient("viewer");
         JsonArray totals = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/categories?workflow=wf-rows&name=exception"))!;
         Assert.Contains(totals, t => t!["value"].S() == "System.TimeoutException" && t["matched"]!.GetValue<long>() >= 5);
+
+        // Several workflows, separated by commas, match any of them.
+        JsonArray some = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/categories?workflow=nothing-here,wf-rows&name=exception"))!;
+        Assert.Equal(totals.Count, some.Count);
+        Assert.Empty((await viewer.GetFromJsonAsync<JsonArray>("/api/v1/categories?workflow=nothing-here,nor-here&name=exception"))!);
     }
 
     [Fact]

@@ -306,7 +306,7 @@ internal sealed record SummaryQuery : PageQuery
     public SummaryFilter ToFilter() => new(RunId, Workflow, Terminal, ConfigHash, From, To);
 }
 
-internal sealed record SummaryTotalDto(string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
+internal sealed record SummaryTotalDto(string? Workflow, string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 
 internal sealed record CategoryQuery : PageQuery
 {
@@ -393,7 +393,7 @@ internal sealed record RuleDurationsDto(long Count, long? Min, double? Avg, long
 
 internal sealed record RuleTotalDto(
     string Rule, DateOnly? Day, string? Terminal, string? Outcome, long Count, int Runs, RuleDurationsDto Durations,
-    DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
+    DateTimeOffset? FirstTs, DateTimeOffset? LastTs, string? Workflow);
 
 /// <summary>Point i covers [start + i × bucketSeconds, start + (i + 1) × bucketSeconds).</summary>
 internal sealed record RuleDurationSeriesDto(DateTimeOffset Start, long BucketSeconds, int Buckets, IReadOnlyList<RuleDurationsDto> Points);
@@ -470,3 +470,28 @@ internal sealed record DashboardDto(
 internal sealed record SaveDashboardRequest(
     string? Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile>? Tiles, Fbmcp.Api.Core.Dashboards.DashboardFilters? Filters = null,
     Fbmcp.Api.Core.Dashboards.DashboardVisibility? Visibility = null);
+
+internal sealed record OverviewDayDto(DateOnly Day, long Matched);
+
+internal sealed record OverviewTerminalDto(string Terminal, long Count);
+
+/// <summary>One rule's flows in one window; failures is failed plus timed out, timed the flows with a duration.</summary>
+internal sealed record OverviewRuleWindowDto(long Count, long Completed, long Failures, long Failed, long Timed, long? P95);
+
+internal sealed record OverviewRuleDto(string Rule, string? Kind, OverviewRuleWindowDto Last24h, OverviewRuleWindowDto Baseline);
+
+internal sealed record OverviewWorkflowDto(
+    string Workflow, string? Description, IReadOnlyList<OverviewDayDto> Days, DateTimeOffset? LastTs, long Last24h,
+    IReadOnlyList<OverviewTerminalDto> Terminals24h, IReadOnlyList<OverviewTerminalDto> TerminalBaseline, IReadOnlyList<OverviewRuleDto> Rules)
+{
+    public static OverviewWorkflowDto From(OverviewWorkflow w) => new(
+        w.Workflow, w.Description, [.. w.Days.Select(d => new OverviewDayDto(d.Day, d.Matched))], w.LastTs, w.Last24h,
+        [.. w.Terminals24h.Select(t => new OverviewTerminalDto(t.Terminal, t.Count))],
+        [.. w.TerminalBaseline.Select(t => new OverviewTerminalDto(t.Terminal, t.Count))],
+        [.. w.Rules.Select(r => new OverviewRuleDto(r.Rule, r.Kind, Window(r.Last24h), Window(r.Baseline)))]);
+
+    private static OverviewRuleWindowDto Window(OverviewRuleWindow w) => new(w.Count, w.Completed, w.Failures, w.Failed, w.Timed, w.P95);
+}
+
+/// <summary>Every workflow's numbers for the Overview: the last 24 hours before <c>at</c> against the baseline days.</summary>
+internal sealed record OverviewDto(DateTimeOffset At, int BaselineDays, IReadOnlyList<OverviewWorkflowDto> Workflows);

@@ -10,7 +10,11 @@ namespace Fbmcp.Api.Core.Search;
 internal sealed record RowFilter
 {
     public string? RunId { get; init; }
+    /// <summary>One workflow id, or several separated by commas (any of them).</summary>
     public string? Workflow { get; init; }
+
+    /// <summary>The ids of <see cref="Workflow"/>; null for no workflow filter.</summary>
+    public string[]? WorkflowIds => Workflow?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     public string? Terminal { get; init; }
     public string? Archive { get; init; }
     public string? File { get; init; }

@@ -220,6 +220,12 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         JsonObject only = Assert.Single(byTerminalDay)!.AsObject();
         Assert.Equal(("T2", "2026-11-30", 1L), (only["terminal"].S(), only["day"].S(), only["count"]!.GetValue<long>()));
 
+        // Without by=workflow the rows carry no workflow; with it, every row names its workflow.
+        Assert.Null(t["workflow"]);
+        JsonArray byWorkflow = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/rules/totals?runId={runId}&by=workflow,outcome"))!;
+        Assert.Equal(3, byWorkflow.Count);
+        Assert.All(byWorkflow, x => Assert.False(string.IsNullOrEmpty(x!["workflow"].S())));
+
         JsonArray outside = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/rules/totals?runId={runId}&from=2026-12-01T00:00:00Z"))!;
         Assert.Empty(outside);
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/v1/rules/totals?by=file")).StatusCode);
@@ -288,5 +294,67 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
             pay["steps"]!.AsArray().Select(x => $"{x!["name"].S()}:{x["mode"].S()}"));
         JsonObject door = rules[1]!.AsObject();
         Assert.Equal(("duration", false), (door["kind"].S(), door["hasResults"]!.GetValue<bool>()));
+    }
+
+    private static JsonObject OverviewSummary(string agent, string runId, string workflow, string outcome, string terminal, long count,
+        string day, long firstTs, params long[] durations)
+    {
+        JsonObject s = Summary(agent, runId, outcome, terminal, count, durations);
+        s["workflow"] = workflow;
+        s["day"] = day;
+        s["first_ts"] = firstTs;
+        s["last_ts"] = firstTs + 600 * Second;
+        return s;
+    }
+
+    [Fact]
+    public async Task The_overview_gives_the_last_24_hours_terminals_and_rule_numbers_of_a_workflow()
+    {
+        const string agent = "ov-rules", workflow = "wf-ov-rules";
+        using HttpClient a = await api.AgentClient(agent);
+        JsonObject config = Helpers.Workflow(workflow);
+        config["schemaVersion"] = 3;
+        config["rules"] = JsonNode.Parse("""
+            { "entries": [ { "name": "pay", "kind": "sequence", "steps": [ { "name": "start", "filter": { "contains": "S" } }, { "name": "end", "filter": { "contains": "E" } } ] } ] }
+            """);
+        using (var req = new HttpRequestMessage(HttpMethod.Put, $"/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) })
+        {
+            req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+            using HttpResponseMessage put = await a.SendAsync(req);
+            Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        }
+        string runId = NewRun();
+        JsonObject Row(string terminal, int line, long ts)
+        {
+            JsonObject r = Rows.Detail(agent, runId, "x", terminal: terminal, line: line, ts: ts);
+            r["workflow"] = workflow;
+            return r;
+        }
+        // Three rows in the 24 hours before 2026-11-30T12:00:00Z, one two days earlier.
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0,
+            Row("T1", 1, At10), Row("T1", 2, At10 + 60 * Second), Row("T2", 3, At10 + 120 * Second), Row("T1", 4, At10 - 2 * 86400 * Second)))).StatusCode);
+        // Rule summaries: the last 24 hours (completed 2, failed 1, timeout 4) and a baseline day (10 completed).
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rules", Rows.Batch(0,
+            OverviewSummary(agent, runId, workflow, "completed", "T1", 2, "2026-11-30", At10, 1000, 3000),
+            OverviewSummary(agent, runId, workflow, "failed", "T2", 1, "2026-11-30", At10, 2000),
+            OverviewSummary(agent, runId, workflow, "timeout", "T2", 4, "2026-11-30", At10),
+            OverviewSummary(agent, runId, workflow, "completed", "T1", 10, "2026-11-28", At10 - 2 * 86400 * Second, 500, 500, 500, 500, 500, 500, 500, 500, 500, 500)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonObject overview = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/overview?at=2026-11-30T12:00:00Z&workflow={workflow}"))!;
+        JsonObject wf = Assert.Single(overview["workflows"]!.AsArray())!.AsObject();
+        Assert.Equal(3, wf["last24h"]!.GetValue<long>());
+        Assert.Equal(["T1:2", "T2:1"], wf["terminals24h"]!.AsArray().Select(t => $"{t!["terminal"].S()}:{t["count"]}"));
+
+        JsonObject pay = Assert.Single(wf["rules"]!.AsArray())!.AsObject();
+        Assert.Equal(("pay", "sequence"), (pay["rule"].S(), pay["kind"].S()));
+        JsonObject day = pay["last24h"]!.AsObject();
+        Assert.Equal((7L, 2L, 5L, 1L, 3L), (day["count"]!.GetValue<long>(), day["completed"]!.GetValue<long>(), day["failures"]!.GetValue<long>(),
+            day["failed"]!.GetValue<long>(), day["timed"]!.GetValue<long>()));
+        Assert.InRange(day["p95"]!.GetValue<long>(), 2900, 3000);
+        JsonObject baseline = pay["baseline"]!.AsObject();
+        Assert.Equal((10L, 10L, 0L, 10L), (baseline["count"]!.GetValue<long>(), baseline["completed"]!.GetValue<long>(),
+            baseline["failures"]!.GetValue<long>(), baseline["timed"]!.GetValue<long>()));
+        Assert.InRange(baseline["p95"]!.GetValue<long>(), 490, 510);
     }
 }

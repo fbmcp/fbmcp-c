@@ -46,7 +46,7 @@ Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, 
 | `attribute` | `GET /rows/series` |
 | `ruleOutcomes` | `GET /rules/totals?by=day,outcome` for 3 days or more, `GET /rules/histogram?by=outcome` for less |
 | `ruleDurations` | `GET /rules/durations` (p50, p95 and p99 per bucket) |
-| `workflows` | Every workflow as one row of cells over time, each cell against that workflow's own usual, the most unusual first: `GET /summaries/totals?by=day` per workflow for 3 days or more, `GET /rows/histogram` per workflow for less (and the same buckets the day before) |
+| `workflows` | Every workflow as one row of cells over time, each cell against that workflow's own usual, the most unusual first: `GET /summaries/totals?by=workflow,day` for 3 days or more, `GET /rows/histogram?by=workflow` for less, one request for all workflows (and the same buckets the day before) |
 | `attention` | What needs attention in the last 24 hours, worst first, like the portal's Overview: `GET /summaries/totals`, `GET /rows/histogram`, `GET /rules/totals`, `GET /agents`, `GET /work` |
 | `runs` | The newest runs and their status: `GET /work` |
 | `agents` | The agents, online or not: `GET /agents` |

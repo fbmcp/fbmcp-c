@@ -6,7 +6,7 @@ The portal reads matched rows four ways. All take the same filters and read the 
 
 | Parameter | Matches |
 |---|---|
-| `runId`, `workflow` | Exact. |
+| `runId`, `workflow` | Exact. `workflow` may list several ids separated by commas: any of them. |
 | `terminal`, `archive`, `file` | Exact, looked up in `sources` first. |
 | `from`, `to` | Event time, `[from, to)`. Rows without a time never match a time range. |
 | `text` | Text the raw line contains, ignoring case. |
@@ -34,7 +34,7 @@ Rows counted per time bucket. `from` and `to` are required.
 |---|---|
 | `buckets` | At most this many buckets (1 to 2000, default 200). |
 | `by` | Split into series by `terminal`, `workflow`, `archive` or `file`, or none. |
-| `maxSeries` | 1 to 20 (default 8). Smaller series are added up into one series with a null key. |
+| `maxSeries` | 1 to 20 (default 8), or 1 to 200 with `by=workflow`, so a portal can ask for every workflow at once. Smaller series are added up into one series with a null key. |
 
 The bucket width is the narrowest step of a fixed ladder (1 s, 2 s, 5 s, ... 1 day, 2 days, 7 days) that fits, and bucket edges are aligned to the Unix epoch (`RowHistogramService.cs:43`). Example answer:
 

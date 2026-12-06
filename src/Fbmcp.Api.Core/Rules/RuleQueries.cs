@@ -35,7 +35,7 @@ internal sealed record RuleDurations(long Count, long? Min, double? Avg, long? M
 /// <summary>Rule instances of one group (rule, and day, terminal and outcome when split by them).</summary>
 internal sealed record RuleTotal(
     string Rule, DateOnly? Day, string? Terminal, string? Outcome, long Count, int Runs, RuleDurations Durations,
-    DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
+    DateTimeOffset? FirstTs, DateTimeOffset? LastTs, string? Workflow = null);
 
 /// <summary>Duration statistics per time bucket; bucket <c>i</c> covers [Start + i × BucketSeconds, …).</summary>
 internal sealed record RuleDurationSeries(DateTimeOffset Start, long BucketSeconds, int Buckets, IReadOnlyList<RuleDurations> Points);
@@ -126,12 +126,13 @@ internal sealed class RuleQueries(FbmcpDbContext db)
     /// Instances per rule, and per day, terminal and outcome when asked, from the rule summaries. A summary row is in
     /// the range when its instances' starts (first_ts to last_ts) overlap it.
     /// </summary>
-    public async Task<IReadOnlyList<RuleTotal>> TotalsAsync(RuleFilter f, bool byDay, bool byTerminal, bool byOutcome, CancellationToken ct)
+    public async Task<IReadOnlyList<RuleTotal>> TotalsAsync(RuleFilter f, bool byDay, bool byTerminal, bool byOutcome, CancellationToken ct, bool byWorkflow = false)
     {
         DateTimeOffset? from = f.From?.ToUniversalTime(), to = f.To?.ToUniversalTime();
         List<TotalRow> rows = await db.Database.SqlQuery<TotalRow>($$"""
             SELECT
                 s.rule AS "Rule",
+                CASE WHEN {{byWorkflow}} THEN s.workflow END AS "Workflow",
                 CASE WHEN {{byDay}} THEN s.day END AS "Day",
                 CASE WHEN {{byTerminal}} THEN s.terminal END AS "Terminal",
                 CASE WHEN {{byOutcome}} THEN s.outcome END AS "Outcome",
@@ -151,11 +152,11 @@ internal sealed class RuleQueries(FbmcpDbContext db)
               AND ({{f.Outcome}}::text IS NULL OR s.outcome = {{f.Outcome}}::text)
               AND ({{from}}::timestamptz IS NULL OR coalesce(s.last_ts, s.received_at) >= {{from}}::timestamptz)
               AND ({{to}}::timestamptz IS NULL OR coalesce(s.first_ts, s.received_at) < {{to}}::timestamptz)
-            GROUP BY 1, 2, 3, 4
-            ORDER BY 1, 2 NULLS FIRST, 3 NULLS FIRST, 4 NULLS FIRST
+            GROUP BY 1, 2, 3, 4, 5
+            ORDER BY 2 NULLS FIRST, 1, 3 NULLS FIRST, 4 NULLS FIRST, 5 NULLS FIRST
             """).ToListAsync(ct);
         return [.. rows.Select(r => new RuleTotal(r.Rule, ParseDay(r.Day), r.Terminal, r.Outcome, r.Count, r.Runs,
-            Durations(r.DurCount, r.DurSum, r.DurMin, r.DurMax, r.Sketches), r.FirstTs, r.LastTs))];
+            Durations(r.DurCount, r.DurSum, r.DurMin, r.DurMax, r.Sketches), r.FirstTs, r.LastTs, r.Workflow))];
     }
 
     /// <summary>
@@ -274,7 +275,7 @@ internal sealed class RuleQueries(FbmcpDbContext db)
     private sealed record WorkflowRule(string Workflow, string Rule);
 
     private sealed record TotalRow(
-        string Rule, string? Day, string? Terminal, string? Outcome, long Count, int Runs, long DurCount, long DurSum,
+        string Rule, string? Workflow, string? Day, string? Terminal, string? Outcome, long Count, int Runs, long DurCount, long DurSum,
         long? DurMin, long? DurMax, string? Sketches, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 
     private sealed record BucketCount(int Bucket, string? Key, long Count);

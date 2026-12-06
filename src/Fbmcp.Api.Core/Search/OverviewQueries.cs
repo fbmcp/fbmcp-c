@@ -1,0 +1,92 @@
+// Copyright (c) 2026 Ioannis Brant-Ioannidis
+// SPDX-License-Identifier: MIT
+
+using Fbmcp.Api.Core.Rules;
+using Fbmcp.Api.Data;
+using Microsoft.EntityFrameworkCore;
+
+namespace Fbmcp.Api.Core.Search;
+
+internal sealed record OverviewDay(DateOnly Day, long Matched);
+
+internal sealed record OverviewTerminal(string Terminal, long Count);
+
+/// <summary>One rule's flows in one window; <c>Failures</c> is failed plus timed out, <c>Timed</c> the flows with a duration.</summary>
+internal sealed record OverviewRuleWindow(long Count, long Completed, long Failures, long Failed, long Timed, long? P95);
+
+internal sealed record OverviewRule(string Rule, string? Kind, OverviewRuleWindow Last24h, OverviewRuleWindow Baseline);
+
+internal sealed record OverviewWorkflow(
+    string Workflow, string? Description, IReadOnlyList<OverviewDay> Days, DateTimeOffset? LastTs, long Last24h,
+    IReadOnlyList<OverviewTerminal> Terminals24h, IReadOnlyList<OverviewTerminal> TerminalBaseline, IReadOnlyList<OverviewRule> Rules);
+
+internal sealed record Overview(DateTimeOffset At, int BaselineDays, IReadOnlyList<OverviewWorkflow> Workflows);
+
+/// <summary>
+/// Every workflow's Overview numbers in one answer (docs/features/overview.md): the last 24 hours against the baseline
+/// days (the whole UTC days before today), per terminal and per rule. The portal compares them; the thresholds stay there.
+/// The queries are the ones behind /summaries/totals, /rows/histogram and /rules/totals, run in this process.
+/// </summary>
+internal sealed class OverviewQueries(FbmcpDbContext db, SummaryQueries summaries, RowHistogramService histograms, RuleQueries rules)
+{
+    public const int BaselineDays = 14;
+    private const int MaxTerminals = 20;
+
+    public async Task<Overview> LoadAsync(DateTimeOffset at, string? only, CancellationToken ct)
+    {
+        at = at.ToUniversalTime();
+        DateTimeOffset today = new(at.Year, at.Month, at.Day, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset baseFrom = today.AddDays(-BaselineDays), dayFrom = at.AddDays(-1);
+
+        List<Workflow> workflows = await db.Workflows.AsNoTracking().Where(w => w.LatestRevision > 0 && (only == null || w.Id == only)).OrderBy(w => w.Id).ToListAsync(ct);
+        // Two requests' worth for all workflows, not one per workflow.
+        IReadOnlyList<SummaryTotal> days = await summaries.TotalsAsync(
+            new SummaryFilter(null, only, null, null, baseFrom, at), false, true, ct, byWorkflow: true);
+        IReadOnlyList<SummaryTotal> terminalBase = await summaries.TotalsAsync(
+            new SummaryFilter(null, only, null, null, baseFrom, today), true, false, ct, byWorkflow: true);
+        ILookup<string, RuleInfo> configured = (await rules.ListAsync(only, ct)).Where(r => r.InConfig).ToLookup(r => r.Workflow);
+
+        var result = new List<OverviewWorkflow>();
+        foreach (Workflow w in workflows)
+        {
+            RowHistogram h = await histograms.CountAsync(
+                new RowFilter { Workflow = w.Id, From = dayFrom, To = at }, 1, HistogramSplit.Terminal, MaxTerminals, ct);
+            List<OverviewRule> ruleNumbers = [];
+            RuleInfo[] infos = [.. configured[w.Id]];
+            if (infos.Length > 0) ruleNumbers = await RulesAsync(w.Id, infos, baseFrom, today, dayFrom, at, ct);
+
+            SummaryTotal[] mine = [.. days.Where(d => d.Workflow == w.Id)];
+            result.Add(new OverviewWorkflow(
+                w.Id, w.Description,
+                [.. mine.Where(d => d.Day is { } day && day < DateOnly.FromDateTime(today.UtcDateTime))
+                    .OrderBy(d => d.Day).Select(d => new OverviewDay(d.Day!.Value, d.Matched))],
+                mine.Max(d => d.LastTs), h.Total,
+                [.. h.Series.Where(s => s.Key is not null).Select(s => new OverviewTerminal(s.Key!, s.Total)).OrderByDescending(t => t.Count)],
+                [.. terminalBase.Where(t => t.Workflow == w.Id && t.Terminal is not null).Select(t => new OverviewTerminal(t.Terminal!, t.Matched))],
+                ruleNumbers));
+        }
+        return new Overview(at, BaselineDays, result);
+    }
+
+    private async Task<List<OverviewRule>> RulesAsync(
+        string workflow, RuleInfo[] infos, DateTimeOffset baseFrom, DateTimeOffset baseTo, DateTimeOffset dayFrom, DateTimeOffset dayTo, CancellationToken ct)
+    {
+        RuleFilter F(DateTimeOffset from, DateTimeOffset to) => new(workflow, null, null, null, null, from, to);
+        IReadOnlyList<RuleTotal> dayPlain = await rules.TotalsAsync(F(dayFrom, dayTo), false, false, false, ct);
+        IReadOnlyList<RuleTotal> dayOut = await rules.TotalsAsync(F(dayFrom, dayTo), false, false, true, ct);
+        IReadOnlyList<RuleTotal> basePlain = await rules.TotalsAsync(F(baseFrom, baseTo), false, false, false, ct);
+        IReadOnlyList<RuleTotal> baseOut = await rules.TotalsAsync(F(baseFrom, baseTo), false, false, true, ct);
+        return [.. dayPlain.Concat(basePlain).Select(t => t.Rule).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
+            .Where(name => infos.Any(i => i.Name == name))
+            .Select(name => new OverviewRule(name, infos.First(i => i.Name == name).Kind,
+                Window(name, dayPlain, dayOut), Window(name, basePlain, baseOut)))];
+    }
+
+    private static OverviewRuleWindow Window(string name, IReadOnlyList<RuleTotal> plain, IReadOnlyList<RuleTotal> byOutcome)
+    {
+        RuleTotal? p = plain.FirstOrDefault(t => t.Rule == name);
+        long Of(string outcome) => byOutcome.Where(t => t.Rule == name && t.Outcome == outcome).Sum(t => t.Count);
+        long failed = Of(RuleOutcomes.Failed), failures = failed + Of(RuleOutcomes.Timeout);
+        return new OverviewRuleWindow(p?.Count ?? 0, Of(RuleOutcomes.Completed), failures, failed, p?.Durations.Count ?? 0, p?.Durations.P95);
+    }
+}

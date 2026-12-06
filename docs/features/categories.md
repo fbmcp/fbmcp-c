@@ -37,7 +37,7 @@ A row needs a `name` and a non-empty `value`; otherwise the whole request is ref
 
 ## Reading (role `viewer`)
 
-- `GET /api/v1/categories`: the top category values over a range, most matches first. Filters: `runId`, `workflow`, `name`, `from`, `to`, `max` (1-100, default 20).
+- `GET /api/v1/categories`: the top category values over a range, most matches first. Filters: `runId`, `workflow` (one id, or several separated by commas: any of them), `name`, `from`, `to`, `max` (1-100, default 20).
 - `GET /api/v1/categories/totals?by=day`: `matched` added up per value, per day, or both. `maxSeries` (1-20, default 8) is the most values that get their own series; everything else is added up into one `other` row with a null `name` and `value` (`CategoryQueries.cs:53`).
 
 Time rules are the same as for summaries ([summaries.md](summaries.md)):
