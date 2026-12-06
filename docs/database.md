@@ -23,7 +23,9 @@ Migrations: `Initial` (every table, the triggers, and the old `report_rows`), `S
 | `audit_chains` | agent | `verified_through_seq`, `last_hash`, and the `broken_*` columns. |
 | `portal_actions` | change by a portal user | Who did what to which target. Append-only. |
 | `licenses` | product (`fbmcp-c`, `daph`) | The license an admin uploaded: `token`, `jti`, `customer`, `expires_at` (null: perpetual). See `docs/features/licensing.md`. |
-| `dashboards` | dashboard of one user | Tiles (jsonb tile specs) of the user `owner_id`, private or shared read-only with everyone (`visibility`). See `docs/features/dashboards.md`. |
+| `dashboards` | dashboard of one user | Tiles (jsonb tile specs) of the user `owner_id`, private, shared read-only with everyone (`visibility`), or shared with named users (`dashboard_shares`, who may view or edit). See `docs/features/dashboards.md`. |
+| `dashboard_shares` | (dashboard, user) | Who a dashboard is shared with by name, `access` `view` or `edit`. Deleted with the dashboard. |
+| `portal_users` | portal user | `name`, `last_seen_at`: users who have signed in, so a dashboard can be shared with them by name. |
 | `license_state` | key (`clock`) | `high_water`: the latest time the server has seen, against a clock set back. |
 | `sources` | (terminal, archive, inner archive, file) | `source_key` identity; text columns `COLLATE "C"`. |
 | `row_segments` | segment of up to 1,000 rows | Partitioned by `event_day`. See below. |

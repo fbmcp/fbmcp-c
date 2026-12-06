@@ -76,26 +76,40 @@ A chart that does not fit the kind is a 400 that names the charts that do.
 
 | Call | Does |
 |---|---|
-| `GET /api/v1/dashboards` | The user's own dashboards (oldest first), then those others share (oldest first) |
+| `GET /api/v1/dashboards` | The user's own dashboards (oldest first), then those shared with them by name or with everyone (oldest first) |
 | `POST /api/v1/dashboards` | Creates one: `{title, tiles, filters, visibility}` (`filters` and `visibility` optional). 201 with an `ETag`. 409 past 50 dashboards |
-| `GET /api/v1/dashboards/{id}` | One of the user's dashboards, or one shared with everyone, with an `ETag` |
-| `PUT /api/v1/dashboards/{id}` | Replaces the title, tiles, filters (left out: none) and visibility (left out: private). With `If-Match`, 412 when it changed since. Another user's shared dashboard: 403 |
-| `DELETE /api/v1/dashboards/{id}` | Deletes it. Another user's shared dashboard: 403 |
+| `GET /api/v1/dashboards/{id}` | One of the user's dashboards, or one shared with them, with an `ETag` |
+| `PUT /api/v1/dashboards/{id}` | Replaces the title, tiles, filters (left out: none) and visibility (left out: private). With `If-Match`, 412 when it changed since. The owner changes all of it; a user with edit access changes the title, tiles and filters (not the visibility). A dashboard someone can only read: 403 |
+| `DELETE /api/v1/dashboards/{id}` | Deletes it, with its shares. Owner only: for anyone who can only read or edit it, 403 |
+| `GET /api/v1/dashboards/{id}/shares` | The users it is shared with: `[{userId, name, access}]`. Owner only: 403 for others who can read it, 404 otherwise |
+| `PUT /api/v1/dashboards/{id}/shares` | Replaces them: `{shares: [{userId, access}]}`, `access` is `view` or `edit`, at most 50. Owner only. 400 for a user who never signed in, the owner, a duplicate or another access |
+| `GET /api/v1/users?q=` | Users who have signed in to the portal, whose name contains `q`: `[{userId, name}]`, 20 at most, never the caller |
 | `POST /api/v1/tiles/check` | Checks one spec. 200 with the spec and its defaults, or 400 with the wrong fields |
 
 - A tile is `{id, width, spec}`: `id` is 1-64 letters, digits, `_` or `-`, unique in the dashboard; `width` is 1-12 columns of a 12-column grid (3 = a quarter, 4 = a third, 6 = a half, 12 = the whole row); `height` is 4-24 rows of 40 px, or null for as tall as the tile's content. At most 24 tiles. Widths saved before the 12-column grid were multiplied by 4 (migration `DashboardGrid12`).
 - Another user's private dashboard is a 404, never a 403.
 - Errors are field paths, for example `tiles[1].spec.range`. The text says what the field takes, so a model can fix it.
-- Dashboard changes are not written to `portal_actions`: they change only the user's own view.
+- Dashboard changes are not written to `portal_actions`: they change only the user's own view. Sharing changes are (see Sharing).
 
 ## Sharing
 
-`visibility` is `private` (the default: only the owner sees it) or `everyone` (every signed-in user may read it).
-Only the owner changes, shares, stops sharing or deletes a dashboard; for anyone else those calls are a 403. Each
-dashboard in a response says whether it is the caller's own (`mine`) and whose it is (`ownerName`, the owner's user
-name when they last saved it). The 50-dashboard limit counts only the user's own.
+A dashboard is private to its owner until the owner shares it, in either or both of two ways:
 
-Others read a shared dashboard's tiles with their own token, so each sees only the data they may read.
+- **With named users**, each as `view` (read) or `edit` (read, and change the title, tiles and filters). `PUT .../shares`
+  replaces the list. The users come from `GET /users`: everyone who has signed in to the portal (`portal_users`, written
+  by `GET /me`, which the portal calls at sign-in), so someone who never signed in cannot be picked.
+- **With everyone**: `visibility: everyone`, every signed-in user reads it.
+
+Only the owner shares, stops sharing or deletes a dashboard, and only the owner changes `visibility` or the shares; a user
+with edit access who sends a different `visibility` keeps the stored one, and the owner's name does not change when they
+save. Someone with both a named share and `everyone` gets the named access, so `edit` beats the read-only default. A
+dashboard in a response says what the caller may do (`access`: `owner`, `edit` or `view`), whether it is theirs (`mine`),
+whose it is (`ownerName`, the owner's name when they last saved it), and, for the owner, how many users it is shared with
+(`sharedWith`). Sharing changes are written to `portal_actions` (`dashboard.shared`). The 50-dashboard limit counts only
+the user's own.
+
+Others read a shared dashboard's tiles with their own token, so each sees only the data they may read. Two people saving at
+once is the usual `If-Match` case: the second gets a 412.
 
 ## Filters
 
@@ -112,3 +126,5 @@ tiles' specs stay as saved (daph: `docs/features/dashboards.md`).
 ## Table
 
 `dashboards`: `id` (UUID v7), `owner_id` (the Keycloak `sub`), `title`, `owner_name`, `visibility` (`private` or `everyone`; migration `SharedDashboards`), `tiles` (jsonb), `filters` (jsonb, null when none; migration `DashboardFilters`), `version` (goes up on each change; the ETag is `"d{version}"`), `created_at`, `updated_at`. Index on `owner_id`.
+
+`dashboard_shares`: `dashboard_id` (cascade delete), `user_id`, `access` (`view` or `edit`), `created_at`; primary key `(dashboard_id, user_id)`, index on `user_id` (migration `DashboardShares`). `portal_users`: `user_id` (the Keycloak `sub`), `name`, `last_seen_at`.

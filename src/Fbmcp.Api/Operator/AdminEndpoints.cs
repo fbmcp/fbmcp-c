@@ -44,9 +44,11 @@ internal static class AdminEndpoints
         api.MapGet("/activity", Activity).WithName("listActivity").WithTags("Activity").RequireAuthorization(Policies.Viewer);
     }
 
-    private static Ok<MeDto> Me(ClaimsPrincipal p)
+    private static async Task<Ok<MeDto>> Me(ClaimsPrincipal p, Fbmcp.Api.Core.Dashboards.DashboardService dashboards, CancellationToken ct)
     {
         var user = KeycloakSetup.User(p);
+        // The portal calls this at sign-in: remember the user, so others can share a dashboard with them by name.
+        await dashboards.SeeUserAsync(user.Id, user.Name, ct);
         return TypedResults.Ok(new MeDto(user.Id, user.Name, p.FindAll(Claims.Role).Select(c => c.Value).Distinct().ToList()));
     }
 

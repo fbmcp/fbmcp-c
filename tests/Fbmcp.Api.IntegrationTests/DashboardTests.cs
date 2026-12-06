@@ -198,4 +198,90 @@ public class DashboardTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.NotNull(errors["tiles[0].width"]);
         Assert.NotNull(errors["tiles[0].height"]);
     }
+
+    private static async Task SignIn(HttpClient c) => Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/v1/me")).StatusCode);
+
+    private static HttpRequestMessage Put(string url, object body, string? ifMatch = null)
+    {
+        var r = new HttpRequestMessage(HttpMethod.Put, url) { Content = JsonContent.Create(body) };
+        if (ifMatch is not null) r.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        return r;
+    }
+
+    [Fact]
+    public async Task A_dashboard_is_shared_with_named_users_to_view_or_edit()
+    {
+        using HttpClient owner = User("nora");
+        using HttpClient viewer = User("vic");
+        using HttpClient editor = User("edda");
+        using HttpClient outsider = User("otto");
+        foreach (HttpClient c in new[] { owner, viewer, editor, outsider }) await SignIn(c);
+
+        // The share dialog finds users who have signed in, by name, and never lists the searcher.
+        JsonArray found = (await owner.GetFromJsonAsync<JsonArray>("/api/v1/users?q=ED"))!;
+        Assert.Equal(["user-edda"], found.Select(u => u!["userId"].S()));
+        Assert.DoesNotContain((await owner.GetFromJsonAsync<JsonArray>("/api/v1/users"))!, u => u!["userId"].S() == "user-nora");
+
+        using HttpResponseMessage created = await owner.PostAsJsonAsync("/api/v1/dashboards", new { title = "Ops board", tiles = new[] { Tile("t1") } });
+        string id = (await created.Content.ReadFromJsonAsync<JsonObject>())!["id"].S();
+        string shares = $"/api/v1/dashboards/{id}/shares";
+
+        // Private: nobody else sees it.
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"/api/v1/dashboards/{id}")).StatusCode);
+
+        using HttpResponseMessage set = await owner.SendAsync(Put(shares, new
+        {
+            shares = new[] { new { userId = "user-vic", access = "view" }, new { userId = "user-edda", access = "edit" } },
+        }));
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+        Assert.Equal(["edda:edit", "vic:view"], (await set.Content.ReadFromJsonAsync<JsonArray>())!.Select(x => $"{x!["name"].S()}:{x["access"].S()}"));
+
+        JsonObject mine = (await owner.GetFromJsonAsync<JsonArray>("/api/v1/dashboards"))!.Single(x => x!["id"].S() == id)!.AsObject();
+        Assert.Equal("owner", mine["access"].S());
+        Assert.Equal(2, mine["sharedWith"]!.GetValue<int>());
+
+        // The viewer reads it and changes nothing.
+        JsonObject seenByViewer = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/dashboards"))!.Single(x => x!["id"].S() == id)!.AsObject();
+        Assert.Equal("view", seenByViewer["access"].S());
+        Assert.Equal("nora", seenByViewer["ownerName"].S());
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.SendAsync(Put($"/api/v1/dashboards/{id}", new { title = "x", tiles = Array.Empty<object>() }))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync(shares)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync(shares)).StatusCode);
+
+        // The editor changes the title and tiles. The visibility and the owner's name are not theirs to change.
+        using HttpResponseMessage edited = await editor.SendAsync(Put($"/api/v1/dashboards/{id}",
+            new { title = "Ops board v2", tiles = new[] { Tile("t1"), Tile("t2") }, visibility = "everyone" }));
+        Assert.Equal(HttpStatusCode.OK, edited.StatusCode);
+        JsonObject after = (await edited.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("Ops board v2", after["title"].S());
+        Assert.Equal(2, after["tiles"]!.AsArray().Count);
+        Assert.Equal("private", after["visibility"].S());
+        Assert.Equal("nora", after["ownerName"].S());
+        Assert.Equal("edit", after["access"].S());
+        Assert.Equal(HttpStatusCode.PreconditionFailed, (await editor.SendAsync(Put($"/api/v1/dashboards/{id}",
+            new { title = "late", tiles = Array.Empty<object>() }, ifMatch: "\"d1\""))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await editor.DeleteAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await editor.SendAsync(Put(shares, new { shares = Array.Empty<object>() }))).StatusCode);
+
+        // Sharing needs users who signed in, no owner, no duplicates and a known access.
+        foreach (object[] bad in new[]
+        {
+            new object[] { new { userId = "user-ghost", access = "view" } },
+            new object[] { new { userId = "user-nora", access = "view" } },
+            new object[] { new { userId = "user-vic", access = "view" }, new { userId = "user-vic", access = "edit" } },
+            new object[] { new { userId = "user-vic", access = "admin" } },
+        })
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, (await owner.SendAsync(Put(shares, new { shares = bad }))).StatusCode);
+        }
+
+        // Stop sharing: the viewer loses it, and deleting removes the shares with it.
+        using HttpResponseMessage cleared = await owner.SendAsync(Put(shares, new { shares = new[] { new { userId = "user-edda", access = "edit" } } }));
+        Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await viewer.GetAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await owner.DeleteAsync($"/api/v1/dashboards/{id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await editor.GetAsync($"/api/v1/dashboards/{id}")).StatusCode);
+    }
 }

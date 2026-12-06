@@ -18,7 +18,8 @@ internal sealed record OverviewRule(string Rule, string? Kind, OverviewRuleWindo
 
 internal sealed record OverviewWorkflow(
     string Workflow, string? Description, IReadOnlyList<OverviewDay> Days, DateTimeOffset? LastTs, long Last24h,
-    IReadOnlyList<OverviewTerminal> Terminals24h, IReadOnlyList<OverviewTerminal> TerminalBaseline, IReadOnlyList<OverviewRule> Rules);
+    IReadOnlyList<OverviewTerminal> Terminals24h, IReadOnlyList<OverviewTerminal> TerminalBaseline, IReadOnlyList<OverviewRule> Rules,
+    string? Thresholds);
 
 internal sealed record Overview(DateTimeOffset At, int BaselineDays, IReadOnlyList<OverviewWorkflow> Workflows);
 
@@ -63,7 +64,7 @@ internal sealed class OverviewQueries(FbmcpDbContext db, SummaryQueries summarie
                 mine.Max(d => d.LastTs), h.Total,
                 [.. h.Series.Where(s => s.Key is not null).Select(s => new OverviewTerminal(s.Key!, s.Total)).OrderByDescending(t => t.Count)],
                 [.. terminalBase.Where(t => t.Workflow == w.Id && t.Terminal is not null).Select(t => new OverviewTerminal(t.Terminal!, t.Matched))],
-                ruleNumbers));
+                ruleNumbers, w.Thresholds));
         }
         return new Overview(at, BaselineDays, result);
     }

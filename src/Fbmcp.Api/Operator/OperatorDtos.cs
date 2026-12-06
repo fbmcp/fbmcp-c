@@ -16,9 +16,11 @@ internal sealed record PageOf<T>(IReadOnlyList<T> Items, int Page, int PageSize,
 
 internal sealed record MeDto(string Id, string Name, IReadOnlyList<string> Roles);
 
-internal sealed record WorkflowDto(string Id, long LatestRevision, string? Description, DateTimeOffset UpdatedAt)
+internal sealed record WorkflowDto(string Id, long LatestRevision, string? Description, DateTimeOffset UpdatedAt, JsonObject? Thresholds)
 {
-    public static WorkflowDto From(Workflow w) => new(w.Id, w.LatestRevision, w.Description, w.UpdatedAt);
+    public static WorkflowDto From(Workflow w) => new(w.Id, w.LatestRevision, w.Description, w.UpdatedAt, ParseThresholds(w.Thresholds));
+
+    internal static JsonObject? ParseThresholds(string? json) => json is null ? null : JsonNode.Parse(json) as JsonObject;
 }
 
 internal sealed record RevisionDto(
@@ -30,6 +32,9 @@ internal sealed record RevisionDto(
 }
 
 internal sealed record StoreConfigRequest(JsonObject? Config);
+
+/// <summary>The thresholds a workflow overrides; null or an empty object goes back to the portal's defaults.</summary>
+internal sealed record StoreThresholdsRequest(JsonObject? Thresholds);
 
 internal sealed record ConfigChange(string Path, JsonNode? From, JsonNode? To);
 
@@ -457,10 +462,11 @@ internal sealed record ActivityQuery : PageQuery
 /// </summary>
 internal sealed record DashboardDto(
     Guid Id, string Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile> Tiles, string ETag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    Fbmcp.Api.Core.Dashboards.DashboardFilters? Filters, Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine, string OwnerName)
+    Fbmcp.Api.Core.Dashboards.DashboardFilters? Filters, Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine, string OwnerName,
+    string Access, int SharedWith)
 {
     public static DashboardDto From(Fbmcp.Api.Core.Dashboards.DashboardDocument d, string userId) =>
-        new(d.Id, d.Title, d.Tiles, d.ETag, d.CreatedAt, d.UpdatedAt, d.Filters, d.Visibility, d.OwnerId == userId, d.OwnerName);
+        new(d.Id, d.Title, d.Tiles, d.ETag, d.CreatedAt, d.UpdatedAt, d.Filters, d.Visibility, d.OwnerId == userId, d.OwnerName, d.Access, d.SharedWith);
 }
 
 /// <summary>
@@ -470,6 +476,15 @@ internal sealed record DashboardDto(
 internal sealed record SaveDashboardRequest(
     string? Title, IReadOnlyList<Fbmcp.Api.Core.Dashboards.DashboardTile>? Tiles, Fbmcp.Api.Core.Dashboards.DashboardFilters? Filters = null,
     Fbmcp.Api.Core.Dashboards.DashboardVisibility? Visibility = null);
+
+/// <summary>One user a dashboard is shared with: "view" or "edit".</summary>
+internal sealed record DashboardShareDto(string UserId, string Access, string? Name);
+
+/// <summary>Everyone the dashboard is shared with by name, replacing the list (empty: nobody).</summary>
+internal sealed record SaveSharesRequest(IReadOnlyList<DashboardShareDto>? Shares);
+
+/// <summary>A user who has signed in to the portal, for the share dialog.</summary>
+internal sealed record PortalUserDto(string UserId, string Name);
 
 internal sealed record OverviewDayDto(DateOnly Day, long Matched);
 
@@ -482,13 +497,15 @@ internal sealed record OverviewRuleDto(string Rule, string? Kind, OverviewRuleWi
 
 internal sealed record OverviewWorkflowDto(
     string Workflow, string? Description, IReadOnlyList<OverviewDayDto> Days, DateTimeOffset? LastTs, long Last24h,
-    IReadOnlyList<OverviewTerminalDto> Terminals24h, IReadOnlyList<OverviewTerminalDto> TerminalBaseline, IReadOnlyList<OverviewRuleDto> Rules)
+    IReadOnlyList<OverviewTerminalDto> Terminals24h, IReadOnlyList<OverviewTerminalDto> TerminalBaseline, IReadOnlyList<OverviewRuleDto> Rules,
+    JsonObject? Thresholds)
 {
     public static OverviewWorkflowDto From(OverviewWorkflow w) => new(
         w.Workflow, w.Description, [.. w.Days.Select(d => new OverviewDayDto(d.Day, d.Matched))], w.LastTs, w.Last24h,
         [.. w.Terminals24h.Select(t => new OverviewTerminalDto(t.Terminal, t.Count))],
         [.. w.TerminalBaseline.Select(t => new OverviewTerminalDto(t.Terminal, t.Count))],
-        [.. w.Rules.Select(r => new OverviewRuleDto(r.Rule, r.Kind, Window(r.Last24h), Window(r.Baseline)))]);
+        [.. w.Rules.Select(r => new OverviewRuleDto(r.Rule, r.Kind, Window(r.Last24h), Window(r.Baseline)))],
+        WorkflowDto.ParseThresholds(w.Thresholds));
 
     private static OverviewRuleWindowDto Window(OverviewRuleWindow w) => new(w.Count, w.Completed, w.Failures, w.Failed, w.Timed, w.P95);
 }

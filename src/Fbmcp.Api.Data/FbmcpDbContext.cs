@@ -30,6 +30,8 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<StoredLicense> Licenses => Set<StoredLicense>();
     public DbSet<LicenseClock> LicenseClock => Set<LicenseClock>();
     public DbSet<Dashboard> Dashboards => Set<Dashboard>();
+    public DbSet<DashboardShare> DashboardShares => Set<DashboardShare>();
+    public DbSet<PortalUserRecord> PortalUsers => Set<PortalUserRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -40,6 +42,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.Id).HasMaxLength(64);
+            e.Property(x => x.Thresholds).HasColumnType("jsonb");
         });
 
         modelBuilder.Entity<WorkflowRevision>(e =>
@@ -272,6 +275,24 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Filters).HasColumnType("jsonb");
             e.Property(x => x.Version).IsConcurrencyToken();
             e.HasIndex(x => x.OwnerId);
+        });
+
+        modelBuilder.Entity<DashboardShare>(e =>
+        {
+            e.ToTable("dashboard_shares");
+            e.HasKey(x => new { x.DashboardId, x.UserId });
+            e.Property(x => x.UserId).HasMaxLength(64);
+            e.Property(x => x.Access).HasMaxLength(8);
+            e.HasIndex(x => x.UserId);
+            e.HasOne<Dashboard>().WithMany().HasForeignKey(x => x.DashboardId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<PortalUserRecord>(e =>
+        {
+            e.ToTable("portal_users");
+            e.HasKey(x => x.UserId);
+            e.Property(x => x.UserId).HasMaxLength(64);
+            e.Property(x => x.Name).HasMaxLength(256);
         });
 
         ApplySnakeCase(modelBuilder);

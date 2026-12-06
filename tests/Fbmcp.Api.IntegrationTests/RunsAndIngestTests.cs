@@ -375,6 +375,25 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         JsonObject one = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/overview?at=2026-11-30T12:00:00Z&workflow=wf-ov"))!;
         Assert.Equal(["wf-ov"], one["workflows"]!.AsArray().Select(w => w!["workflow"].S()));
+        Assert.Null(one["workflows"]![0]!["thresholds"]);
+
+        // A workflow's own thresholds come back with its overview numbers; an empty object clears them.
+        using HttpClient op = api.PortalClient("operator");
+        Assert.Equal(HttpStatusCode.OK, (await op.PutAsJsonAsync("/api/v1/workflows/wf-ov/thresholds",
+            new JsonObject { ["thresholds"] = new JsonObject { ["eventsRatio"] = 3, ["failMin"] = 5 } })).StatusCode);
+        JsonObject set = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/overview?at=2026-11-30T12:00:00Z&workflow=wf-ov"))!;
+        Assert.Equal(3, set["workflows"]![0]!["thresholds"]!["eventsRatio"]!.GetValue<double>());
+        Assert.Equal(5, set["workflows"]![0]!["thresholds"]!["failMin"]!.GetValue<double>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await op.PutAsJsonAsync("/api/v1/workflows/wf-ov/thresholds",
+            new JsonObject { ["thresholds"] = new JsonObject { ["eventsRatio"] = 0.5, ["bogus"] = 1 } })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync("/api/v1/workflows/wf-ov/thresholds",
+            new JsonObject { ["thresholds"] = new JsonObject() })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await op.PutAsJsonAsync("/api/v1/workflows/nope/thresholds",
+            new JsonObject { ["thresholds"] = new JsonObject() })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await op.PutAsJsonAsync("/api/v1/workflows/wf-ov/thresholds",
+            new JsonObject { ["thresholds"] = new JsonObject() })).StatusCode);
+        JsonObject cleared = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/overview?at=2026-11-30T12:00:00Z&workflow=wf-ov"))!;
+        Assert.Null(cleared["workflows"]![0]!["thresholds"]);
     }
 
     [Fact]

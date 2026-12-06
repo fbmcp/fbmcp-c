@@ -11,6 +11,10 @@ public sealed class Workflow
     public string Id { get; set; } = "";
     public long LatestRevision { get; set; }
     public string? Description { get; set; }
+
+    /// <summary>jsonb object of the Overview's attention thresholds this workflow overrides (docs/features/overview.md), or null.</summary>
+    public string? Thresholds { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 }
@@ -425,4 +429,26 @@ public sealed class Dashboard
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// A user who has signed in to the portal: what the share dialog searches (docs/features/dashboards.md). Written on
+/// each <c>GET /me</c>, which the portal calls at sign-in.
+/// </summary>
+public sealed class PortalUserRecord
+{
+    /// <summary>The Keycloak sub.</summary>
+    public string UserId { get; set; } = "";
+
+    public string Name { get; set; } = "";
+    public DateTimeOffset LastSeenAt { get; set; }
+}
+
+/// <summary>One user a dashboard is shared with, and what they may do: "view" or "edit".</summary>
+public sealed class DashboardShare
+{
+    public Guid DashboardId { get; set; }
+    public string UserId { get; set; } = "";
+    public string Access { get; set; } = "view";
+    public DateTimeOffset CreatedAt { get; set; }
 }

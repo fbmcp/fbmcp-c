@@ -46,10 +46,24 @@ internal enum DashboardVisibility
     [JsonStringEnumMemberName("everyone")] Everyone,
 }
 
-/// <summary>A dashboard as stored, with its tiles read back.</summary>
+/// <summary>What the reading user may do with a dashboard.</summary>
+internal static class DashboardAccess
+{
+    /// <summary>Everything: change, share, delete.</summary>
+    public const string Owner = "owner";
+
+    /// <summary>Change the title, tiles and filters; not share or delete.</summary>
+    public const string Edit = "edit";
+
+    /// <summary>Read only.</summary>
+    public const string View = "view";
+}
+
+/// <summary>A dashboard as stored, with its tiles read back. <c>Access</c> is the reader's; <c>SharedWith</c> counts the named users (the owner's view).</summary>
 internal sealed record DashboardDocument(
     Guid Id, string Title, IReadOnlyList<DashboardTile> Tiles, int Version, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
-    DashboardFilters? Filters = null, string OwnerId = "", string OwnerName = "", DashboardVisibility Visibility = DashboardVisibility.Private)
+    DashboardFilters? Filters = null, string OwnerId = "", string OwnerName = "", DashboardVisibility Visibility = DashboardVisibility.Private,
+    string Access = DashboardAccess.Owner, int SharedWith = 0)
 {
     public string ETag => $"\"d{Version}\"";
 }
@@ -64,17 +78,27 @@ internal enum SaveOutcome
     Stale,
     TooMany,
 
-    /// <summary>Another user's shared dashboard: readable, but only its owner changes it.</summary>
+    /// <summary>Readable by the user, but not theirs to change (view access), share or delete (not the owner).</summary>
     Forbidden,
+
+    /// <summary>A share names a user who has not signed in to the portal, the owner, or the same user twice; or there are too many.</summary>
+    Invalid,
 }
 
+/// <summary>One user a dashboard is shared with. <c>Name</c> is read back; it is not stored with the share.</summary>
+internal sealed record DashboardShareEntry(string UserId, string Access, string? Name = null);
+
+/// <summary>A portal user the share dialog can pick.</summary>
+internal sealed record PortalUserEntry(string UserId, string Name);
+
 /// <summary>
-/// Users' dashboards (docs/features/dashboards.md). A user reads their own and those others share with everyone;
-/// only the owner changes or deletes one.
+/// Users' dashboards (docs/features/dashboards.md). A user reads their own, those shared with them by name, and those
+/// shared with everyone. Named users may be given edit access; only the owner shares, stops sharing or deletes.
 /// </summary>
 internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider time)
 {
     public const int MaxDashboards = 50;
+    public const int MaxShares = 50;
     public const int MaxTiles = 24;
     public const int Columns = 12;
     public const int MinHeight = 4;
@@ -145,17 +169,21 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
 
     private const string Everyone = "everyone";
 
-    /// <summary>The user's own dashboards (oldest first), then those others share (oldest first).</summary>
-    public async Task<IReadOnlyList<DashboardDocument>> ListAsync(string userId, CancellationToken ct) =>
-        (await db.Dashboards.AsNoTracking()
-            .Where(d => d.OwnerId == userId || d.Visibility == Everyone)
+    /// <summary>The user's own dashboards (oldest first), then those others share with them or everyone (oldest first).</summary>
+    public async Task<IReadOnlyList<DashboardDocument>> ListAsync(string userId, CancellationToken ct)
+    {
+        List<Dashboard> rows = await db.Dashboards.AsNoTracking()
+            .Where(d => d.OwnerId == userId || d.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == d.Id && s.UserId == userId))
             .OrderBy(d => d.OwnerId != userId).ThenBy(d => d.CreatedAt)
-            .ToListAsync(ct)).Select(From).ToList();
+            .ToListAsync(ct);
+        return await WithAccessAsync(rows, userId, ct);
+    }
 
-    /// <summary>One of the user's own dashboards, or one another user shares; null otherwise.</summary>
+    /// <summary>One of the user's own dashboards, or one shared with them or with everyone; null otherwise.</summary>
     public async Task<DashboardDocument?> GetAsync(Guid id, string userId, CancellationToken ct) =>
-        await db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id && (d.OwnerId == userId || d.Visibility == Everyone), ct) is { } d
-            ? From(d)
+        await db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id
+            && (d.OwnerId == userId || d.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == d.Id && s.UserId == userId)), ct) is { } d
+            ? (await WithAccessAsync([d], userId, ct))[0]
             : null;
 
     public async Task<(SaveOutcome Outcome, DashboardDocument? Dashboard)> CreateAsync(
@@ -182,35 +210,42 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
         };
         db.Dashboards.Add(d);
         await db.SaveChangesAsync(ct);
-        return (SaveOutcome.Saved, From(d));
+        return (SaveOutcome.Saved, From(d, DashboardAccess.Owner, 0));
     }
 
     /// <summary>
     /// Replaces the title, tiles, filters and visibility. With <paramref name="ifMatch"/>, only when it is still the
-    /// current ETag. Another user's shared dashboard is <see cref="SaveOutcome.Forbidden"/>; a private one is not found.
+    /// current ETag. The owner changes everything. A user with edit access changes the title, tiles and filters; the
+    /// visibility and the owner's name stay as they are. Anyone else who can read it gets <see cref="SaveOutcome.Forbidden"/>;
+    /// a dashboard they cannot read is not found.
     /// </summary>
     public async Task<(SaveOutcome Outcome, DashboardDocument? Dashboard)> UpdateAsync(
-        Guid id, string ownerId, string ownerName, string? ifMatch, string title, IReadOnlyList<DashboardTile> tiles,
+        Guid id, string userId, string userName, string? ifMatch, string title, IReadOnlyList<DashboardTile> tiles,
         DashboardExtras extras, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(extras);
-        if (await db.Dashboards.FirstOrDefaultAsync(x => x.Id == id && (x.OwnerId == ownerId || x.Visibility == Everyone), ct) is not { } d)
+        if (await db.Dashboards.FirstOrDefaultAsync(x => x.Id == id
+                && (x.OwnerId == userId || x.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == x.Id && s.UserId == userId)), ct) is not { } d)
         {
             return (SaveOutcome.NotFound, null);
         }
-        if (d.OwnerId != ownerId)
+        string access = await AccessOfAsync(d, userId, ct);
+        if (access == DashboardAccess.View)
         {
             return (SaveOutcome.Forbidden, null);
         }
-        if (!string.IsNullOrWhiteSpace(ifMatch) && ifMatch.Trim() != From(d).ETag)
+        if (!string.IsNullOrWhiteSpace(ifMatch) && ifMatch.Trim() != From(d, access, 0).ETag)
         {
             return (SaveOutcome.Stale, null);
         }
         d.Title = title;
         d.Tiles = JsonSerializer.Serialize(tiles, Json);
         d.Filters = Serialize(extras.Filters);
-        d.Visibility = Name(extras.Visibility);
-        d.OwnerName = ownerName;
+        if (access == DashboardAccess.Owner)
+        {
+            d.Visibility = Name(extras.Visibility);
+            d.OwnerName = userName;
+        }
         d.Version++;
         d.UpdatedAt = time.GetUtcNow();
         try
@@ -221,23 +256,171 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
         {
             return (SaveOutcome.Stale, null);
         }
-        return (SaveOutcome.Saved, From(d));
+        return (SaveOutcome.Saved, From(d, access, access == DashboardAccess.Owner ? await db.DashboardShares.CountAsync(s => s.DashboardId == id, ct) : 0));
     }
 
-    /// <summary>Deletes one of the owner's dashboards. Another user's shared dashboard is Forbidden.</summary>
+    /// <summary>Deletes one of the owner's dashboards (its shares go with it). A dashboard the user can read but does not own is Forbidden.</summary>
     public async Task<SaveOutcome> DeleteAsync(Guid id, string ownerId, CancellationToken ct)
     {
         if (await db.Dashboards.Where(d => d.Id == id && d.OwnerId == ownerId).ExecuteDeleteAsync(ct) > 0)
         {
             return SaveOutcome.Saved;
         }
-        return await db.Dashboards.AnyAsync(d => d.Id == id && d.Visibility == Everyone, ct) ? SaveOutcome.Forbidden : SaveOutcome.NotFound;
+        return await db.Dashboards.AnyAsync(d => d.Id == id
+            && (d.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == d.Id && s.UserId == ownerId)), ct)
+            ? SaveOutcome.Forbidden
+            : SaveOutcome.NotFound;
     }
 
-    private static DashboardDocument From(Dashboard d) => new(
+    /// <summary>The users a dashboard is shared with, by name. Only the owner sees them: anyone else who can read it gets Forbidden.</summary>
+    public async Task<(SaveOutcome Outcome, IReadOnlyList<DashboardShareEntry> Shares)> SharesAsync(Guid id, string userId, CancellationToken ct)
+    {
+        (SaveOutcome gate, _) = await OwnerGateAsync(id, userId, ct);
+        if (gate != SaveOutcome.Saved)
+        {
+            return (gate, []);
+        }
+        return (SaveOutcome.Saved, await ReadSharesAsync(id, ct));
+    }
+
+    /// <summary>
+    /// Replaces who a dashboard is shared with. Each user must have signed in to the portal, once, and not be the owner.
+    /// An empty list stops the named sharing (a "visibility: everyone" is changed on the dashboard itself).
+    /// </summary>
+    public async Task<(SaveOutcome Outcome, IReadOnlyList<DashboardShareEntry> Shares, string? Error)> SetSharesAsync(
+        Guid id, string ownerId, IReadOnlyList<DashboardShareEntry> shares, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(shares);
+        (SaveOutcome gate, Dashboard? d) = await OwnerGateAsync(id, ownerId, ct);
+        if (gate != SaveOutcome.Saved)
+        {
+            return (gate, [], null);
+        }
+        if (shares.Count > MaxShares)
+        {
+            return (SaveOutcome.Invalid, [], $"at most {MaxShares} users");
+        }
+        if (shares.Any(s => s.Access is not (DashboardAccess.View or DashboardAccess.Edit)))
+        {
+            return (SaveOutcome.Invalid, [], "access is \"view\" or \"edit\"");
+        }
+        if (shares.Select(s => s.UserId).Distinct(StringComparer.Ordinal).Count() != shares.Count)
+        {
+            return (SaveOutcome.Invalid, [], "a user is listed twice");
+        }
+        if (shares.Any(s => s.UserId == d!.OwnerId))
+        {
+            return (SaveOutcome.Invalid, [], "the owner already has full access");
+        }
+        string[] ids = [.. shares.Select(s => s.UserId)];
+        int known = await db.PortalUsers.CountAsync(u => ids.Contains(u.UserId), ct);
+        if (known != ids.Length)
+        {
+            return (SaveOutcome.Invalid, [], "every user must have signed in to the portal");
+        }
+        DateTimeOffset now = time.GetUtcNow();
+        Dictionary<string, DashboardShare> current = await db.DashboardShares.Where(s => s.DashboardId == id).ToDictionaryAsync(s => s.UserId, ct);
+        db.DashboardShares.RemoveRange(current.Values.Where(s => !ids.Contains(s.UserId)));
+        foreach (DashboardShareEntry s in shares)
+        {
+            if (current.TryGetValue(s.UserId, out DashboardShare? row)) row.Access = s.Access;
+            else db.DashboardShares.Add(new DashboardShare { DashboardId = id, UserId = s.UserId, Access = s.Access, CreatedAt = now });
+        }
+        await db.SaveChangesAsync(ct);
+        return (SaveOutcome.Saved, await ReadSharesAsync(id, ct), null);
+    }
+
+    /// <summary>Remembers a user who signed in, so others can share with them by name.</summary>
+    public async Task SeeUserAsync(string userId, string name, CancellationToken ct)
+    {
+        if (userId.Length is 0 or > 64)
+        {
+            return;
+        }
+        name = name.Length > 256 ? name[..256] : name;
+        DateTimeOffset now = time.GetUtcNow();
+        PortalUserRecord? row = await db.PortalUsers.FirstOrDefaultAsync(u => u.UserId == userId, ct);
+        if (row is null)
+        {
+            db.PortalUsers.Add(new PortalUserRecord { UserId = userId, Name = name, LastSeenAt = now });
+        }
+        else if (row.Name != name || now - row.LastSeenAt > TimeSpan.FromMinutes(10))
+        {
+            row.Name = name;
+            row.LastSeenAt = now;
+        }
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // Two first requests of the same user raced: the other one wrote the row.
+        }
+    }
+
+    /// <summary>Users who have signed in, by name (most recent first when no search), without <paramref name="selfId"/>.</summary>
+    public async Task<IReadOnlyList<PortalUserEntry>> UsersAsync(string? query, string selfId, int max, CancellationToken ct)
+    {
+        IQueryable<PortalUserRecord> users = db.PortalUsers.AsNoTracking().Where(u => u.UserId != selfId);
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            string pattern = "%" + query.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
+            users = users.Where(u => EF.Functions.ILike(u.Name, pattern));
+        }
+        return (await users.OrderBy(u => u.Name).Take(max).ToListAsync(ct)).Select(u => new PortalUserEntry(u.UserId, u.Name)).ToList();
+    }
+
+    /// <summary>Saved when <paramref name="userId"/> owns the dashboard; Forbidden when they can only read it; else NotFound.</summary>
+    private async Task<(SaveOutcome, Dashboard?)> OwnerGateAsync(Guid id, string userId, CancellationToken ct)
+    {
+        if (await db.Dashboards.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id
+                && (x.OwnerId == userId || x.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == x.Id && s.UserId == userId)), ct) is not { } d)
+        {
+            return (SaveOutcome.NotFound, null);
+        }
+        return (d.OwnerId == userId ? SaveOutcome.Saved : SaveOutcome.Forbidden, d);
+    }
+
+    private async Task<IReadOnlyList<DashboardShareEntry>> ReadSharesAsync(Guid id, CancellationToken ct) =>
+        await (from s in db.DashboardShares.AsNoTracking()
+               where s.DashboardId == id
+               join u in db.PortalUsers on s.UserId equals u.UserId into names
+               from u in names.DefaultIfEmpty()
+               orderby u.Name, s.UserId
+               select new DashboardShareEntry(s.UserId, s.Access, u == null ? s.UserId : u.Name)).ToListAsync(ct);
+
+    private async Task<string> AccessOfAsync(Dashboard d, string userId, CancellationToken ct)
+    {
+        if (d.OwnerId == userId)
+        {
+            return DashboardAccess.Owner;
+        }
+        string? share = await db.DashboardShares.Where(s => s.DashboardId == d.Id && s.UserId == userId).Select(s => s.Access).FirstOrDefaultAsync(ct);
+        return share == DashboardAccess.Edit ? DashboardAccess.Edit : DashboardAccess.View;
+    }
+
+    /// <summary>The documents with the reader's access, and for the owner how many users each is shared with.</summary>
+    private async Task<IReadOnlyList<DashboardDocument>> WithAccessAsync(IReadOnlyList<Dashboard> rows, string userId, CancellationToken ct)
+    {
+        Guid[] ids = [.. rows.Select(r => r.Id)];
+        Dictionary<Guid, string> mine = await db.DashboardShares.AsNoTracking()
+            .Where(s => s.UserId == userId && ids.Contains(s.DashboardId)).ToDictionaryAsync(s => s.DashboardId, s => s.Access, ct);
+        Guid[] owned = [.. rows.Where(r => r.OwnerId == userId).Select(r => r.Id)];
+        Dictionary<Guid, int> counts = owned.Length == 0
+            ? []
+            : await db.DashboardShares.AsNoTracking().Where(s => owned.Contains(s.DashboardId))
+                .GroupBy(s => s.DashboardId).Select(g => new { g.Key, N = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.N, ct);
+        return [.. rows.Select(r => From(
+            r,
+            r.OwnerId == userId ? DashboardAccess.Owner : mine.GetValueOrDefault(r.Id) == DashboardAccess.Edit ? DashboardAccess.Edit : DashboardAccess.View,
+            counts.GetValueOrDefault(r.Id)))];
+    }
+
+    private static DashboardDocument From(Dashboard d, string access, int sharedWith) => new(
         d.Id, d.Title, JsonSerializer.Deserialize<List<DashboardTile>>(d.Tiles, Json) ?? [], d.Version, d.CreatedAt, d.UpdatedAt,
         d.Filters is null ? null : JsonSerializer.Deserialize<DashboardFilters>(d.Filters, Json),
-        d.OwnerId, d.OwnerName, d.Visibility == Everyone ? DashboardVisibility.Everyone : DashboardVisibility.Private);
+        d.OwnerId, d.OwnerName, d.Visibility == Everyone ? DashboardVisibility.Everyone : DashboardVisibility.Private, access, sharedWith);
 
     private static string Name(DashboardVisibility v) => v == DashboardVisibility.Everyone ? Everyone : "private";
 

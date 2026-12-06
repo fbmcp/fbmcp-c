@@ -337,6 +337,36 @@ namespace Fbmcp.Api.Data.Migrations
                     b.ToTable("dashboards");
                 });
 
+            modelBuilder.Entity("Fbmcp.Api.Data.DashboardShare", b =>
+                {
+                    b.Property<Guid>("DashboardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("dashboard_id");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Access")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("access");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.HasKey("DashboardId", "UserId")
+                        .HasName("pk_dashboard_shares");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("ix_dashboard_shares_user_id");
+
+                    b.ToTable("dashboard_shares", (string)null);
+                });
+
             modelBuilder.Entity("Fbmcp.Api.Data.IngestRequest", b =>
                 {
                     b.Property<string>("RunId")
@@ -442,6 +472,29 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_portal_actions_target_type_target_id");
 
                     b.ToTable("portal_actions");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.PortalUserRecord", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("user_id");
+
+                    b.Property<DateTimeOffset>("LastSeenAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_seen_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("name");
+
+                    b.HasKey("UserId")
+                        .HasName("pk_portal_users");
+
+                    b.ToTable("portal_users", (string)null);
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.Run", b =>
@@ -1100,6 +1153,10 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("latest_revision");
 
+                    b.Property<string>("Thresholds")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("thresholds");
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
@@ -1202,6 +1259,16 @@ namespace Fbmcp.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_audit_entries_agent_id");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.DashboardShare", b =>
+                {
+                    b.HasOne("Fbmcp.Api.Data.Dashboard", null)
+                        .WithMany()
+                        .HasForeignKey("DashboardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_dashboard_shares_dashboard_id");
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.IngestRequest", b =>

@@ -28,6 +28,8 @@ internal static class WorkflowAndWorkEndpoints
         wf.MapGet("/{workflowId}/diff", Diff).WithName("diffWorkflowRevisions").RequireAuthorization(Policies.Viewer);
         wf.MapPut("/{workflowId}/config", Store).WithName("storeWorkflowConfig").Produces(StatusCodes.Status412PreconditionFailed).RequireAuthorization(Policies.Operator);
 
+        wf.MapPut("/{workflowId}/thresholds", StoreThresholds).WithName("storeWorkflowThresholds").RequireAuthorization(Policies.Operator);
+
         RouteGroupBuilder work = api.MapGroup("/work").WithTags("Work");
         work.MapPost("", CreateWork).WithName("createWork").RequireAuthorization(Policies.Operator);
         work.MapGet("", ListWork).WithName("listWork").RequireAuthorization(Policies.Viewer);
@@ -97,6 +99,39 @@ internal static class WorkflowAndWorkEndpoints
             default:
                 return TypedResults.StatusCode(StatusCodes.Status412PreconditionFailed);
         }
+    }
+
+    /// <summary>The thresholds the Overview may override per workflow, and the smallest value each accepts.</summary>
+    private static readonly Dictionary<string, double> ThresholdMinimums = new(StringComparer.Ordinal)
+    {
+        ["eventsRatio"] = 1, ["eventsMinExtra"] = 0, ["terminalRatio"] = 1, ["terminalMinExtra"] = 0,
+        ["failRatio"] = 1, ["failMin"] = 0, ["slowRatio"] = 1, ["slowMin"] = 0,
+    };
+
+    private static async Task<Results<Ok<WorkflowDto>, NotFound, ValidationProblem>> StoreThresholds(
+        string workflowId, [FromBody] StoreThresholdsRequest body, ClaimsPrincipal principal, FbmcpDbContext db,
+        PortalActionLog log, TimeProvider time, CancellationToken ct)
+    {
+        if (await db.Workflows.FirstOrDefaultAsync(w => w.Id == workflowId && w.LatestRevision > 0, ct) is not { } workflow)
+        {
+            return TypedResults.NotFound();
+        }
+        var errors = new Dictionary<string, string[]>();
+        foreach ((string key, JsonNode? value) in body.Thresholds ?? [])
+        {
+            if (!ThresholdMinimums.TryGetValue(key, out double min)) errors[key] = ["not a threshold"];
+            else if (value is not JsonValue v || !v.TryGetValue(out double n) || !double.IsFinite(n) || n < min) errors[key] = [$"a number of at least {min}"];
+        }
+        if (errors.Count > 0)
+        {
+            return TypedResults.ValidationProblem(errors);
+        }
+        workflow.Thresholds = body.Thresholds is { Count: > 0 } t ? t.ToJsonString() : null;
+        workflow.UpdatedAt = time.GetUtcNow();
+        await db.SaveChangesAsync(ct);
+        PortalUser user = KeycloakSetup.User(principal);
+        await log.RecordAsync(user, "thresholds.stored", "workflow", workflowId, new JsonObject { ["thresholds"] = body.Thresholds?.DeepClone() }, ct);
+        return TypedResults.Ok(WorkflowDto.From(workflow));
     }
 
     private static async Task<Results<Created<WorkItemDto>, Ok<WorkItemDto>, ValidationProblem>> CreateWork(

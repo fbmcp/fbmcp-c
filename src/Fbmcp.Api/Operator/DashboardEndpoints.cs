@@ -5,6 +5,7 @@ using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Dashboards;
+using Fbmcp.Api.Core.Portal;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
@@ -23,12 +24,57 @@ internal static class DashboardEndpoints
             .Produces(StatusCodes.Status412PreconditionFailed).Produces(StatusCodes.Status403Forbidden);
         d.MapDelete("/{dashboardId:guid}", Delete).WithName("deleteDashboard").Produces(StatusCodes.Status403Forbidden);
 
+        d.MapGet("/{dashboardId:guid}/shares", GetShares).WithName("listDashboardShares").Produces(StatusCodes.Status403Forbidden);
+        d.MapPut("/{dashboardId:guid}/shares", SetShares).WithName("storeDashboardShares").Produces(StatusCodes.Status403Forbidden);
+        api.MapGet("/users", Users).WithName("listPortalUsers").WithTags("Dashboards").RequireAuthorization(Policies.Viewer);
+
         api.MapPost("/tiles/check", CheckTile).WithName("checkTile").WithTags("Dashboards").RequireAuthorization(Policies.Viewer)
             .Accepts<TileSpec>("application/json");
     }
 
     private static async Task<Ok<IReadOnlyList<DashboardDto>>> List(ClaimsPrincipal p, DashboardService dashboards, CancellationToken ct) =>
         TypedResults.Ok<IReadOnlyList<DashboardDto>>((await dashboards.ListAsync(Owner(p), ct)).Select(d => DashboardDto.From(d, Owner(p))).ToList());
+
+    /// <summary>Who a dashboard is shared with by name. Only the owner reads this: others who can see it get 403.</summary>
+    private static async Task<Results<Ok<IReadOnlyList<DashboardShareDto>>, NotFound, StatusCodeHttpResult>> GetShares(
+        Guid dashboardId, ClaimsPrincipal p, DashboardService dashboards, CancellationToken ct)
+    {
+        (SaveOutcome outcome, IReadOnlyList<DashboardShareEntry> shares) = await dashboards.SharesAsync(dashboardId, Owner(p), ct);
+        return outcome switch
+        {
+            SaveOutcome.Saved => TypedResults.Ok<IReadOnlyList<DashboardShareDto>>([.. shares.Select(s => new DashboardShareDto(s.UserId, s.Access, s.Name))]),
+            SaveOutcome.Forbidden => TypedResults.StatusCode(StatusCodes.Status403Forbidden),
+            _ => TypedResults.NotFound(),
+        };
+    }
+
+    /// <summary>
+    /// Replaces who the dashboard is shared with. Owner only. Each user must have signed in to the portal; access is
+    /// "view" or "edit". Someone's edit access lets them change the title, tiles and filters, not share or delete.
+    /// </summary>
+    private static async Task<Results<Ok<IReadOnlyList<DashboardShareDto>>, NotFound, ValidationProblem, StatusCodeHttpResult>> SetShares(
+        Guid dashboardId, [FromBody] SaveSharesRequest body, ClaimsPrincipal p, DashboardService dashboards, PortalActionLog log, CancellationToken ct)
+    {
+        (SaveOutcome outcome, IReadOnlyList<DashboardShareEntry> shares, string? error) = await dashboards.SetSharesAsync(
+            dashboardId, Owner(p), [.. (body.Shares ?? []).Select(s => new DashboardShareEntry(s.UserId ?? "", s.Access ?? ""))], ct);
+        switch (outcome)
+        {
+            case SaveOutcome.Saved:
+                await log.RecordAsync(KeycloakSetup.User(p), "dashboard.shared", "dashboard", dashboardId.ToString(),
+                    new JsonObject { ["shares"] = new JsonArray([.. shares.Select(s => (JsonNode)new JsonObject { ["userId"] = s.UserId, ["access"] = s.Access })]) }, ct);
+                return TypedResults.Ok<IReadOnlyList<DashboardShareDto>>([.. shares.Select(s => new DashboardShareDto(s.UserId, s.Access, s.Name))]);
+            case SaveOutcome.Forbidden:
+                return TypedResults.StatusCode(StatusCodes.Status403Forbidden);
+            case SaveOutcome.Invalid:
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["shares"] = [error ?? "invalid"] });
+            default:
+                return TypedResults.NotFound();
+        }
+    }
+
+    /// <summary>Users who have signed in to the portal, for the share dialog: those whose name contains <c>q</c>, at most 20, not yourself.</summary>
+    private static async Task<Ok<IReadOnlyList<PortalUserDto>>> Users(string? q, ClaimsPrincipal p, DashboardService dashboards, CancellationToken ct) =>
+        TypedResults.Ok<IReadOnlyList<PortalUserDto>>([.. (await dashboards.UsersAsync(q, Owner(p), 20, ct)).Select(u => new PortalUserDto(u.UserId, u.Name))]);
 
     private static async Task<Results<Ok<DashboardDto>, NotFound>> Get(Guid dashboardId, ClaimsPrincipal p, DashboardService dashboards, HttpContext http, CancellationToken ct)
     {
@@ -62,7 +108,8 @@ internal static class DashboardEndpoints
 
     /// <summary>
     /// Replaces the title, tiles, filters and visibility. With If-Match, only when the dashboard has not changed since
-    /// (else 412). Another user's shared dashboard is a 403; a private one a 404.
+    /// (else 412). The owner changes everything; a user with edit access changes the title, tiles and filters. A dashboard
+    /// someone can only read is a 403; one they cannot read a 404.
     /// </summary>
     private static async Task<Results<Ok<DashboardDto>, ValidationProblem, NotFound, StatusCodeHttpResult>> Update(
         Guid dashboardId, [FromBody] SaveDashboardRequest body, [FromHeader(Name = "If-Match")] string? ifMatch,
@@ -91,7 +138,7 @@ internal static class DashboardEndpoints
         }
     }
 
-    /// <summary>Deletes one of the user's dashboards. Another user's shared dashboard is a 403.</summary>
+    /// <summary>Deletes one of the user's dashboards. Another user's dashboard that they can read is a 403.</summary>
     private static async Task<Results<NoContent, NotFound, StatusCodeHttpResult>> Delete(
         Guid dashboardId, ClaimsPrincipal p, DashboardService dashboards, CancellationToken ct) =>
         await dashboards.DeleteAsync(dashboardId, Owner(p), ct) switch
