@@ -371,6 +371,42 @@ public sealed class PortalAction
     public string? Data { get; set; }
 }
 
+/// <summary>
+/// One piece of portal usage reported by the browser (docs/features/usage.md): active time on a page, or a named action.
+/// Never a URL, a query string, a field value or a keystroke.
+/// </summary>
+public sealed class UsageEvent
+{
+    public long Id { get; set; }
+
+    /// <summary>When it happened, as reported by the browser and checked against the server's clock.</summary>
+    public DateTimeOffset Time { get; set; }
+
+    public string UserId { get; set; } = "";
+    public string UserName { get; set; } = "";
+
+    /// <summary>One browser tab's visit, so time can be counted per sitting.</summary>
+    public string SessionId { get; set; } = "";
+
+    /// <summary>`view` (active seconds on a page) or `action` (something the user did).</summary>
+    public string Kind { get; set; } = "";
+
+    /// <summary>A screen of the portal: overview, explore, dashboards, runs, settings ...</summary>
+    public string Page { get; set; } = "";
+
+    /// <summary>The part of the page: a tab, view or settings section. Empty when the page has none.</summary>
+    public string Section { get; set; } = "";
+
+    /// <summary>What was done (actions only), such as `filter.changed` or `tile.added`.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>What it was done to (a workflow, rule or dashboard id). Empty when not about one thing.</summary>
+    public string Target { get; set; } = "";
+
+    /// <summary>Active seconds (views only).</summary>
+    public int Seconds { get; set; }
+}
+
 /// <summary>A license uploaded by an admin in the portal (PUT /api/v1/licenses/{product}). One per product.</summary>
 public sealed class StoredLicense
 {

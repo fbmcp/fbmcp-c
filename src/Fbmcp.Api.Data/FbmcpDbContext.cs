@@ -27,6 +27,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
     public DbSet<AuditChain> AuditChains => Set<AuditChain>();
     public DbSet<PortalAction> PortalActions => Set<PortalAction>();
+    public DbSet<UsageEvent> UsageEvents => Set<UsageEvent>();
     public DbSet<StoredLicense> Licenses => Set<StoredLicense>();
     public DbSet<LicenseClock> LicenseClock => Set<LicenseClock>();
     public DbSet<Dashboard> Dashboards => Set<Dashboard>();
@@ -244,6 +245,22 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Data).HasColumnType("jsonb");
             e.HasIndex(x => new { x.TargetType, x.TargetId });
             e.HasIndex(x => x.Time);
+        });
+
+        modelBuilder.Entity<UsageEvent>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.Property(x => x.UserId).HasMaxLength(64);
+            e.Property(x => x.UserName).HasMaxLength(256);
+            e.Property(x => x.SessionId).HasMaxLength(64);
+            e.Property(x => x.Kind).HasMaxLength(8);
+            e.Property(x => x.Page).HasMaxLength(32);
+            e.Property(x => x.Section).HasMaxLength(32);
+            e.Property(x => x.Name).HasMaxLength(64);
+            e.Property(x => x.Target).HasMaxLength(128);
+            e.HasIndex(x => x.Time);
+            e.HasIndex(x => new { x.UserId, x.Time });
         });
 
         modelBuilder.Entity<StoredLicense>(e =>

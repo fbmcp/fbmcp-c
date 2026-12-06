@@ -12,6 +12,7 @@ Every period is in days; 0 keeps forever (`src/Fbmcp.Api.Core/Maintenance/Retent
 | `Retention:RunResultsDays` | 0 | Runs older than the cutoff (by finish, last event or creation) that are not still claimed, with their events, summaries, rule summaries, ingest records, segments and rollups (rule rollups too). |
 | `Retention:SummariesDays` | 0 | `run_summaries`, `run_categories` and `run_rule_summaries` received before the cutoff. |
 | `Retention:ReportRowsDays` | 0 | Whole day partitions of `row_segments` whose event day ended before the cutoff, and rollup minutes before it, `rule_rollup_1m` included. |
+| `Retention:UsageDays` | 365 | `usage_events` older than the cutoff ([usage.md](usage.md)). |
 | `Retention:AuditDays` | 0 | `audit_entries` received before the cutoff. The chain state stays, so new entries still chain. |
 
 ## How it deletes

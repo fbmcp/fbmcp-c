@@ -22,6 +22,7 @@ Migrations: `Initial` (every table, the triggers, and the old `report_rows`), `S
 | `audit_entries` | audit entry copy | PK (`agent_id`, `seq`). `raw` is text, never jsonb. Append-only. |
 | `audit_chains` | agent | `verified_through_seq`, `last_hash`, and the `broken_*` columns. |
 | `portal_actions` | change by a portal user | Who did what to which target. Append-only. |
+| `usage_events` | usage event reported by the portal | Active seconds on a page (`kind` `view`) or a named action (`kind` `action`) of one user in one browser session. No URLs, field values or keystrokes. Deleted after `Retention:UsageDays`. See `docs/features/usage.md`. |
 | `licenses` | product (`fbmcp-c`, `daph`) | The license an admin uploaded: `token`, `jti`, `customer`, `expires_at` (null: perpetual). See `docs/features/licensing.md`. |
 | `dashboards` | dashboard of one user | Tiles (jsonb tile specs) of the user `owner_id`, private, shared read-only with everyone (`visibility`), or shared with named users (`dashboard_shares`, who may view or edit). See `docs/features/dashboards.md`. |
 | `dashboard_shares` | (dashboard, user) | Who a dashboard is shared with by name, `access` `view` or `edit`. Deleted with the dashboard. |

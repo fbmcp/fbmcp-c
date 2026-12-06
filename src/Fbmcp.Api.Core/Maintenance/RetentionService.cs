@@ -7,7 +7,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Core.Maintenance;
 
-internal sealed record RetentionReport(long RunEvents, long Runs, long AuditEntries, long Summaries, IReadOnlyList<string> Partitions);
+internal sealed record RetentionReport(long RunEvents, long Runs, long AuditEntries, long Summaries, IReadOnlyList<string> Partitions, long Usage = 0);
 
 /// <summary>Deletes what is older than the configured periods (docs/features/retention.md). 0 keeps forever.</summary>
 internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, PartitionService partitions, IOptions<RetentionOptions> options)
@@ -18,7 +18,7 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
     {
         RetentionOptions o = options.Value;
         DateTimeOffset now = time.GetUtcNow();
-        long events = 0, runs = 0, audit = 0, summaries = 0;
+        long events = 0, runs = 0, audit = 0, summaries = 0, usage = 0;
         IReadOnlyList<string> dropped = [];
 
         if (o.RunEventsDays > 0)
@@ -63,6 +63,13 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
         {
             dropped = await partitions.DropBeforeAsync(now.AddDays(-o.ReportRowsDays), ct);
         }
+        if (o.UsageDays > 0)
+        {
+            DateTimeOffset before = now.AddDays(-o.UsageDays);
+            usage = await InBatches(() => db.Database.ExecuteSqlAsync($"""
+                DELETE FROM usage_events WHERE ctid IN (SELECT ctid FROM usage_events WHERE time < {before} LIMIT {Batch})
+                """, ct));
+        }
         if (o.AuditDays > 0)
         {
             DateTimeOffset before = now.AddDays(-o.AuditDays);
@@ -78,7 +85,7 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
                 return n;
             });
         }
-        return new RetentionReport(events, runs, audit, summaries, dropped);
+        return new RetentionReport(events, runs, audit, summaries, dropped, usage);
     }
 
     private static async Task<long> InBatches(Func<Task<int>> step)

@@ -52,6 +52,9 @@ public sealed class RetentionOptions
     public int ReportRowsDays { get; set; }
     public int SummariesDays { get; set; }
 
+    /// <summary>Portal usage events (docs/features/usage.md).</summary>
+    public int UsageDays { get; set; } = 365;
+
     /// <summary>How often the maintenance job (partitions, retention) runs.</summary>
     public int IntervalHours { get; set; } = 24;
 }
