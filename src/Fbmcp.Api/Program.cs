@@ -83,6 +83,8 @@ s.AddSingleton<ChartCache>();
 s.AddScoped<RowSearchService>();
 s.AddScoped<SummaryQueries>();
 s.AddScoped<OverviewQueries>();
+s.AddScoped<Fbmcp.Api.Core.Reports.ReportQueries>();
+s.AddScoped<Fbmcp.Api.Core.Reports.ReportService>();
 s.AddScoped<CategoryQueries>();
 s.AddScoped<Fbmcp.Api.Core.Rules.RuleQueries>();
 s.AddScoped<RowHistogramService>();

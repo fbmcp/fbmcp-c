@@ -54,6 +54,7 @@ dotnet run --project src/Fbmcp.Api
   [dashboards](docs/features/dashboards.md),
   [workflow groups](docs/features/workflow-groups.md),
   [rules](docs/features/rules.md),
+  [reports](docs/features/reports.md),
   [sandbox](docs/features/sandbox.md),
   [portal usage](docs/features/usage.md),
   [licensing](docs/features/licensing.md).

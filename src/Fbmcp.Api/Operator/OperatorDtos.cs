@@ -361,6 +361,31 @@ internal sealed record RuleDto(
         r.Workflow, r.Name, r.Kind, r.Description, r.Within, [.. r.Steps.Select(s => new RuleStepDto(s.Name, s.Mode))], r.InConfig, r.HasResults);
 }
 
+/// <summary>The query of GET /api/v1/reports. Days are UTC calendar days, both ends included.</summary>
+internal sealed record ReportQuery
+{
+    /// <summary>One workflow id, or several separated by commas (1-20).</summary>
+    public string? Workflow { get; init; }
+
+    /// <summary>The first day of the range (yyyy-MM-dd).</summary>
+    public DateOnly? From { get; init; }
+
+    /// <summary>The last day of the range, included. At most 366 days.</summary>
+    public DateOnly? To { get; init; }
+
+    /// <summary>The first day to compare with. Default: as many days as the range, right before it.</summary>
+    public DateOnly? CompareFrom { get; init; }
+
+    /// <summary>The last day to compare with, included. Give it with <see cref="CompareFrom"/>.</summary>
+    public DateOnly? CompareTo { get; init; }
+
+    /// <summary>auto (default: days up to 31 days, weeks up to 180, months above), day, week or month.</summary>
+    public string? Granularity { get; init; }
+
+    /// <summary>How many terminals and category values to list (1-50, default 10).</summary>
+    public int? Top { get; init; }
+}
+
 internal sealed record RuleQuery
 {
     public string? Workflow { get; init; }

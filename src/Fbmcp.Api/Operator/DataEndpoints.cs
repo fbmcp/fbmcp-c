@@ -3,6 +3,7 @@
 
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Api.Core.Reports;
 using Fbmcp.Api.Core.Rules;
 using Fbmcp.Api.Core.Search;
 using Fbmcp.Api.Data;
@@ -30,6 +31,7 @@ internal static class DataEndpoints
         rows.MapGet("/{id:long}", GetRow).WithName("getRow");
 
         api.MapGet("/overview", GetOverview).WithTags("Overview").WithName("getOverview").RequireAuthorization(Policies.Viewer);
+        api.MapGet("/reports", GetReport).WithTags("Reports").WithName("getReport").RequireAuthorization(Policies.Viewer);
 
         RouteGroupBuilder summaries = api.MapGroup("/summaries").WithTags("Summaries").RequireAuthorization(Policies.Viewer);
         summaries.MapGet("", ListSummaries).WithName("listSummaries");
@@ -51,6 +53,51 @@ internal static class DataEndpoints
     {
         Overview o = await overview.LoadAsync(at ?? time.GetUtcNow(), workflow, ct);
         return TypedResults.Ok(new OverviewDto(o.At, o.BaselineDays, [.. o.Workflows.Select(OverviewWorkflowDto.From)]));
+    }
+
+    /// <summary>
+    /// A top-down report of whole UTC days (docs/features/reports.md): summary, periods, the worst period, issues,
+    /// worst and best terminals, and chart data with what stands out. Reads only pre-counted tables.
+    /// </summary>
+    private static async Task<Results<Ok<Report>, ValidationProblem>> GetReport(
+        [AsParameters] ReportQuery q, ReportService reports, FbmcpDbContext db, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        string[] ids = [.. (q.Workflow ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct(StringComparer.Ordinal)];
+        if (ids.Length is 0 or > ReportMath.MaxWorkflows)
+        {
+            errors["workflow"] = [$"1-{ReportMath.MaxWorkflows} workflow ids, comma-separated"];
+        }
+        else
+        {
+            List<string> known = await db.Workflows.AsNoTracking().Where(w => ids.Contains(w.Id)).Select(w => w.Id).ToListAsync(ct);
+            string[] unknown = [.. ids.Except(known, StringComparer.Ordinal)];
+            if (unknown.Length > 0) errors["workflow"] = [$"unknown workflow: {string.Join(", ", unknown)}"];
+        }
+        if (q.From is null || q.To is null) errors["from"] = ["from and to are required (yyyy-MM-dd, both included)"];
+        else if (q.From > q.To) errors["from"] = ["from must not be after to"];
+        else if (ReportMath.Days(q.From.Value, q.To.Value) > ReportMath.MaxDays) errors["to"] = [$"at most {ReportMath.MaxDays} days"];
+        if ((q.CompareFrom is null) != (q.CompareTo is null)) errors["compareFrom"] = ["give both compareFrom and compareTo, or neither"];
+        else if (q.CompareFrom > q.CompareTo) errors["compareFrom"] = ["compareFrom must not be after compareTo"];
+        else if (q.CompareFrom is { } cf && q.CompareTo is { } ctd && ReportMath.Days(cf, ctd) > ReportMath.MaxDays) errors["compareTo"] = [$"at most {ReportMath.MaxDays} days"];
+        ReportGranularity? granularity = q.Granularity switch
+        {
+            null or "" or "auto" => null,
+            "day" => ReportGranularity.Day,
+            "week" => ReportGranularity.Week,
+            "month" => ReportGranularity.Month,
+            _ => (ReportGranularity)(-1),
+        };
+        if (granularity == (ReportGranularity)(-1)) errors["granularity"] = ["auto, day, week or month"];
+        if (q.Top is < 1 or > ReportMath.MaxTop) errors["top"] = [$"1-{ReportMath.MaxTop}"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+
+        DateOnly from = q.From!.Value, to = q.To!.Value;
+        int days = ReportMath.Days(from, to);
+        // By default the comparison range is the same number of days right before the range.
+        DateOnly compareTo = q.CompareTo ?? from.AddDays(-1), compareFrom = q.CompareFrom ?? from.AddDays(-days);
+        var request = new ReportRequest(ids, from, to, compareFrom, compareTo, granularity ?? ReportMath.Auto(days), q.Top ?? 10);
+        return TypedResults.Ok(await reports.BuildAsync(request, ct));
     }
 
     private static async Task<Ok<PageOf<RunDto>>> ListRuns([AsParameters] RunQuery q, FbmcpDbContext db, CancellationToken ct)

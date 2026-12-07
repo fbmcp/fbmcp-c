@@ -52,7 +52,8 @@ flowchart LR
   categories and rule rows through fbmdr's `http` reporter. See [features/ingest.md](features/ingest.md).
 - **Operator API.** daph reads and writes everything through `/api/v1/`. Its TypeScript client is generated from
   `docs/api/operator.openapi.json`. See [features/operator-api.md](features/operator-api.md).
-- **AI access.** fbmcp-query reads `/api/v1/` like daph does, with GET calls only. fbmcp-admin and fbmcp-assist call
+- **AI access.** fbmcp-query reads `/api/v1/` like daph does, with GET calls only. Its `build_report` tool reads
+  `/api/v1/reports` ([features/reports.md](features/reports.md)), which daph does not use. fbmcp-admin and fbmcp-assist call
   the same API. All three call as the signed-in user: Keycloak exchanges the user's token for one meant for fbmcp-c,
   so the user's roles decide what they may read or change. fbmcp-c needs no code for them.
 - **Event streams.** daph follows runs and work items live through Server-Sent Events. See

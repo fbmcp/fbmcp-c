@@ -101,6 +101,7 @@ flowchart LR
     ingestS["Ingest/IngestService"]
     segs["Segments/<br/>format, builder, catalog, store, zstd"]
     search["Search/<br/>rows, histogram, series, attrs,<br/>summaries, categories, overview"]
+    reports["Reports/<br/>date-range reports"]
     rules["Rules/<br/>RuleQueries, RuleSketch"]
     dash["Dashboards/<br/>DashboardService, TileSpec"]
     groups["WorkflowGroups/"]
@@ -120,7 +121,8 @@ flowchart LR
   ingestE --> ingestS --> segs
   ingestS --> runs
   wfE --> configs & work & runs
-  dataE --> search & rules
+  dataE --> search & rules & reports
+  reports --> search & rules
   search --> segs
   adminE --> agents & audit & portal
   streamE --> work & runs
@@ -164,6 +166,7 @@ flowchart LR
 | `Segments/` | The segment format, its builder, the source and partition catalog, the COPY writer ([segment-format.md](segment-format.md)). |
 | `Rules/` | The duration sketch, rule summary input, rule queries ([features/rules.md](features/rules.md)). |
 | `Search/` | Row pages, histograms, value series, attributes, summary, category and overview totals ([features/row-queries.md](features/row-queries.md), [features/summaries.md](features/summaries.md), [features/categories.md](features/categories.md)). |
+| `Reports/` | Date-range reports from summaries, categories and rule summaries: periods, issues, terminals, chart facts ([features/reports.md](features/reports.md)). |
 | `Dashboards/` | Dashboards, shares, folders, and the tile spec check ([features/dashboards.md](features/dashboards.md)). |
 | `WorkflowGroups/` | Each user's named workflow groups ([features/workflow-groups.md](features/workflow-groups.md)). |
 | `Audit/` | The audit chain check ([features/audit.md](features/audit.md)). |
