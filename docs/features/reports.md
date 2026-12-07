@@ -91,11 +91,12 @@ Two more fields give context:
 
 The lists:
 
-- `worst`: the highest `perDay` among terminals with matches.
+- `worst`: the highest `perDay` among terminals with matches, at most half the terminals, so a small fleet still has a best list.
 - `best`: the lowest `perDay`, leaving out the worst ones.
   - Only terminals reported by at least `minRunsForBest` runs (half the median) count. Terminals checked less often would otherwise look best.
   - Terminals without any summary in the range are never ranked. Those seen in the comparison range are in `coverage.terminalsWithoutSummaries`.
 - Each row also has its rule instances, failures (failed plus timed out) and failure share.
+- Failure shares (0-1) have 4 decimals everywhere in the report, so 20 of 6,182 is 0.0032, not 0.
 
 ### Issues
 
@@ -125,7 +126,7 @@ How issues are ordered and described:
 |---|---|---|
 | `matches-over-time` | line | One per workflow, plus `all workflows` for a set |
 | `matches-per-period` | bar | `matches` and `matches per day with data` |
-| `categories-over-time` | stacked | The top 8 category values and `other` |
+| `categories-over-time` | stacked | The top 8 values of one category (the one of the top value; a match counts once per category name, so names are not mixed) and `other` |
 | `terminals-worst` | ranking | `range` and `comparison range` per worst terminal |
 | `rule-outcomes:{workflow}:{rule}` | stacked | One per outcome |
 | `rule-p95:{workflow}` | line | One per timed rule, p95 in ms |

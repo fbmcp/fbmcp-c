@@ -118,6 +118,9 @@ internal static class ReportMath
 
     public static double Round(double v) => Math.Round(v, 2, MidpointRounding.AwayFromZero);
 
+    /// <summary>A failure share, 0-1, to 4 decimals: 2 would turn 20 of 6,182 into 0 and 29.63% into 30%.</summary>
+    public static double Share(long failures, long instances) => Math.Round((double)failures / instances, 4, MidpointRounding.AwayFromZero);
+
     /// <summary>The change in matches per day between two counts.</summary>
     public static double? ChangePct(ReportCounts current, ReportCounts previous) =>
         ChangePct(Rate(current.Matched, current.DaysWithData), Rate(previous.Matched, previous.DaysWithData));
@@ -136,7 +139,7 @@ internal static class ReportMath
             if (t.Outcome is RuleOutcomes.Failed or RuleOutcomes.Timeout) failures += t.Count;
         }
         if (instances == 0 && plain is null) return ReportRuleCounts.None;
-        return new ReportRuleCounts(instances, failures, instances > 0 ? Round((double)failures / instances) : null,
+        return new ReportRuleCounts(instances, failures, instances > 0 ? Share(failures, instances) : null,
             plain?.Durations.Count ?? 0, plain?.Durations.P95);
     }
 
@@ -151,7 +154,7 @@ internal static class ReportMath
             timed += c.Timed;
         }
         return instances == 0 ? ReportRuleCounts.None
-            : new ReportRuleCounts(instances, failures, Round((double)failures / instances), timed, null);
+            : new ReportRuleCounts(instances, failures, Share(failures, instances), timed, null);
     }
 
     public static ReportFacts Facts(IReadOnlyList<string> x, IReadOnlyList<double?> values)
@@ -196,8 +199,8 @@ internal static class ReportMath
     }
 
     /// <summary>
-    /// Worst terminals: highest PerDay first. Best: lowest PerDay among terminals reported by at least half the
-    /// median number of runs, leaving out the worst ones.
+    /// Worst terminals: highest PerDay first, at most half of them, so a small fleet still has a best list. Best:
+    /// lowest PerDay among terminals reported by at least half the median number of runs, leaving out the worst ones.
     /// </summary>
     public static ReportTerminals RankTerminals(IReadOnlyList<ReportTerminalRow> rows, int top)
     {
@@ -206,7 +209,7 @@ internal static class ReportMath
         double median = runs.Length % 2 == 1 ? runs[runs.Length / 2] : (runs[runs.Length / 2 - 1] + runs[runs.Length / 2]) / 2.0;
         int minRuns = Math.Max(1, (int)Math.Ceiling(median / 2));
         ReportTerminalRow[] worst = [.. rows.Where(r => r.Matched > 0)
-            .OrderByDescending(r => r.PerDay).ThenByDescending(r => r.Matched).ThenBy(r => r.Terminal, StringComparer.Ordinal).Take(top)];
+            .OrderByDescending(r => r.PerDay).ThenByDescending(r => r.Matched).ThenBy(r => r.Terminal, StringComparer.Ordinal).Take(Math.Min(top, (rows.Count + 1) / 2))];
         HashSet<string> inWorst = [.. worst.Select(r => r.Terminal)];
         ReportTerminalRow[] best = [.. rows.Where(r => r.Runs >= minRuns && !inWorst.Contains(r.Terminal))
             .OrderBy(r => r.PerDay).ThenByDescending(r => r.Runs).ThenBy(r => r.Terminal, StringComparer.Ordinal).Take(top)];

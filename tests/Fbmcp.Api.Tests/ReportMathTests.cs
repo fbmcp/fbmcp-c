@@ -115,6 +115,22 @@ public class ReportMathTests
     }
 
     [Fact]
+    public void A_small_fleet_still_has_a_best_terminal()
+    {
+        ReportTerminalRow T(string name, long matched) => new(name, matched, matched, 1, 1, null, null, 0, 0, null);
+        ReportTerminals t = ReportMath.RankTerminals([T("A", 800), T("B", 700), T("C", 400)], 10);
+        Assert.Equal(["A", "B"], t.Worst.Select(r => r.Terminal));
+        Assert.Equal(["C"], t.Best.Select(r => r.Terminal));
+    }
+
+    [Fact]
+    public void Failure_shares_keep_four_decimals()
+    {
+        Assert.Equal(0.0032, ReportMath.Share(20, 6182));
+        Assert.Equal(0.2963, ReportMath.Share(7589, 25611));
+    }
+
+    [Fact]
     public void Thresholds_fall_back_to_the_defaults()
     {
         ReportThresholds t = ReportThresholds.Parse("""{"eventsRatio":3,"failMin":5}""");

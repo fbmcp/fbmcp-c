@@ -110,7 +110,9 @@ public class ReportTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(kinds.Length, summary["issues"]!.GetValue<int>());
 
         JsonObject terminals = r["terminals"]!.AsObject();
-        Assert.Equal(["T1", "T3", "T2"], terminals["worst"]!.AsArray().Select(t => t!["terminal"].S()));
+        // Three terminals: the worst list takes at most half (two), so the third is the best.
+        Assert.Equal(["T1", "T3"], terminals["worst"]!.AsArray().Select(t => t!["terminal"].S()));
+        Assert.Equal(["T2"], terminals["best"]!.AsArray().Select(t => t!["terminal"].S()));
         Assert.Equal(30, terminals["worst"]![0]!["ruleFailures"]!.GetValue<long>());
 
         JsonArray charts = r["charts"]!.AsArray();

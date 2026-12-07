@@ -111,7 +111,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
             double? prev = prevByTerminal.TryGetValue(t.Terminal!, out ReportGroup? p) ? Rate(p.Matched, prevDataDays) : null;
             (long ri, long rf) = ruleByTerminal.GetValueOrDefault(t.Terminal!);
             return new ReportTerminalRow(t.Terminal!, t.Matched, Round(rate), t.DaysWithData, t.Runs, prev is { } pr ? Round(pr) : null, ChangePct(rate, prev),
-                ri, rf, ri > 0 ? Round((double)rf / ri) : null);
+                ri, rf, ri > 0 ? Share(rf, ri) : null);
         }
         ReportTerminals terminals = RankTerminals([.. termNow.Where(t => t.Terminal is not null).Select(t => TerminalRow(t, dataDays))], r.Top);
 
@@ -249,12 +249,16 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
             Series("matches per day with data", px, [.. periods.Select(p => p.Counts.PerDay)]),
         ]));
 
-        IReadOnlyList<CategorySeries> catDays = await categories.TotalsAsync(new CategoryFilter(null, wf, null, from, to), true, CategorySeries, ct);
+        // One category name only (the one of the top value): a match counts once per category name, so stacking
+        // several names would show several times the real number of matches.
+        string? catName = topCategories.Count > 0 ? topCategories[0].Name : null;
+        IReadOnlyList<CategorySeries> catDays = catName is null ? []
+            : await categories.TotalsAsync(new CategoryFilter(null, wf, catName, from, to), true, CategorySeries, ct);
         if (catDays.Count > 0)
         {
-            charts.Add(new ReportChart("categories-over-time", "stacked", $"Top category values per {unit}", "matches", null, x,
+            charts.Add(new ReportChart("categories-over-time", "stacked", $"Top {catName} values per {unit}", "matches", null, x,
                 [.. catDays.Where(c => c.Day is not null).GroupBy(c => c.Value is null ? "other" : $"{c.Name}: {c.Value}")
-                    .OrderByDescending(g => g.Key != "other").ThenByDescending(g => g.Sum(c => c.Matched))
+                    .OrderByDescending(g => g.Key != "other").ThenByDescending(g => g.Sum(c => c.Matched)).ThenBy(g => g.Key, StringComparer.Ordinal)
                     .Select(g =>
                     {
                         Dictionary<DateOnly, long> byDay = g.GroupBy(c => c.Day!.Value).ToDictionary(d => d.Key, d => d.Sum(c => c.Matched));
@@ -310,7 +314,8 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         string wf, DateTimeOffset from, DateTimeOffset to, int top, int days, IReadOnlyList<CategoryTotal> prev, int prevDays, CancellationToken ct)
     {
         IReadOnlyList<CategoryTotal> now = await categories.TopAsync(new CategoryFilter(null, wf, null, from, to), top, ct);
-        return [.. now.Select(c =>
+        // Ties in a fixed order, not the database collation's, so the plain-tools path gives the same list.
+        return [.. now.OrderByDescending(c => c.Matched).ThenBy(c => c.Name, StringComparer.Ordinal).ThenBy(c => c.Value, StringComparer.Ordinal).Select(c =>
         {
             long before = prev.FirstOrDefault(p => p.Name == c.Name && p.Value == c.Value)?.Matched ?? 0;
             double? nowRate = days > 0 ? (double)c.Matched / days : null, prevRate = prevDays > 0 ? (double)before / prevDays : null;
