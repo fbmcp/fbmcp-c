@@ -86,6 +86,29 @@ public class DashboardTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task A_tile_and_the_filters_can_name_several_workflows()
+    {
+        using HttpClient c = User("wanda");
+        var tile = new { id = "t1", width = 6, spec = new { kind = "total", title = "Two", range = "last_7d", workflows = new[] { "atm", "net" } } };
+        using HttpResponseMessage created = await c.PostAsJsonAsync("/api/v1/dashboards", new
+        {
+            title = "Pair",
+            tiles = new[] { tile },
+            filters = new { workflows = new[] { "atm", "net" } },
+        });
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        JsonObject d = (await c.GetFromJsonAsync<JsonObject>($"/api/v1/dashboards/{(await created.Content.ReadFromJsonAsync<JsonObject>())!["id"].S()}"))!;
+        Assert.Equal(["atm", "net"], d["filters"]!["workflows"]!.AsArray().Select(w => w.S()));
+        Assert.Equal(["atm", "net"], d["tiles"]![0]!["spec"]!["workflows"]!.AsArray().Select(w => w.S()));
+
+        // tiles/check says the same.
+        using HttpResponseMessage bad = await c.PostAsJsonAsync("/api/v1/tiles/check",
+            new { kind = "categories", title = "c", range = "today", category = "fault", workflows = new[] { "atm", "net" } });
+        Assert.Equal(HttpStatusCode.BadRequest, bad.StatusCode);
+        Assert.NotNull((await bad.Content.ReadFromJsonAsync<JsonObject>())!["errors"]!["workflows"]);
+    }
+
+    [Fact]
     public async Task A_wrong_filter_is_a_validation_problem()
     {
         using HttpClient c = User("felix");

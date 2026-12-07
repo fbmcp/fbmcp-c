@@ -6,7 +6,15 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.Core.Search;
 
-internal sealed record SummaryFilter(string? RunId, string? Workflow, string? Terminal, string? ConfigHash, DateTimeOffset? From, DateTimeOffset? To);
+/// <summary>The summary filters. <paramref name="Workflow"/> is one workflow id, or several separated by commas (any of them).</summary>
+internal sealed record SummaryFilter(string? RunId, string? Workflow, string? Terminal, string? ConfigHash, DateTimeOffset? From, DateTimeOffset? To)
+{
+    /// <summary>The ids of <see cref="Workflow"/>, trimmed; null for no workflow filter.</summary>
+    public string[]? WorkflowIds => Workflow?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary><see cref="WorkflowIds"/> joined again without spaces, for SQL's string_to_array; null for no filter.</summary>
+    public string? WorkflowList => WorkflowIds is { } ids ? string.Join(',', ids) : null;
+}
 
 internal sealed record SummaryTotal(string? Workflow, string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 
@@ -23,7 +31,7 @@ internal sealed class SummaryQueries(FbmcpDbContext db)
         ArgumentNullException.ThrowIfNull(f);
         IQueryable<RunSummary> q = db.RunSummaries.AsNoTracking();
         if (f.RunId is not null) q = q.Where(s => s.RunId == f.RunId);
-        if (f.Workflow is not null) q = q.Where(s => s.Workflow == f.Workflow);
+        if (f.WorkflowIds is { } workflows) q = q.Where(s => workflows.Contains(s.Workflow));
         if (f.Terminal is not null) q = q.Where(s => s.Terminal == f.Terminal);
         if (f.ConfigHash is not null) q = q.Where(s => s.ConfigHash == f.ConfigHash);
         if (f.From?.ToUniversalTime() is { } from) q = q.Where(s => (s.LastTs ?? s.ReceivedAt) >= from);
@@ -63,7 +71,7 @@ internal sealed class SummaryQueries(FbmcpDbContext db)
                 max(s.last_ts) AS "LastTs"
             FROM run_summaries s
             WHERE ({{f.RunId}}::text IS NULL OR s.run_id = {{f.RunId}}::text)
-              AND ({{f.Workflow}}::text IS NULL OR s.workflow = {{f.Workflow}}::text)
+              AND ({{f.WorkflowList}}::text IS NULL OR s.workflow = ANY(string_to_array({{f.WorkflowList}}::text, ',')))
               AND ({{f.Terminal}}::text IS NULL OR s.terminal = {{f.Terminal}}::text)
               AND ({{f.ConfigHash}}::text IS NULL OR s.config_hash = {{f.ConfigHash}}::text)
               AND ({{from}}::timestamptz IS NULL OR coalesce(s.last_ts, s.received_at) >= {{from}}::timestamptz)

@@ -31,7 +31,11 @@ internal sealed record DashboardFilters
     /// <summary>The end of a fixed range, exclusive.</summary>
     public DateTimeOffset? To { get; init; }
 
+    /// <summary>One workflow for the tiles of every workflow.</summary>
     public string? Workflow { get; init; }
+
+    /// <summary>Several workflows (2-20 ids), instead of <see cref="Workflow"/>.</summary>
+    public IReadOnlyList<string>? Workflows { get; init; }
 
     public string? Terminal { get; init; }
 }
@@ -162,9 +166,15 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
             else if (f.To - f.From > TimeSpan.FromDays(TileSpecs.MaxDays)) Error("to", $"the range may be at most {TileSpecs.MaxDays} days");
         }
         if (workflow is { Length: > 128 }) Error("workflow", "at most 128 characters, or leave it out");
+        List<string>? workflows = f.Workflows is { Count: > 0 } ws ? [.. ws.Select(w => w?.Trim() ?? "")] : null;
+        if (workflows is not null)
+        {
+            if (workflow is not null) Error("workflows", "give workflow for one, or workflows for several, not both");
+            else if (TileSpecs.WorkflowSetError(workflows) is { } setError) Error("workflows", setError);
+        }
         if (terminal is { Length: > 256 }) Error("terminal", "at most 256 characters, or leave it out");
-        var result = new DashboardFilters { Range = range, From = f.From, To = f.To, Workflow = workflow, Terminal = terminal };
-        return range is null && !hasFixed && workflow is null && terminal is null ? null : result;
+        var result = new DashboardFilters { Range = range, From = f.From, To = f.To, Workflow = workflow, Workflows = workflows, Terminal = terminal };
+        return range is null && !hasFixed && workflow is null && workflows is null && terminal is null ? null : result;
     }
 
     /// <summary>The longest folder name.</summary>

@@ -40,7 +40,7 @@ internal enum TileKind
     /// <summary>
     /// Every workflow as one row of cells over time, each cell against that workflow's own usual, the most unusual
     /// first (the portal's Explore with all workflows; summaries by day, or the row histogram, per workflow). No
-    /// workflow: it shows them all.
+    /// workflow: it shows them all; with <see cref="TileSpec.Workflows"/>, only those.
     /// </summary>
     [JsonStringEnumMemberName("workflows")] Workflows,
 
@@ -140,8 +140,14 @@ internal sealed record TileSpec
     /// <summary>A line under the title, at most 200 characters. For note tiles, required: the note, at most 2000.</summary>
     public string? Note { get; init; }
 
-    /// <summary>Only this workflow. Empty: every workflow.</summary>
+    /// <summary>Only this workflow. Empty: every workflow (or those of <see cref="Workflows"/>).</summary>
     public string? Workflow { get; init; }
+
+    /// <summary>
+    /// Only these workflows: 2-20 ids, instead of <see cref="Workflow"/>. Not for kinds that belong to one workflow
+    /// (categories, categoryTrend, attribute, ruleOutcomes, ruleDurations), nor for agents and note.
+    /// </summary>
+    public IReadOnlyList<string>? Workflows { get; init; }
 
     /// <summary>Only this terminal. Not for categories and categoryTrend.</summary>
     public string? Terminal { get; init; }
@@ -239,7 +245,14 @@ internal static partial class TileSpecs
         }
         else if (s.Note is { Length: > 200 }) Error("note", "at most 200 characters");
         if (status && s.Workflow is not null && s.Kind is TileKind.Agents or TileKind.Note) Error("workflow", $"{Name(s.Kind)} tiles have no workflow; leave it out");
-        if (s.Kind == TileKind.Workflows && s.Workflow is not null) Error("workflow", "workflows tiles show every workflow; leave it out");
+        if (s.Kind == TileKind.Workflows && s.Workflow is not null) Error("workflow", "workflows tiles show every workflow, or several (workflows); leave it out");
+        if (s.Workflows is not null)
+        {
+            if (s.Workflow is not null) Error("workflows", "give workflow for one, or workflows for several, not both");
+            else if (s.Kind is TileKind.Agents or TileKind.Note) Error("workflows", $"{Name(s.Kind)} tiles have no workflow; leave it out");
+            else if (OneWorkflowOnly(s.Kind)) Error("workflows", $"{Name(s.Kind)} tiles show one workflow; give workflow");
+            else if (WorkflowSetError(s.Workflows) is { } setError) Error("workflows", setError);
+        }
         if (status && s.Terminal is not null) Error("terminal", $"{Name(s.Kind)} tiles have no terminal; leave it out");
         if (s.Workflow is { Length: 0 or > 128 }) Error("workflow", "1-128 characters, or leave it out for every workflow");
         if (s.Terminal is { Length: 0 or > 256 }) Error("terminal", "1-256 characters, or leave it out for every terminal");
@@ -292,6 +305,7 @@ internal static partial class TileSpecs
         {
             Title = s.Title.Trim(),
             Range = hasRange ? s.Range!.Trim().ToLowerInvariant() : null,
+            Workflows = s.Workflows?.Select(w => w?.Trim() ?? "").ToList(),
             Agg = s.Kind == TileKind.Attribute ? s.Agg ?? TileAgg.Avg : null,
             Limit = s.Kind switch
             {
@@ -300,6 +314,28 @@ internal static partial class TileSpecs
                 _ => null,
             },
         };
+    }
+
+    /// <summary>The most workflows a tile or a dashboard filter may name.</summary>
+    public const int MaxWorkflows = 20;
+
+    /// <summary>Kinds whose category, number or rule belongs to one workflow's config: they take one workflow, never several.</summary>
+    public static bool OneWorkflowOnly(TileKind kind) =>
+        kind is TileKind.Categories or TileKind.CategoryTrend or TileKind.Attribute or TileKind.RuleOutcomes or TileKind.RuleDurations;
+
+    /// <summary>Null when <paramref name="ids"/> is a usable set: 2-20 workflow ids of 1-128 characters, each once.</summary>
+    public static string? WorkflowSetError(IReadOnlyList<string?> ids)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        if (ids.Count is < 2 or > MaxWorkflows) return $"2-{MaxWorkflows} workflow ids; for one, give workflow; for every workflow, leave both out";
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string? id in ids)
+        {
+            string w = id?.Trim() ?? "";
+            if (w.Length is 0 or > 128) return "each workflow id 1-128 characters";
+            if (!seen.Add(w)) return $"{w} is named twice";
+        }
+        return null;
     }
 
     /// <summary>Kinds that show status or text, not a range of data: no range, no terminal, no chart.</summary>

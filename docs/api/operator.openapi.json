@@ -4885,6 +4885,15 @@
               "string"
             ]
           },
+          "workflows": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
           "terminal": {
             "type": [
               "null",
@@ -7879,6 +7888,15 @@
               "null",
               "string"
             ]
+          },
+          "workflows": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           },
           "terminal": {
             "type": [

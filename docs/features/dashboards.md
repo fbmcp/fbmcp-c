@@ -21,6 +21,7 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 | `range` | all but status kinds | `today`, `yesterday`, `last_week`, `last_Nd` (1-366) or `last_Nh` (1-8784), resolved in UTC when the tile is drawn |
 | `from`, `to` | all but status kinds | A fixed range instead of `range`, at most 366 days |
 | `workflow` | all but workflows, agents and note; required for rule kinds | Only this workflow |
+| `workflows` | total, timeline, terminals, workflows, attention, runs, coverage | Only these workflows: 2-20 ids, each once, instead of `workflow` (not both). Categories, numbers and rules belong to one workflow's config, so those kinds take `workflow` only. A `workflows` tile with it shows only those rows |
 | `terminal` | not categories, not status kinds | Only this terminal |
 | `compare` | total, terminals | `previousPeriod`: the range of the same length just before |
 | `by` | timeline | `terminal`, `workflow`, `archive` or `file` |
@@ -122,13 +123,16 @@ once is the usual `If-Match` case: the second gets a 412.
 
 ## Filters
 
-A dashboard can save its filter bar: `filters` is `{range, from, to, workflow, terminal}`, every field optional
+A dashboard can save its filter bar: `filters` is `{range, from, to, workflow, workflows, terminal}`, every field optional
 (`DashboardFilters`, `DashboardService.CheckFilters`). It holds one time, workflow and terminal for the tiles that
 have none of their own. fbmcp-c only stores and checks it; the portal applies it when it draws the tiles, and the
 tiles' specs stay as saved (daph: `docs/features/dashboards.md`).
 
 - `range` takes the same values as a tile's; or give `from` and `to` (at most 366 days), not both.
 - `workflow` is at most 128 characters, `terminal` at most 256. Blank fields are left out.
+- `workflows` is a set of 2-20 workflow ids, each once, instead of `workflow` (not both). An empty list is left out.
+- Saving a dashboard (`POST`, `PUT`) ignores fields it does not know, like the rest of the operator API; only
+  `POST /tiles/check` refuses them. A portal newer than this server must check a tile before saving it.
 - Filters that set nothing are stored and returned as `null`.
 - Errors are field paths like `filters.range`.
 

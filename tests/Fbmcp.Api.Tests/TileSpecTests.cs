@@ -201,6 +201,60 @@ public class TileSpecTests
         Assert.Contains("note", Run($$"""{"kind":"total","title":"t","range":"today","note":"{{text}}"}""").Errors.Keys);
     }
 
+    [Theory]
+    [InlineData("""{"kind":"total","title":"t","range":"today","workflows":["atm","net"]}""")]
+    [InlineData("""{"kind":"timeline","title":"t","range":"today","workflows":["atm","net"],"by":"workflow"}""")]
+    [InlineData("""{"kind":"terminals","title":"t","range":"today","workflows":["atm","net","printer"]}""")]
+    [InlineData("""{"kind":"workflows","title":"t","range":"today","workflows":["atm","net"]}""")]
+    [InlineData("""{"kind":"attention","title":"t","workflows":["atm","net"]}""")]
+    [InlineData("""{"kind":"runs","title":"t","workflows":["atm","net"]}""")]
+    [InlineData("""{"kind":"coverage","title":"t","workflows":["atm","net"]}""")]
+    public void Tiles_that_add_up_or_list_workflows_take_several(string json) => Assert.Empty(Run(json).Errors);
+
+    [Theory]
+    [InlineData("""{"kind":"total","title":"t","range":"today","workflows":["atm"]}""", "2-20 workflow ids")]
+    [InlineData("""{"kind":"total","title":"t","range":"today","workflows":[]}""", "2-20 workflow ids")]
+    [InlineData("""{"kind":"total","title":"t","range":"today","workflows":["atm"," atm "]}""", "atm is named twice")]
+    [InlineData("""{"kind":"total","title":"t","range":"today","workflows":["atm",""]}""", "each workflow id 1-128 characters")]
+    [InlineData("""{"kind":"total","title":"t","range":"today","workflow":"atm","workflows":["atm","net"]}""", "not both")]
+    [InlineData("""{"kind":"categories","title":"t","range":"today","category":"fault","workflows":["atm","net"]}""", "categories tiles show one workflow")]
+    [InlineData("""{"kind":"attribute","title":"t","range":"today","attr":"temp","workflows":["atm","net"]}""", "attribute tiles show one workflow")]
+    [InlineData("""{"kind":"ruleOutcomes","title":"t","range":"today","rule":"payment","workflows":["atm","net"]}""", "ruleOutcomes tiles show one workflow")]
+    [InlineData("""{"kind":"agents","title":"t","workflows":["atm","net"]}""", "agents tiles have no workflow")]
+    public void Wrong_workflow_sets_say_why(string json, string because)
+    {
+        Dictionary<string, string[]> errors = Run(json).Errors;
+        Assert.Contains(because, Assert.Single(errors["workflows"]), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Workflow_sets_are_trimmed_and_a_set_of_21_is_too_many()
+    {
+        Assert.Equal(["atm", "net"], Run("""{"kind":"total","title":"t","range":"today","workflows":[" atm","net "]}""").Spec!.Workflows);
+        string many = string.Join(",", Enumerable.Range(1, 21).Select(i => $"\"w{i}\""));
+        Assert.Contains("workflows", Run($$"""{"kind":"total","title":"t","range":"today","workflows":[{{many}}]}""").Errors.Keys);
+    }
+
+    [Fact]
+    public void Filters_take_a_set_of_workflows_or_one_not_both()
+    {
+        var errors = new Dictionary<string, string[]>();
+        DashboardFilters? f = DashboardService.CheckFilters(new DashboardFilters { Workflows = [" atm", "net"] }, errors);
+        Assert.Empty(errors);
+        Assert.Equal(["atm", "net"], f!.Workflows);
+
+        DashboardService.CheckFilters(new DashboardFilters { Workflow = "atm", Workflows = ["atm", "net"] }, errors);
+        Assert.Contains("not both", Assert.Single(errors["filters.workflows"]), StringComparison.Ordinal);
+
+        errors.Clear();
+        DashboardService.CheckFilters(new DashboardFilters { Workflows = ["atm"] }, errors);
+        Assert.Contains("2-20", Assert.Single(errors["filters.workflows"]), StringComparison.Ordinal);
+
+        errors.Clear();
+        Assert.Null(DashboardService.CheckFilters(new DashboardFilters { Workflows = [] }, errors));
+        Assert.Empty(errors);
+    }
+
     [Fact]
     public void A_workflows_tile_shows_every_workflow_as_a_heatmap()
     {

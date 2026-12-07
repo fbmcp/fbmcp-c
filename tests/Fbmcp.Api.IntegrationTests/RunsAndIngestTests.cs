@@ -344,6 +344,34 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task Summaries_of_several_workflows_add_up_those_and_no_others()
+    {
+        using HttpClient a = await api.AgentClient("multi-a");
+        static JsonObject Of(string workflow, string runId, string terminal, long matched)
+        {
+            JsonObject s = Rows.Summary("multi-a", runId, terminal, matched);
+            s["workflow"] = workflow;
+            return s;
+        }
+        string r1 = NewRun(), r2 = NewRun(), r3 = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/summaries", Rows.Batch(0, Of("wf-multi-a", r1, "T1", 3)))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/summaries", Rows.Batch(1, Of("wf-multi-b", r2, "T1", 4)))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/summaries", Rows.Batch(2, Of("wf-multi-c", r3, "T1", 100)))).StatusCode);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        // Totals: the two named workflows added up, the third left out; a space after the comma is fine.
+        JsonArray byTerminal = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/summaries/totals?workflow=wf-multi-a,%20wf-multi-b&by=terminal"))!;
+        Assert.Equal(7, Assert.Single(byTerminal)!["matched"]!.GetValue<long>());
+        JsonArray byWorkflow = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/summaries/totals?workflow=wf-multi-a,wf-multi-b&by=workflow"))!;
+        Assert.Equal(["wf-multi-a:3", "wf-multi-b:4"],
+            byWorkflow.Select(t => $"{t!["workflow"].S()}:{t["matched"]!.GetValue<long>()}"));
+
+        // The list of summary rows takes the same filter.
+        JsonObject page = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/summaries?workflow=wf-multi-a,wf-multi-b"))!;
+        Assert.Equal(2, page["total"]!.GetValue<int>());
+    }
+
+    [Fact]
     public async Task Overview_gives_every_workflow_its_baseline_days_and_terminals()
     {
         using HttpClient a = await api.AgentClient("ov-a");

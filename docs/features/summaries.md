@@ -23,7 +23,9 @@ A row with `matched` 0 means "checked, nothing found".
 
 ## Reading (role `viewer`)
 
-- `GET /api/v1/summaries`: paged rows, filtered by run, workflow, terminal, config hash and time.
+- `GET /api/v1/summaries`: paged rows, filtered by run, workflow, terminal, config hash and time. `workflow` is one
+  id, or several separated by commas (any of them), here and in `totals`, like the row and category endpoints
+  (`SummaryFilter.WorkflowIds`).
 - `GET /api/v1/summaries/totals?by=terminal,day`: `matched` added up per workflow, terminal, day, or any mix (`by=workflow,day` gives every workflow in one request), grouped in the database (`SummaryQueries.cs:48`).
 
 Time rules:

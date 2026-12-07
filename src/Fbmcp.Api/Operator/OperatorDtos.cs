@@ -295,6 +295,8 @@ internal sealed record RowHistogramDto(DateTimeOffset Start, long BucketSeconds,
 internal sealed record SummaryQuery : PageQuery
 {
     public string? RunId { get; init; }
+
+    /// <summary>One workflow id, or several separated by commas (any of them).</summary>
     public string? Workflow { get; init; }
     public string? Terminal { get; init; }
     public string? ConfigHash { get; init; }
