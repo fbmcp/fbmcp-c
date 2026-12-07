@@ -382,7 +382,8 @@ public sealed partial class SandboxService : IDisposable
     /// </summary>
     internal static string SafeName(string? name, bool paste)
     {
-        string n = Path.GetFileName((name ?? "").Replace('\\', '/').Split('/').LastOrDefault() ?? "");
+        // The part after the last '/' or '\'. Not Path.GetFileName: on Windows it reads "a:" as a drive and drops it.
+        string n = (name ?? "").Replace('\\', '/').Split('/').LastOrDefault() ?? "";
         var sb = new StringBuilder();
         foreach (char c in n)
         {
@@ -431,9 +432,9 @@ public sealed partial class SandboxService : IDisposable
             {
                 try
                 {
-                    total += f.Length;
+                    total += OpenFileLength(f);
                 }
-                catch (IOException)
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     // Deleted meanwhile.
                 }
@@ -444,6 +445,18 @@ public sealed partial class SandboxService : IDisposable
             // The folder changed while it was read; the next poll counts again.
         }
         return total;
+    }
+
+    /// <summary>
+    /// A file's size now. On Windows the size a folder listing gives is the directory entry's, which NTFS updates
+    /// only when the writer closes the file, so a file fbmcp-w is still writing looks empty: ask the file itself.
+    /// </summary>
+    private static long OpenFileLength(FileInfo f)
+    {
+        if (!OperatingSystem.IsWindows()) return f.Length;
+        using Microsoft.Win32.SafeHandles.SafeFileHandle h = File.OpenHandle(
+            f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return RandomAccess.GetLength(h);
     }
 
     private static void Kill(Process p)
