@@ -12,6 +12,7 @@ namespace Fbmcp.Api.Core.Licensing;
 /// Stateless FBM1 verifier: signature, revocation, product, major version and UTC time windows,
 /// in the order of the fbmcp-l README (section 2). Same rules as fbmcp-w's verifier; no shared code.
 /// </summary>
+[Obfuscation(Exclude = true, Feature = "renaming", ApplyToMembers = false)]
 internal static class LicenseVerifier
 {
     public const long SecondsPerDay = 86_400;
@@ -26,6 +27,7 @@ internal static class LicenseVerifier
     /// <summary>Licenses withdrawn before they expired. Empty until one is.</summary>
     public static IReadOnlySet<string> RevokedJtis { get; } = new HashSet<string>(StringComparer.Ordinal);
 
+    [Obfuscation(Exclude = true, Feature = "renaming")]
     public static LicenseVerificationResult Verify(
         string? token,
         string expectedProduct,

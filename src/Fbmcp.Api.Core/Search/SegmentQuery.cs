@@ -5,6 +5,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Channels;
+using Fbmcp.Api.Core.Licensing;
+using Fbmcp.Api.Core.Runtime;
 using Fbmcp.Api.Core.Segments;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
@@ -207,7 +209,7 @@ internal sealed class CompiledFilter
 }
 
 /// <summary>Reads segments: the candidates of a filter, one segment, and parallel scans that decode.</summary>
-internal sealed class SegmentQuery(FbmcpDbContext db, SegmentCatalog catalog)
+internal sealed class SegmentQuery(FbmcpDbContext db, SegmentCatalog catalog, ExecutionContextGate? gate = null)
 {
     /// <summary>Segments decoded at once by one query; the decode pool is shared, so one query cannot take every core.</summary>
     public const int QueryParallelism = 2;
@@ -231,6 +233,7 @@ internal sealed class SegmentQuery(FbmcpDbContext db, SegmentCatalog catalog)
     /// <summary>The filter with its source keys looked up; null keys mean "any source".</summary>
     public async Task<CompiledFilter> CompileAsync(RowFilter f, CancellationToken ct)
     {
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
         if (f.Terminal is null && f.Archive is null && f.File is null) return new CompiledFilter(f, null) { Nothing = InvalidAttrs(f) };
         NpgsqlConnection conn = await ConnectionAsync(ct);
         await using var cmd = new NpgsqlCommand("""
@@ -271,6 +274,7 @@ internal sealed class SegmentQuery(FbmcpDbContext db, SegmentCatalog catalog)
 
     public async Task<SegRow?> GetAsync(long segId, CancellationToken ct)
     {
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
         NpgsqlConnection conn = await ConnectionAsync(ct);
         await using var cmd = new NpgsqlCommand($"SELECT {Columns}, s.data FROM row_segments s WHERE s.seg_id = $1", conn);
         cmd.Parameters.Add(new NpgsqlParameter { Value = segId, NpgsqlDbType = NpgsqlDbType.Bigint });

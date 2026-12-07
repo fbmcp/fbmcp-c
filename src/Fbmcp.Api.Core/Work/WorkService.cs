@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using Fbmcp.Api.Core.Licensing;
+using Fbmcp.Api.Core.Runtime;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -44,13 +46,15 @@ internal enum CancelOutcome
 }
 
 /// <summary>Work items, long-poll, claims and leases (docs/features/work-and-leases.md).</summary>
-internal sealed class WorkService(FbmcpDbContext db, TimeProvider time, IOptions<WorkOptions> options)
+internal sealed class WorkService(
+    FbmcpDbContext db, TimeProvider time, IOptions<WorkOptions> options, ExecutionContextGate? gate = null)
 {
     private WorkOptions O => options.Value;
 
     public async Task<(CreateWorkOutcome Outcome, WorkItem? Item)> CreateAsync(CreateWork cmd, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(cmd);
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
         if (cmd.RequestId is not null
             && await db.WorkItems.AsNoTracking().FirstOrDefaultAsync(w => w.RequestId == cmd.RequestId, ct) is { } existing)
         {

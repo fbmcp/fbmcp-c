@@ -13,6 +13,7 @@ using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Core.Maintenance;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.Runs;
+using Fbmcp.Api.Core.Runtime;
 using Fbmcp.Api.Core.Search;
 using Fbmcp.Api.Core.Segments;
 using Fbmcp.Api.Core.Work;
@@ -100,7 +101,10 @@ s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
 s.AddSingleton(LicenseKeys.Production);
 s.AddSingleton<LicenseService>();
+s.AddSingleton<EntitlementPolicy>();
+s.AddScoped<ExecutionContextGate>();
 s.AddHostedService<LicenseRefreshJob>();
+s.AddHostedService<IntegrityHostedService>();
 
 var keycloak = builder.Configuration.GetSection(KeycloakOptions.Section).Get<KeycloakOptions>() ?? new KeycloakOptions();
 s.AddAuthentication()
@@ -135,6 +139,12 @@ app.UseStatusCodePages();
 string? portal = app.Configuration["Portal:Path"];
 PhysicalFileProvider? portalFiles = string.IsNullOrEmpty(portal) ? null
     : new PhysicalFileProvider(Path.GetFullPath(portal, app.Environment.ContentRootPath));
+StartupIntegrityVerifier.VerifyOnStartup(
+    AppContext.BaseDirectory,
+    portalFiles?.Root,
+    MaskedKeyVault.IntegrityEnforced,
+    typeof(LicenseVerifier).Assembly,
+    typeof(LicenseEnforcement).Assembly);
 if (portalFiles is not null)
 {
     app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = portalFiles });

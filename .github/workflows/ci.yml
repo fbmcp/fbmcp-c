@@ -156,14 +156,36 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build IlHardenTool
+        run: dotnet build tools/IlHardenTool/IlHardenTool.csproj -c Release
       - name: Publish
+        env:
+          REQUIRE_INTEGRITY_KEY: 'true'
+          INTEGRITY_SIGNING_KEY: ${{ secrets.INTEGRITY_SIGNING_KEY }}
+          INTEGRITY_KEY_ID: ${{ secrets.INTEGRITY_KEY_ID }}
         run: |
           mkdir -p dist out
+          EPOCH="$(date -u +%s)"
+          KEY_JSON="$(node scripts/harden.mjs --print-pubkey)"
+          INT_KID="$(node -e "console.log(JSON.parse(process.argv[1]).kid)" "$KEY_JSON")"
+          INT_PUB="$(node -e "console.log(JSON.parse(process.argv[1]).publicKeyHex)" "$KEY_JSON")"
           for platform in windows-x64 linux-x64 linux-arm64; do
             rid="${platform/windows/win}"
             name="fbmcp-c-$VERSION-$platform"
             dotnet publish src/Fbmcp.Api -c Release -r "$rid" --self-contained \
-              -p:Version="$VERSION" -o "out/$name"
+              -p:Version="$VERSION" \
+              -p:FbmcpBuildEpoch="$EPOCH" \
+              -p:FbmcpIntegrityKeyId="$INT_KID" \
+              -p:FbmcpIntegrityPublicKeyHex="$INT_PUB" \
+              -p:FbmcpIntegrityEnforce=true \
+              -p:DebugType=none \
+              -p:DebugSymbols=false \
+              -o "out/$name"
+            node scripts/harden.mjs "out/$name" "$EPOCH"
+            node scripts/verify-dist.mjs "out/$name"
             cp LICENSE README.md "out/$name/"
             # The workflow sandbox's fbmcp-w (appsettings: Sandbox:FbmcpWPath), with an instance config that
             # reads its licenses (fbmcp-w.lic, fbme.lic, fbmp.lic, fbmdr.lic) from fbmcp-c's licenses folder.

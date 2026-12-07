@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using System.Reflection;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -50,6 +51,7 @@ internal sealed record ProductLicense(string Product, LicenseVerificationResult 
 /// Finds, checks and caches the fbmcp-c and daph licenses. Request checks read the cache only; Refresh reads
 /// the database and files again (every License:RefreshSeconds, and after an admin uploads a license).
 /// </summary>
+[Obfuscation(Exclude = true, Feature = "renaming", ApplyToMembers = false)]
 internal sealed partial class LicenseService(
     IServiceScopeFactory scopes, TimeProvider time, IOptions<LicenseOptions> options, IHostEnvironment paths, LicenseKeys keys, ILogger<LicenseService> log) : IDisposable
 {
@@ -114,6 +116,7 @@ internal sealed partial class LicenseService(
         }
     }
 
+    [Obfuscation(Exclude = true, Feature = "renaming")]
     private LicenseVerificationResult Verify(string product, string? token, long now, long? highWater) =>
         LicenseVerifier.Verify(
             token, product, LicenseVerifier.CurrentMajor, keys.For(product), now,

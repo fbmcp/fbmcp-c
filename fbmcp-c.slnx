@@ -5,6 +5,7 @@
   <Folder Name="/src/">
     <Project Path="src/Fbmcp.Api.Core/Fbmcp.Api.Core.csproj" />
     <Project Path="src/Fbmcp.Api.Data/Fbmcp.Api.Data.csproj" />
+    <Project Path="src/Fbmcp.Api.Integrity.Generators/Fbmcp.Api.Integrity.Generators.csproj" />
     <Project Path="src/Fbmcp.Api/Fbmcp.Api.csproj" />
   </Folder>
   <Folder Name="/tests/">

@@ -16,6 +16,9 @@
 
   <ItemGroup>
     <ProjectReference Include="../Fbmcp.Api.Core/Fbmcp.Api.Core.csproj" />
+    <ProjectReference Include="../Fbmcp.Api.Integrity.Generators/Fbmcp.Api.Integrity.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

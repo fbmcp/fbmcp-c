@@ -3,6 +3,7 @@
 
 using System.Globalization;
 using System.Numerics;
+using System.Reflection;
 using System.Security.Cryptography;
 
 namespace Fbmcp.Api.Core.Licensing;
@@ -10,6 +11,7 @@ namespace Fbmcp.Api.Core.Licensing;
 /// <summary>
 /// Pure-C# verify-only RFC 8032 Ed25519 implementation (NativeAOT and trimming safe, zero external deps).
 /// </summary>
+[Obfuscation(Exclude = true, Feature = "renaming", ApplyToMembers = false)]
 internal static class Ed25519Verifier
 {
     private static readonly BigInteger P = (BigInteger.One << 255) - 19;
@@ -23,6 +25,7 @@ internal static class Ed25519Verifier
     private static readonly BigInteger PMinus5Over8 = (P - 5) >> 3;
     private static readonly Point BasePoint = CreateBasePoint();
 
+    [Obfuscation(Exclude = true, Feature = "renaming")]
     public static bool Verify(ReadOnlySpan<byte> message, ReadOnlySpan<byte> signature, ReadOnlySpan<byte> publicKey)
     {
         if (signature.Length != 64 || publicKey.Length != 32)

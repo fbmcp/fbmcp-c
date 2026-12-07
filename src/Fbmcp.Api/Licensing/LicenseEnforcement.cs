@@ -1,7 +1,9 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using System.Reflection;
 using Fbmcp.Api.Core.Licensing;
+using Fbmcp.Api.Core.Runtime;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 
@@ -17,10 +19,22 @@ internal sealed record RequiresLicense(int StatusCode, params string[] Products)
 internal sealed record AllowUnlicensed;
 
 /// <summary>Checks <see cref="RequiresLicense"/> after authorization, from <see cref="LicenseService"/>'s cache.</summary>
+[Obfuscation(Exclude = true, Feature = "renaming", ApplyToMembers = false)]
 internal static class LicenseEnforcement
 {
+    [Obfuscation(Exclude = true, Feature = "renaming")]
     public static IApplicationBuilder UseLicenseEnforcement(this IApplicationBuilder app) => app.Use(async (http, next) =>
     {
+        if (!RuntimeSeal.IsHealthy)
+        {
+            await Results.Problem(
+                title: "Runtime integrity verification failed.",
+                detail: $"Integrity check failed ({RuntimeSeal.FaultCode ?? "E_SEAL"}).",
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                type: "https://fbmcp/problems/integrity")
+                .ExecuteAsync(http);
+            return;
+        }
         EndpointMetadataCollection? metadata = http.GetEndpoint()?.Metadata;
         if (metadata?.GetMetadata<RequiresLicense>() is not { } required || metadata.GetMetadata<AllowUnlicensed>() is not null)
         {
@@ -28,6 +42,7 @@ internal static class LicenseEnforcement
             return;
         }
         LicenseService licenses = http.RequestServices.GetRequiredService<LicenseService>();
+        ExecutionContextGate? gate = http.RequestServices.GetService<ExecutionContextGate>();
         foreach (string product in required.Products)
         {
             ProductLicense l = licenses.Current(product);
@@ -42,6 +57,7 @@ internal static class LicenseEnforcement
                     .ExecuteAsync(http);
                 return;
             }
+            gate?.Stamp(RuntimeSeal.MintProof(l));
         }
         await next(http);
     });

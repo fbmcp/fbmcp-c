@@ -3,6 +3,8 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Fbmcp.Api.Core.Licensing;
+using Fbmcp.Api.Core.Runtime;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -48,10 +50,12 @@ internal enum PutOutcome
 internal sealed record PutConfigResult(PutOutcome Outcome, ConfigDocument? Document = null, IReadOnlyList<string>? Errors = null);
 
 /// <summary>Workflow configs and their revisions (docs/features/configs.md).</summary>
-internal sealed class ConfigService(FbmcpDbContext db, TimeProvider time, IOptions<ConfigsOptions> options)
+internal sealed class ConfigService(
+    FbmcpDbContext db, TimeProvider time, IOptions<ConfigsOptions> options, ExecutionContextGate? gate = null)
 {
     public async Task<ConfigDocument?> GetLatestAsync(string workflowId, CancellationToken ct)
     {
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
         WorkflowRevision? r = await db.WorkflowRevisions.AsNoTracking()
             .Where(x => x.WorkflowId == workflowId)
             .OrderByDescending(x => x.Revision)
@@ -61,6 +65,7 @@ internal sealed class ConfigService(FbmcpDbContext db, TimeProvider time, IOptio
 
     public async Task<ConfigDocument?> GetRevisionAsync(string workflowId, long revision, CancellationToken ct)
     {
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
         WorkflowRevision? r = await db.WorkflowRevisions.AsNoTracking()
             .FirstOrDefaultAsync(x => x.WorkflowId == workflowId && x.Revision == revision, ct);
         return r is null ? null : ConfigDocument.From(r);
@@ -78,6 +83,7 @@ internal sealed class ConfigService(FbmcpDbContext db, TimeProvider time, IOptio
     public async Task<PutConfigResult> PutAsync(PutConfigCommand cmd, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(cmd);
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
         if (cmd.Condition == PutCondition.None)
         {
             return new PutConfigResult(PutOutcome.PreconditionFailed);

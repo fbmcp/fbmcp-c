@@ -1,6 +1,8 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using Fbmcp.Api.Core.Runtime;
+
 namespace Fbmcp.Api.Core.Licensing;
 
 /// <summary>
@@ -11,8 +13,8 @@ internal sealed class LicenseKeys(IReadOnlyDictionary<string, IReadOnlyDictionar
 {
     public static LicenseKeys Production { get; } = new(new Dictionary<string, IReadOnlyDictionary<string, byte[]>>(StringComparer.Ordinal)
     {
-        [LicenseProducts.FbmcpC] = ProductionLicensePublicKeys.Keys,
-        [LicenseProducts.Daph] = DaphProductionLicensePublicKeys.Keys,
+        [LicenseProducts.FbmcpC] = MaskedKeyVault.GetLicenseKeys(LicenseProducts.FbmcpC),
+        [LicenseProducts.Daph] = MaskedKeyVault.GetLicenseKeys(LicenseProducts.Daph),
     });
 
     /// <summary>The keys for <paramref name="product"/>.</summary>

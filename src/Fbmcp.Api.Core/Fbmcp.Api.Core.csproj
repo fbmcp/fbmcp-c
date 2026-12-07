@@ -16,7 +16,20 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AdditionalFiles Include="Licensing/PubKeys.Generated.cs" />
+    <AdditionalFiles Include="Licensing/DaphPubKeys.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(FbmcpIntegrityEnforce)' == 'true'">
+    <Compile Remove="Licensing/PubKeys.Generated.cs" />
+    <Compile Remove="Licensing/DaphPubKeys.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="../Fbmcp.Api.Data/Fbmcp.Api.Data.csproj" />
+    <ProjectReference Include="../Fbmcp.Api.Integrity.Generators/Fbmcp.Api.Integrity.Generators.csproj"
+                      OutputItemType="Analyzer"
+                      ReferenceOutputAssembly="false" />
   </ItemGroup>
 
   <ItemGroup>

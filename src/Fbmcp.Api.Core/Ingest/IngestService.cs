@@ -8,7 +8,9 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Core.Runs;
+using Fbmcp.Api.Core.Runtime;
 using Fbmcp.Api.Core.Segments;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
@@ -35,7 +37,8 @@ internal sealed record IngestResult(IngestOutcome Outcome, int Rows = 0, string?
 /// fbmdr's http reporter, as JSON that is turned into segments here. One request holds the rows of one run; it is
 /// stored whole or not at all, and a repeated request changes nothing.
 /// </summary>
-internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, SegmentCatalog catalog)
+internal sealed class IngestService(
+    FbmcpDbContext db, TimeProvider time, SegmentCatalog catalog, ExecutionContextGate? gate = null)
 {
     /// <summary>The run columns on every detail and summary row (fbmcp-w's ReportColumns.Run).</summary>
     private static readonly string[] RunColumns = ["instance", "cycle_id", "backup_dir", "workflow", "workflow_revision", "config_hash", "run_id"];
@@ -51,6 +54,7 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, Segmen
     /// <summary>/ingest/segments: the agent's own encoding, stored as it arrives.</summary>
     public async Task<IngestResult> IngestSegmentsAsync(string agentId, ReadOnlyMemory<byte> body, CancellationToken ct)
     {
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
         (SegmentRequestHeader? header, List<SegmentMeta>? segments, string? error) = SegmentRequest.Read(body.Span);
         if (header is null || segments is null)
         {
@@ -68,6 +72,7 @@ internal sealed class IngestService(FbmcpDbContext db, TimeProvider time, Segmen
     /// <summary>/ingest/rows, read with JsonElement so no JsonNode tree is built, then stored as segments.</summary>
     public async Task<IngestResult> IngestRowsAsync(string agentId, JsonElement body, CancellationToken ct)
     {
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
         if (ParseElementBatch(body, agentId) is not { } batch)
         {
             return InvalidElement(body, agentId);

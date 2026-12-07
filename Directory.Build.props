@@ -17,5 +17,13 @@
     <AspNetPatch>10.0.15</AspNetPatch>
     <!-- A clock set before the build is clock skew (fbmcp-l README, section 2). -->
     <FbmcpBuildEpoch Condition="'$(FbmcpBuildEpoch)' == ''">$([System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds())</FbmcpBuildEpoch>
+    <FbmcpIntegrityEnforce Condition="'$(FbmcpIntegrityEnforce)' == ''">false</FbmcpIntegrityEnforce>
   </PropertyGroup>
+  <ItemGroup>
+    <CompilerVisibleProperty Include="FbmcpBuildEpoch" />
+    <CompilerVisibleProperty Include="FbmcpIntegrityKeyId" />
+    <CompilerVisibleProperty Include="FbmcpIntegrityPublicKeyHex" />
+    <CompilerVisibleProperty Include="FbmcpIntegrityEnforce" />
+    <CompilerVisibleProperty Include="AssemblyName" />
+  </ItemGroup>
 </Project>
