@@ -491,3 +491,21 @@ public sealed class DashboardShare
     public string Access { get; set; } = "view";
     public DateTimeOffset CreatedAt { get; set; }
 }
+
+/// <summary>
+/// One user's named workflow groups, as one jsonb list (docs/features/workflow-groups.md). Only the portal's workflow
+/// picker reads them; they change no data and no workflow.
+/// </summary>
+public sealed class WorkflowGroupList
+{
+    /// <summary>The Keycloak sub of the owner.</summary>
+    public string OwnerId { get; set; } = "";
+
+    /// <summary>jsonb: the groups in order, each with its name and workflow ids.</summary>
+    public string Groups { get; set; } = "[]";
+
+    /// <summary>Goes up by one on each save; the ETag is made from it.</summary>
+    public int Version { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+}

@@ -1249,6 +1249,33 @@ namespace Fbmcp.Api.Data.Migrations
                     b.ToTable("workflows");
                 });
 
+            modelBuilder.Entity("Fbmcp.Api.Data.WorkflowGroupList", b =>
+                {
+                    b.Property<string>("OwnerId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Groups")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("groups");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerId")
+                        .HasName("pk_workflow_groups");
+
+                    b.ToTable("workflow_groups", (string)null);
+                });
+
             modelBuilder.Entity("Fbmcp.Api.Data.WorkflowRevision", b =>
                 {
                     b.Property<string>("WorkflowId")

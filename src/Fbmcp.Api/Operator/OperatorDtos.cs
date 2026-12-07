@@ -490,6 +490,15 @@ internal sealed record SaveSharesRequest(IReadOnlyList<DashboardShareDto>? Share
 /// <summary>A user who has signed in to the portal, for the share dialog.</summary>
 internal sealed record PortalUserDto(string UserId, string Name);
 
+/// <summary>The user's workflow groups, in order, and the ETag to send back as If-Match.</summary>
+internal sealed record WorkflowGroupsDto(IReadOnlyList<Fbmcp.Api.Core.WorkflowGroups.WorkflowGroup> Groups, string ETag);
+
+/// <summary>
+/// All of the user's workflow groups, replacing the saved ones (empty: none). At most 50, each with a name
+/// (1-40 characters, unique ignoring case) and 2-20 workflow ids.
+/// </summary>
+internal sealed record SaveWorkflowGroupsRequest(IReadOnlyList<Fbmcp.Api.Core.WorkflowGroups.WorkflowGroup>? Groups);
+
 internal sealed record OverviewDayDto(DateOnly Day, long Matched);
 
 internal sealed record OverviewTerminalDto(string Terminal, long Count);

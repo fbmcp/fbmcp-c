@@ -23,6 +23,7 @@ The operator API is the backend of the portal (daph). It lives under `/api/v1/`,
 | Me | the user's name and roles | viewer | |
 | Sandbox | `GET /sandbox/status`, `POST /sandbox/run` (multipart): run a workflow config on one upload or paste; nothing stored | operator | [sandbox.md](sandbox.md) |
 | Dashboards | the user's own AI-mode dashboards, tile spec check | viewer | [dashboards.md](dashboards.md) |
+| Workflow groups | `GET` and `PUT /workflow-groups`: the user's named sets of workflows for the portal's workflow picker, replaced whole with `If-Match` | viewer | [workflow-groups.md](workflow-groups.md) |
 | Streams | run events, work changes (SSE) | viewer | [live-updates.md](live-updates.md) |
 
 Lists are paged with `page` and `pageSize` (1 to 500, default 50) and share one shape:

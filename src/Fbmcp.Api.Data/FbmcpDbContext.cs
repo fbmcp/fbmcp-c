@@ -33,6 +33,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<Dashboard> Dashboards => Set<Dashboard>();
     public DbSet<DashboardShare> DashboardShares => Set<DashboardShare>();
     public DbSet<PortalUserRecord> PortalUsers => Set<PortalUserRecord>();
+    public DbSet<WorkflowGroupList> WorkflowGroups => Set<WorkflowGroupList>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -311,6 +312,15 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.HasKey(x => x.UserId);
             e.Property(x => x.UserId).HasMaxLength(64);
             e.Property(x => x.Name).HasMaxLength(256);
+        });
+
+        modelBuilder.Entity<WorkflowGroupList>(e =>
+        {
+            e.ToTable("workflow_groups");
+            e.HasKey(x => x.OwnerId);
+            e.Property(x => x.OwnerId).HasMaxLength(64);
+            e.Property(x => x.Groups).HasColumnType("jsonb");
+            e.Property(x => x.Version).IsConcurrencyToken();
         });
 
         ApplySnakeCase(modelBuilder);

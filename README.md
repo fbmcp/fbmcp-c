@@ -51,7 +51,8 @@ dotnet run --project src/Fbmcp.Api
   [auth](docs/features/auth.md),
   [retention](docs/features/retention.md),
   [operator API](docs/features/operator-api.md),
-  [dashboards](docs/features/dashboards.md).
+  [dashboards](docs/features/dashboards.md),
+  [workflow groups](docs/features/workflow-groups.md).
 - Performance:
   [segment storage](docs/performance/segment-storage.md),
   [ingest path](docs/performance/ingest-path.md),

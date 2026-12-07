@@ -93,6 +93,7 @@ s.AddScoped<RetentionService>();
 s.AddScoped<PortalActionLog>();
 s.AddScoped<UsageService>();
 s.AddScoped<Fbmcp.Api.Core.Dashboards.DashboardService>();
+s.AddScoped<Fbmcp.Api.Core.WorkflowGroups.WorkflowGroupService>();
 s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
 s.AddSingleton(LicenseKeys.Production);
@@ -162,6 +163,7 @@ AdminEndpoints.Map(api);
 StreamEndpoints.Map(api);
 LicenseEndpoints.Map(api);
 DashboardEndpoints.Map(api);
+WorkflowGroupEndpoints.Map(api);
 UsageEndpoints.Map(api);
 SandboxEndpoints.Map(api);
 
