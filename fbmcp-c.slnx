@@ -11,5 +11,6 @@
     <Project Path="tests/Fbmcp.Api.ContractTests/Fbmcp.Api.ContractTests.csproj" />
     <Project Path="tests/Fbmcp.Api.IntegrationTests/Fbmcp.Api.IntegrationTests.csproj" />
     <Project Path="tests/Fbmcp.Api.Tests/Fbmcp.Api.Tests.csproj" />
+    <Project Path="tests/FakeFbmcpW/FakeFbmcpW.csproj" />
   </Folder>
 </Solution>

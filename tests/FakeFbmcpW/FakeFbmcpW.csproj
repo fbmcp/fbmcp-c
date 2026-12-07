@@ -1,0 +1,14 @@
+<!-- Copyright (c) 2026 Ioannis Brant-Ioannidis -->
+<!-- SPDX-License-Identifier: MIT -->
+<!-- A stand-in for fbmcp-w's `fbmcp` CLI in the sandbox tests (Fbmcp.Api.IntegrationTests/SandboxTests.cs). -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>fbmcp</AssemblyName>
+    <RootNamespace>FakeFbmcpW</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);CA1515</NoWarn>
+  </PropertyGroup>
+
+</Project>

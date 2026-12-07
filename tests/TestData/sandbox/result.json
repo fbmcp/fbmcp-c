@@ -1,0 +1,470 @@
+{
+  "status": "ok",
+  "issues": [],
+  "configHash": "c16e2707cf6a55eaee2d90c85507eceb4089b85d3ea9f456349b2b47bdc8b3a2",
+  "run": {
+    "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+    "instanceId": "sandbox",
+    "cycleId": "",
+    "backupDir": "",
+    "workflowId": "wf",
+    "configHash": "c16e2707cf6a55eaee2d90c85507eceb4089b85d3ea9f456349b2b47bdc8b3a2",
+    "status": "succeeded",
+    "startedAt": "2026-12-07T08:18:12.938727\u002B00:00",
+    "finishedAt": "2026-12-07T08:18:12.991931\u002B00:00",
+    "runDirectory": "",
+    "archives": [
+      {
+        "path": "input/ATM-7_logs.zip",
+        "sha256": "e0114ad9b1a068fb2f7ebf3f4d86be3781af67326d2e2808acd31bc84b0b9eca",
+        "size": 273,
+        "status": "Ok",
+        "files": 1,
+        "terminal": ""
+      }
+    ],
+    "files": [
+      {
+        "archive": "input/ATM-7_logs.zip",
+        "innerArchive": "",
+        "path": "logs/app.log",
+        "size": 528,
+        "crc32": 180834411,
+        "method": "Deflate",
+        "route": "compressed",
+        "extractStatus": "Ok",
+        "parseStatus": "Ok",
+        "bytes": 528,
+        "recordsSeen": 7,
+        "recordsMatched": 1,
+        "recordsMalformed": 0,
+        "bytesSkipped": 0
+      }
+    ],
+    "report": {
+      "bytesIn": 678,
+      "recordsIn": 1,
+      "rowsOut": 1,
+      "rowsRejected": 0,
+      "batches": 1,
+      "elapsedMs": 18.7257,
+      "peakMemory": 1051128,
+      "reporters": [
+        {
+          "name": "json",
+          "rowsWritten": 1,
+          "bytesWritten": 670,
+          "requests": 0,
+          "failures": 0
+        }
+      ]
+    },
+    "stats": {
+      "files": 1,
+      "filesFailed": 0,
+      "records": 7,
+      "bytes": 273,
+      "rows": 1,
+      "rejected": 0,
+      "durationMs": 53,
+      "cpuAvgPct": 10.2,
+      "cpuPeakPct": 10.2,
+      "ramPeakBytes": 120700928
+    },
+    "terminals": [
+      {
+        "archive": "input/ATM-7_logs.zip",
+        "terminal": "",
+        "source": "none"
+      }
+    ],
+    "summary": [
+      {
+        "group": {
+          "terminal": "",
+          "day": "2026-11-29"
+        },
+        "matched": 1,
+        "firstTs": 1795946404000000000,
+        "lastTs": 1795946404000000000
+      }
+    ],
+    "categories": [
+      {
+        "name": "symptom",
+        "value": "disk full",
+        "day": "2026-11-29",
+        "matched": 1,
+        "firstTs": 1795946404000000000,
+        "lastTs": 1795946404000000000
+      }
+    ],
+    "rules": {
+      "rules": [
+        {
+          "name": "payment",
+          "kind": "duration",
+          "hits": 5,
+          "instances": 2,
+          "dropped": 1,
+          "untimed": 0,
+          "unkeyed": 0,
+          "truncated": 0
+        }
+      ],
+      "summary": [
+        {
+          "rule": "payment",
+          "outcome": "completed",
+          "terminal": "",
+          "day": "2026-11-29",
+          "count": 2,
+          "durCount": 2,
+          "durSumMs": 3000,
+          "durMinMs": 1000,
+          "durMaxMs": 2000,
+          "durP50Ms": 1000,
+          "durP95Ms": 1987,
+          "durP99Ms": 1987,
+          "durSketch": {
+            "b": [
+              348,
+              383
+            ],
+            "n": [
+              1,
+              1
+            ]
+          },
+          "firstTs": 1795946401000000000,
+          "lastTs": 1795946405000000000
+        }
+      ],
+      "rowsReport": {
+        "bytesIn": 2116,
+        "recordsIn": 2,
+        "rowsOut": 2,
+        "rowsRejected": 0,
+        "batches": 1,
+        "elapsedMs": 0.2577,
+        "peakMemory": 1051364,
+        "reporters": [
+          {
+            "name": "json",
+            "rowsWritten": 2,
+            "bytesWritten": 2142,
+            "requests": 0,
+            "failures": 0
+          }
+        ]
+      }
+    },
+    "warnings": []
+  },
+  "lines": {
+    "total": 7,
+    "matched": 1,
+    "stepOnly": 5,
+    "notMatched": 1,
+    "malformed": 0,
+    "truncated": false,
+    "limited": false,
+    "maxRecords": 50000,
+    "conditions": [
+      {
+        "index": 0,
+        "path": "/parse/filter",
+        "text": "all of 2 conditions",
+        "probe": -1
+      },
+      {
+        "index": 1,
+        "path": "/parse/filter/and/0",
+        "text": "level equals \u0022ERROR\u0022",
+        "probe": 0
+      },
+      {
+        "index": 2,
+        "path": "/parse/filter/and/1",
+        "text": "the line contains \u0022disk\u0022",
+        "probe": 1
+      }
+    ],
+    "lines": [
+      {
+        "file": "logs/app.log",
+        "line": 1,
+        "text": "{\u0022time\u0022:\u00222026-11-29T10:00:00Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT START\u0022,\u0022txn\u0022:\u00221\u0022}",
+        "textTruncated": false,
+        "verdict": "stepOnly",
+        "failedCondition": 1,
+        "ruleSteps": [
+          "payment \u203A start"
+        ]
+      },
+      {
+        "file": "logs/app.log",
+        "line": 2,
+        "text": "{\u0022time\u0022:\u00222026-11-29T10:00:01Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT START\u0022,\u0022txn\u0022:\u00222\u0022}",
+        "textTruncated": false,
+        "verdict": "stepOnly",
+        "failedCondition": 1,
+        "ruleSteps": [
+          "payment \u203A start"
+        ]
+      },
+      {
+        "file": "logs/app.log",
+        "line": 3,
+        "text": "{\u0022time\u0022:\u00222026-11-29T10:00:03Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT END\u0022,\u0022txn\u0022:\u00222\u0022}",
+        "textTruncated": false,
+        "verdict": "stepOnly",
+        "failedCondition": 1,
+        "ruleSteps": [
+          "payment \u203A end"
+        ]
+      },
+      {
+        "file": "logs/app.log",
+        "line": 4,
+        "text": "{\u0022time\u0022:\u00222026-11-29T10:00:04Z\u0022,\u0022level\u0022:\u0022ERROR\u0022,\u0022msg\u0022:\u0022disk full\u0022}",
+        "textTruncated": false,
+        "verdict": "matched",
+        "ruleSteps": []
+      },
+      {
+        "file": "logs/app.log",
+        "line": 5,
+        "text": "{\u0022time\u0022:\u00222026-11-29T10:00:05Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT START\u0022,\u0022txn\u0022:\u00223\u0022}",
+        "textTruncated": false,
+        "verdict": "stepOnly",
+        "failedCondition": 1,
+        "ruleSteps": [
+          "payment \u203A start"
+        ]
+      },
+      {
+        "file": "logs/app.log",
+        "line": 6,
+        "text": "{\u0022time\u0022:\u00222026-11-29T10:00:06Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT END\u0022,\u0022txn\u0022:\u00223\u0022}",
+        "textTruncated": false,
+        "verdict": "stepOnly",
+        "failedCondition": 1,
+        "ruleSteps": [
+          "payment \u203A end"
+        ]
+      },
+      {
+        "file": "logs/app.log",
+        "line": 7,
+        "text": "{\u0022time\u0022:\u00222026-11-29T10:05:00Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022unrelated noise\u0022}",
+        "textTruncated": false,
+        "verdict": "notMatched",
+        "failedCondition": 1,
+        "ruleSteps": []
+      }
+    ]
+  },
+  "rows": [
+    {
+      "instance": "sandbox",
+      "cycle_id": "",
+      "backup_dir": "",
+      "workflow": "wf",
+      "workflow_revision": null,
+      "config_hash": "9880c1eabd1fbb952a6cb0270f9f2ade90d3d88712dc08a07f8ceca84efff078",
+      "run_id": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "terminal": "",
+      "archive": "input/ATM-7_logs.zip",
+      "file": "logs/app.log",
+      "line": 4,
+      "raw": "{\u0022time\u0022:\u00222026-11-29T10:00:04Z\u0022,\u0022level\u0022:\u0022ERROR\u0022,\u0022msg\u0022:\u0022disk full\u0022}",
+      "event_ts": 1795946404000000000,
+      "event_date": "2026-11-29",
+      "event_time": "10:00:04.000",
+      "inner_archive": "",
+      "level": "ERROR",
+      "msg": "disk full",
+      "txn": null
+    }
+  ],
+  "rowsTotal": 1,
+  "ruleRows": [
+    {
+      "instance": "sandbox",
+      "cycle_id": "",
+      "backup_dir": "",
+      "workflow": "wf",
+      "workflow_revision": null,
+      "config_hash": "9880c1eabd1fbb952a6cb0270f9f2ade90d3d88712dc08a07f8ceca84efff078",
+      "run_id": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "terminal": "",
+      "archive": "input/ATM-7_logs.zip",
+      "file": "logs/app.log",
+      "line": 2,
+      "raw": "{\u0022time\u0022:\u00222026-11-29T10:00:01Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT START\u0022,\u0022txn\u0022:\u00222\u0022}",
+      "event_ts": 1795946401000000000,
+      "event_date": "2026-11-29",
+      "event_time": "10:00:01.000",
+      "inner_archive": "",
+      "rule": "payment",
+      "outcome": "completed",
+      "failed_step": null,
+      "end_ts": 1795946403000000000,
+      "duration_ms": 2000,
+      "start_ms": 0,
+      "start_file": "logs/app.log",
+      "start_line": 2,
+      "start_raw": "{\u0022time\u0022:\u00222026-11-29T10:00:01Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT START\u0022,\u0022txn\u0022:\u00222\u0022}",
+      "end_ms": 2000,
+      "end_file": "logs/app.log",
+      "end_line": 3,
+      "end_raw": "{\u0022time\u0022:\u00222026-11-29T10:00:03Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT END\u0022,\u0022txn\u0022:\u00222\u0022}"
+    },
+    {
+      "instance": "sandbox",
+      "cycle_id": "",
+      "backup_dir": "",
+      "workflow": "wf",
+      "workflow_revision": null,
+      "config_hash": "9880c1eabd1fbb952a6cb0270f9f2ade90d3d88712dc08a07f8ceca84efff078",
+      "run_id": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "terminal": "",
+      "archive": "input/ATM-7_logs.zip",
+      "file": "logs/app.log",
+      "line": 5,
+      "raw": "{\u0022time\u0022:\u00222026-11-29T10:00:05Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT START\u0022,\u0022txn\u0022:\u00223\u0022}",
+      "event_ts": 1795946405000000000,
+      "event_date": "2026-11-29",
+      "event_time": "10:00:05.000",
+      "inner_archive": "",
+      "rule": "payment",
+      "outcome": "completed",
+      "failed_step": null,
+      "end_ts": 1795946406000000000,
+      "duration_ms": 1000,
+      "start_ms": 0,
+      "start_file": "logs/app.log",
+      "start_line": 5,
+      "start_raw": "{\u0022time\u0022:\u00222026-11-29T10:00:05Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT START\u0022,\u0022txn\u0022:\u00223\u0022}",
+      "end_ms": 1000,
+      "end_file": "logs/app.log",
+      "end_line": 6,
+      "end_raw": "{\u0022time\u0022:\u00222026-11-29T10:00:06Z\u0022,\u0022level\u0022:\u0022INFO\u0022,\u0022msg\u0022:\u0022PAYMENT END\u0022,\u0022txn\u0022:\u00223\u0022}"
+    }
+  ],
+  "ruleRowsTotal": 2,
+  "events": [
+    {
+      "type": "run.started",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.938849\u002B00:00",
+      "data": {
+        "instanceId": "sandbox",
+        "cycleId": null,
+        "workflowId": "wf",
+        "revision": null,
+        "configHash": "9880c1eabd1fbb952a6cb0270f9f2ade90d3d88712dc08a07f8ceca84efff078",
+        "archives": [
+          "input/ATM-7_logs.zip"
+        ]
+      }
+    },
+    {
+      "type": "run.resources",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.939974\u002B00:00",
+      "data": {
+        "ramBytes": 117817344
+      }
+    },
+    {
+      "type": "archive.checked",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.941911\u002B00:00",
+      "data": {
+        "path": "input/ATM-7_logs.zip",
+        "sha256": "e0114ad9b1a068fb2f7ebf3f4d86be3781af67326d2e2808acd31bc84b0b9eca",
+        "size": 273
+      }
+    },
+    {
+      "type": "terminal.resolved",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.94969\u002B00:00",
+      "data": {
+        "archive": "input/ATM-7_logs.zip",
+        "terminal": "",
+        "source": "none"
+      }
+    },
+    {
+      "type": "stage.started",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.957932\u002B00:00",
+      "data": {
+        "stage": "extract"
+      }
+    },
+    {
+      "type": "file.finished",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.976003\u002B00:00",
+      "data": {
+        "archive": "input/ATM-7_logs.zip",
+        "innerArchive": "",
+        "path": "logs/app.log",
+        "size": 528,
+        "crc32": 180834411,
+        "method": "Deflate",
+        "route": "compressed",
+        "extractStatus": "Ok",
+        "parseStatus": "Ok",
+        "bytes": 528,
+        "recordsSeen": 7,
+        "recordsMatched": 1,
+        "recordsMalformed": 0,
+        "bytesSkipped": 0
+      }
+    },
+    {
+      "type": "stage.finished",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.976257\u002B00:00",
+      "data": {
+        "stage": "extract"
+      }
+    },
+    {
+      "type": "stage.finished",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.979141\u002B00:00",
+      "data": {
+        "stage": "report",
+        "rowsOut": 1,
+        "rowsRejected": 0
+      }
+    },
+    {
+      "type": "run.resources",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:12.991899\u002B00:00",
+      "data": {
+        "ramBytes": 120700928,
+        "cpuPct": 10.2
+      }
+    },
+    {
+      "type": "run.finished",
+      "runId": "01M97S9YA9HPGTZM4A4SZTD9KQ",
+      "time": "2026-12-07T08:18:13.015688\u002B00:00",
+      "data": {
+        "status": "succeeded",
+        "files": 1,
+        "filesFailed": 0,
+        "rowsOut": 1,
+        "error": null
+      }
+    }
+  ]
+}

@@ -21,6 +21,7 @@ The operator API is the backend of the portal (daph). It lives under `/api/v1/`,
 | Activity | `portal_actions`, by target or time | viewer | |
 | Usage | the portal reports active time and actions (any user); admins read who spent time where | viewer (report) / admin (read) | [usage.md](usage.md) |
 | Me | the user's name and roles | viewer | |
+| Sandbox | `GET /sandbox/status`, `POST /sandbox/run` (multipart): run a workflow config on one upload or paste; nothing stored | operator | [sandbox.md](sandbox.md) |
 | Dashboards | the user's own AI-mode dashboards, tile spec check | viewer | [dashboards.md](dashboards.md) |
 | Streams | run events, work changes (SSE) | viewer | [live-updates.md](live-updates.md) |
 

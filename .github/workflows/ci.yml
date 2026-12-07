@@ -25,6 +25,14 @@ permissions:
 env:
   FBMCP_C_LICENSE: ${{ secrets.FBMCP_C_LICENSE }}
   DAPH_LICENSE: ${{ secrets.DAPH_LICENSE }}
+  # The workflow sandbox's tests run the real fbmcp-w (RealSandboxTests): its release from .github/dependencies.env,
+  # with its own licenses. FBMCPC_REQUIRE_FBMCPW makes a missing binary a failure, not a skip.
+  FBMCP_W_LICENSE: ${{ secrets.FBMCP_W_LICENSE }}
+  FBME_LICENSE: ${{ secrets.FBME_LICENSE }}
+  FBMP_LICENSE: ${{ secrets.FBMP_LICENSE }}
+  FBMDR_LICENSE: ${{ secrets.FBMDR_LICENSE }}
+  FBMCPC_REQUIRE_FBMCPW: "1"
+  GH_TOKEN: ${{ github.token }}
 
 jobs:
   macos:
@@ -36,6 +44,9 @@ jobs:
           brew install postgresql@17
           brew services start postgresql@17
           for i in $(seq 1 30); do "$(brew --prefix postgresql@17)/bin/pg_isready" && break; sleep 1; done
+      - name: fbmcp-w for the sandbox tests
+        shell: bash
+        run: echo "FBMCPC_TEST_FBMCPW=$(scripts/fetch-fbmcp-w.sh macos-arm64 "$RUNNER_TEMP/fbmcp-w")" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -51,7 +62,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
+            platform: linux-x64
           - os: ubuntu-24.04-arm
+            platform: linux-arm64
     services:
       postgres:
         image: postgres:17
@@ -67,6 +80,9 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v5
+      - name: fbmcp-w for the sandbox tests
+        shell: bash
+        run: echo "FBMCPC_TEST_FBMCPW=$(scripts/fetch-fbmcp-w.sh ${{ matrix.platform }} "$RUNNER_TEMP/fbmcp-w")" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -88,6 +104,9 @@ jobs:
           # The runner's own PostgreSQL service is stopped; this one gets port 5432.
           choco install postgresql17 --no-progress -y --params '/Password:postgres'
           & "$env:PGROOT\bin\pg_isready.exe" -h localhost -t 60
+      - name: fbmcp-w for the sandbox tests
+        shell: bash
+        run: echo "FBMCPC_TEST_FBMCPW=$(scripts/fetch-fbmcp-w.sh windows-x64 "$RUNNER_TEMP/fbmcp-w")" >> "$GITHUB_ENV"
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -146,6 +165,10 @@ jobs:
             dotnet publish src/Fbmcp.Api -c Release -r "$rid" --self-contained \
               -p:Version="$VERSION" -o "out/$name"
             cp LICENSE README.md "out/$name/"
+            # The workflow sandbox's fbmcp-w (appsettings: Sandbox:FbmcpWPath), with an instance config that
+            # reads its licenses (fbmcp-w.lic, fbme.lic, fbmp.lic, fbmdr.lic) from fbmcp-c's licenses folder.
+            scripts/fetch-fbmcp-w.sh "$platform" "out/$name/fbmcp-w" >/dev/null
+            printf '{"instanceId":"fbmcp-c-sandbox","license":{"dir":"../licenses"}}\n' > "out/$name/fbmcp-w/fbmcp.json"
             if [ "$platform" = windows-x64 ]; then
               (cd out && zip -qr "../dist/$name.zip" "$name")
             else

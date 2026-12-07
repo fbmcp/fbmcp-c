@@ -60,6 +60,12 @@ s.Configure<ConfigsOptions>(builder.Configuration.GetSection(ConfigsOptions.Sect
 s.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
 s.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.Section));
 s.Configure<LicenseOptions>(builder.Configuration.GetSection(LicenseOptions.Section));
+s.Configure<Fbmcp.Api.Core.Sandbox.SandboxOptions>(builder.Configuration.GetSection(Fbmcp.Api.Core.Sandbox.SandboxOptions.Section));
+s.AddSingleton(sp => new Fbmcp.Api.Core.Sandbox.SandboxService(
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Fbmcp.Api.Core.Sandbox.SandboxOptions>>(),
+    sp.GetRequiredService<ILogger<Fbmcp.Api.Core.Sandbox.SandboxService>>(),
+    sp.GetRequiredService<TimeProvider>(),
+    builder.Environment.ContentRootPath));
 
 string connection = builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("ConnectionStrings:Database is not set.");
@@ -157,12 +163,16 @@ StreamEndpoints.Map(api);
 LicenseEndpoints.Map(api);
 DashboardEndpoints.Map(api);
 UsageEndpoints.Map(api);
+SandboxEndpoints.Map(api);
 
 if (portalFiles is not null)
 {
     // Client-side routes of the portal fall back to index.html; API paths never do.
     app.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = portalFiles });
 }
+
+// Run folders a crash left behind (docs/features/sandbox.md).
+app.Services.GetRequiredService<Fbmcp.Api.Core.Sandbox.SandboxService>().Sweep();
 
 await app.RunAsync();
 
