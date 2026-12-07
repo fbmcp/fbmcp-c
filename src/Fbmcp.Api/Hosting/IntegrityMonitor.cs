@@ -219,6 +219,8 @@ internal sealed partial class IntegrityHostedService(
                 LogIntegrityFailure(log, "LicenseService type mismatch.");
                 return;
             }
+            EntitlementPolicy? policy = services.GetService<EntitlementPolicy>();
+            _ = policy?.EvaluateComplianceSummary();
 
             foreach (RouteEndpoint ep in endpoints.Endpoints.OfType<RouteEndpoint>())
             {

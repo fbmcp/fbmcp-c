@@ -51,7 +51,7 @@ internal sealed record PutConfigResult(PutOutcome Outcome, ConfigDocument? Docum
 
 /// <summary>Workflow configs and their revisions (docs/features/configs.md).</summary>
 internal sealed class ConfigService(
-    FbmcpDbContext db, TimeProvider time, IOptions<ConfigsOptions> options, ExecutionContextGate? gate = null)
+    FbmcpDbContext db, TimeProvider time, IOptions<ConfigsOptions> options, ExecutionContextGate? gate = null, EntitlementPolicy? entitlements = null)
 {
     public async Task<ConfigDocument?> GetLatestAsync(string workflowId, CancellationToken ct)
     {
@@ -85,6 +85,7 @@ internal sealed class ConfigService(
     {
         ArgumentNullException.ThrowIfNull(cmd);
         gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
+        entitlements?.RequireEntitlement("workflows.diff");
         if (cmd.Condition == PutCondition.None)
         {
             return new PutConfigResult(PutOutcome.PreconditionFailed);

@@ -82,8 +82,12 @@ public class IntegrityTests
         var policy = new EntitlementPolicy(TimeProvider.System);
         Assert.Equal(EntitlementTier.Enterprise, policy.GetActiveTier());
         Assert.True(policy.EvaluateFeature("export.bulk"));
+        policy.RequireEntitlement("export.bulk");
+        policy.RequireTier(EntitlementTier.Standard);
         policy.ReloadPolicy(EntitlementTier.Community);
         Assert.False(policy.EvaluateFeature("export.bulk"));
         Assert.True(policy.EvaluateFeature("stream.sse"));
+        Assert.Throws<EntitlementViolationException>(() => policy.RequireEntitlement("export.bulk"));
+        Assert.Throws<EntitlementViolationException>(() => policy.RequireTier(EntitlementTier.Standard));
     }
 }

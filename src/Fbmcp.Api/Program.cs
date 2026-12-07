@@ -178,6 +178,7 @@ DashboardEndpoints.Map(api);
 WorkflowGroupEndpoints.Map(api);
 UsageEndpoints.Map(api);
 SandboxEndpoints.Map(api);
+EntitlementEndpoints.Map(api);
 
 if (portalFiles is not null)
 {

@@ -73,6 +73,22 @@ internal static class LicenseEnforcement
         }
         LicenseService licenses = http.RequestServices.GetRequiredService<LicenseService>();
         ExecutionContextGate? gate = http.RequestServices.GetService<ExecutionContextGate>();
+        EntitlementPolicy? entitlements = http.RequestServices.GetService<EntitlementPolicy>();
+        try
+        {
+            entitlements?.RequireTier(EntitlementTier.Standard);
+        }
+        catch (EntitlementViolationException ex)
+        {
+            await Results.Problem(
+                title: "Entitlement requirement not satisfied.",
+                detail: ex.Message,
+                statusCode: StatusCodes.Status402PaymentRequired,
+                type: "https://fbmcp/problems/license",
+                extensions: new Dictionary<string, object?> { ["feature"] = ex.FeatureKey, ["tier"] = ex.ActiveTier.ToString() })
+                .ExecuteAsync(http);
+            return;
+        }
         foreach (string product in required.Products)
         {
             ProductLicense l = licenses.Current(product);
