@@ -449,14 +449,33 @@ public sealed partial class SandboxService : IDisposable
 
     /// <summary>
     /// A file's size now. On Windows the size a folder listing gives is the directory entry's, which NTFS updates
-    /// only when the writer closes the file, so a file fbmcp-w is still writing looks empty: ask the file itself.
+    /// only when the writer closes the file, so a file fbmcp-w is still writing looks empty. A fresh FileInfo asks
+    /// the file's own attributes, which needs no read access; an open handle is exact but fails when the writer
+    /// shares nothing. The largest answer wins.
     /// </summary>
     private static long OpenFileLength(FileInfo f)
     {
         if (!OperatingSystem.IsWindows()) return f.Length;
-        using Microsoft.Win32.SafeHandles.SafeFileHandle h = File.OpenHandle(
-            f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        return RandomAccess.GetLength(h);
+        long size = f.Length;
+        try
+        {
+            size = Math.Max(size, new FileInfo(f.FullName).Length);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Gone meanwhile; the handle below says so too.
+        }
+        try
+        {
+            using Microsoft.Win32.SafeHandles.SafeFileHandle h = File.OpenHandle(
+                f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            size = Math.Max(size, RandomAccess.GetLength(h));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // The writer shares nothing: the attributes above are the best answer.
+        }
+        return size;
     }
 
     private static void Kill(Process p)
