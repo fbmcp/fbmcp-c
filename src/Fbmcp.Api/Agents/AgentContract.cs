@@ -35,7 +35,7 @@ internal sealed record NativeVersions
     public AgentStorage? Storage { get; init; }
 }
 
-/// <summary>The agent's archive store (its backup folder), shown on the portal's Coverage page.</summary>
+/// <summary>The agent's archive store (its backup folder), returned unchanged by <c>GET /agents</c>.</summary>
 internal sealed record AgentStorage
 {
     /// <summary>Days a backup is kept; null when it is kept for ever.</summary>

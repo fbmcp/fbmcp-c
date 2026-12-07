@@ -31,7 +31,7 @@ dotnet run --project src/Fbmcp.Api
 
 ## Documentation
 
-- [docs/system.md](docs/system.md): the six repositories of fbmcp and where fbmcp-c fits.
+- [docs/system.md](docs/system.md): the fbmcp system seen from fbmcp-c; the whole system is in daph's docs/system.md.
 - [docs/architecture.md](docs/architecture.md): projects, components and how a request is handled.
 - [docs/data-flow.md](docs/data-flow.md): one log line from the agent to a chart.
 - [docs/database.md](docs/database.md): tables, the segment store, append-only tables.
@@ -52,7 +52,11 @@ dotnet run --project src/Fbmcp.Api
   [retention](docs/features/retention.md),
   [operator API](docs/features/operator-api.md),
   [dashboards](docs/features/dashboards.md),
-  [workflow groups](docs/features/workflow-groups.md).
+  [workflow groups](docs/features/workflow-groups.md),
+  [rules](docs/features/rules.md),
+  [sandbox](docs/features/sandbox.md),
+  [portal usage](docs/features/usage.md),
+  [licensing](docs/features/licensing.md).
 - Performance:
   [segment storage](docs/performance/segment-storage.md),
   [ingest path](docs/performance/ingest-path.md),

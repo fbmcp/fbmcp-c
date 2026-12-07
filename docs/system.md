@@ -1,56 +1,111 @@
-# The fbmcp system
+# The fbmcp system, seen from fbmcp-c
 
-fbmcp finds lines in log archives and shows what it found. Seven repositories work together. Each one has one job.
+fbmcp finds lines in log archives and shows what it found. The whole system, with every repository and every flow,
+is described in daph's [system architecture](../../daph/docs/system.md). This page shows where fbmcp-c fits in it.
 
-| Repository | What it is | Job |
-|---|---|---|
-| fbme | C++ library with a C API | Pulls selected files out of ZIP and CAB archives (also nested: a ZIP inside a CAB and the reverse). |
-| fbmp | C++20 library with a C API | Parses log files of any format into one record shape (time, attributes, raw line) and filters them. |
-| fbmdr | C++17 library with a C API | Turns JSON or NDJSON records into typed columns and reports them to CSV, SQLite, HTTP and more. |
-| fbmcp-w | .NET program (`fbmcp`) | The agent. Runs workflows: fbme extracts, fbmp parses and filters, fbmdr reports. Talks to fbmcp-c. |
-| **fbmcp-c** | ASP.NET Core service | **This repository.** The agents' remote API, the store of rows and summaries, and the portal's backend. |
-| daph | Angular single-page app | The portal. Charts of what the agents found, and settings (workflow configs, agents, work). |
-| fbmcp-ai | ASP.NET Core service (MCP server `fbmcp-query`) | AI access. Answers questions such as "errors per terminal last week" by reading the operator API. Read-only, keeps no data. |
+| Repository | Job |
+|---|---|
+| fbme, fbmp, fbmdr | Native libraries: extract from archives, parse logs, report records. fbmcp-c never loads them. |
+| fbmcp-w | The agent. Runs workflows with the three libraries, and talks to fbmcp-c. |
+| **fbmcp-c** | **This repository.** The agents' remote API, the store of rows and summaries, and the backend of daph and fbmcp-ai. |
+| daph | The portal. |
+| fbmcp-ai | AI access: fbmcp-assist (daph's AI mode), fbmcp-query (read the data), fbmcp-admin (configure), and local MCP servers. |
+| fbmcp-l | License keys and issuing. fbmcp-c's and daph's public keys are compiled into fbmcp-c. |
+| fbmcp-docker | Runs fbmcp-c with PostgreSQL, Keycloak, daph and fbmcp-ai. |
 
-## How they connect
+## How fbmcp-c connects
 
+```mermaid
+flowchart LR
+  subgraph agents["Agent machines"]
+    w["fbmcp-w<br/>(+ libfbme, libfbmp, libfbmdr)"]
+  end
+  subgraph c["fbmcp-c"]
+    agentapi["agent API"]
+    ingest["ingest API"]
+    op["operator API /api/v1<br/>+ SSE"]
+    sbx["sandbox"]
+  end
+  pg[("PostgreSQL 17+")]
+  kc["Keycloak"]
+  daph["daph (browser)"]
+  query["fbmcp-query"]
+  admin["fbmcp-admin"]
+  assist["fbmcp-assist"]
+  wbin["fbmcp-w binary"]
+
+  w -- "HTTPS, agent token, outbound only:<br/>config, register, work, leases,<br/>run events, audit" --> agentapi
+  w -- "row segments (binary, zstd),<br/>summaries, categories, rules (JSON)" --> ingest
+  daph -- "Keycloak token: JSON + SSE" --> op
+  query -- "GET only, exchanged token" --> op
+  admin -- "configs, agents, licenses,<br/>exchanged token" --> op
+  assist -- "POST tiles/check,<br/>exchanged token" --> op
+  c --> pg
+  op -. "validates JWTs" .-> kc
+  sbx -- "child process" --> wbin
 ```
-            C API (P/Invoke, same process)
-   fbme ─┐
-   fbmp ─┼──────────────► fbmcp-w (agent, on the machine with the archives)
-  fbmdr ─┘                    │
-                              │  HTTPS, agent token, outbound only
-                              │   - agent API: config, register, work, leases, run events, audit
-                              │   - ingest API: row segments (binary), summaries (JSON)
-                              ▼
-                          fbmcp-c ──── PostgreSQL 17+
-                              ▲
-                              │  HTTPS, Keycloak access token
-                              │   - operator API /api/v1/ (JSON)
-                              │   - Server-Sent Events /api/v1/stream/...
-                    ┌─────────┴─────────┐
-                    │                   │  (exchanged user token, GET only)
-            daph (browser)      fbmcp-query (fbmcp-ai) ◄── MCP ── AI assistants
-   (people sign in to Keycloak with OIDC and PKCE, in daph or in their AI assistant)
-```
 
-- **Libraries.** fbme, fbmp and fbmdr are native libraries. fbmcp-w loads them and calls their C APIs in its own process. fbmcp-c never loads them.
-- **Agent API.** fbmcp-w always calls out; fbmcp-c never calls an agent. The contract is fbmcp-w's: fbmcp-c keeps a copy in `docs/api/agent-contract.yaml` and a test checks the served API against it. See [features/agent-api.md](features/agent-api.md).
-- **Ingest API.** The agent sends the matched rows as compressed segments to `/ingest/segments`, and its summaries to `/ingest/summaries` through fbmdr's `http` reporter. See [features/ingest.md](features/ingest.md).
-- **Operator API.** daph reads and writes everything through `/api/v1/`. Its TypeScript client is generated from `docs/api/operator.openapi.json`. See [features/operator-api.md](features/operator-api.md).
-- **AI access.** fbmcp-query, the MCP server in fbmcp-ai, reads `/api/v1/` like daph does, with GET calls only. It keeps no data, never talks to agents, and calls fbmcp-c as the signed-in user: Keycloak exchanges the user's token for one meant for fbmcp-c, so fbmcp-c still decides what each user may read. See [fbmcp-query](../../fbmcp-ai/mcp/fbmcp-query). fbmcp-c needs no code for it: the user's roles and the operator API decide what it can read.
-- **Event streams.** daph follows runs and work items live through Server-Sent Events. See [features/live-updates.md](features/live-updates.md).
-- **Identity.** Keycloak signs portal users in. Agents use their own tokens, issued by fbmcp-c. See [features/auth.md](features/auth.md).
+- **Agent API.** fbmcp-w always calls out; fbmcp-c never calls an agent. The contract is fbmcp-w's: fbmcp-c keeps a
+  copy in `docs/api/agent-contract.yaml` and a test checks the served API against it. See
+  [features/agent-api.md](features/agent-api.md).
+- **Ingest API.** The agent sends the matched rows as compressed segments to `/ingest/segments`, and its summaries,
+  categories and rule rows through fbmdr's `http` reporter. See [features/ingest.md](features/ingest.md).
+- **Operator API.** daph reads and writes everything through `/api/v1/`. Its TypeScript client is generated from
+  `docs/api/operator.openapi.json`. See [features/operator-api.md](features/operator-api.md).
+- **AI access.** fbmcp-query reads `/api/v1/` like daph does, with GET calls only. fbmcp-admin and fbmcp-assist call
+  the same API. All three call as the signed-in user: Keycloak exchanges the user's token for one meant for fbmcp-c,
+  so the user's roles decide what they may read or change. fbmcp-c needs no code for them.
+- **Event streams.** daph follows runs and work items live through Server-Sent Events. See
+  [features/live-updates.md](features/live-updates.md).
+- **Identity.** Keycloak signs people in. Agents use their own tokens, issued by fbmcp-c. See
+  [features/auth.md](features/auth.md).
+- **Sandbox.** When an fbmcp-w binary and its licenses are installed next to fbmcp-c, operators can run a config on a
+  sample without an agent. See [features/sandbox.md](features/sandbox.md).
+
+## What crosses fbmcp-c
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as fbmcp-w
+  participant C as fbmcp-c
+  participant DB as PostgreSQL
+  participant D as daph / fbmcp-ai
+
+  D->>C: POST /api/v1/work
+  C->>DB: pending work item
+  W->>C: GET /agents/{id}/work (long-poll)
+  C-->>W: offered item
+  W->>C: POST /work/{id}/claim
+  loop while running
+    W->>C: POST /work/{id}/lease
+    W->>C: POST /runs/{id}/events
+    C-->>D: SSE /api/v1/stream/runs/{id}
+    W->>C: POST /ingest/segments, /ingest/summaries, ...
+    C->>DB: segments, summary rows
+  end
+  W->>C: run.result
+  C-->>D: SSE /api/v1/stream/work
+  W->>C: POST /audit/batches
+  C->>DB: audit copy, chain checked
+  D->>C: GET /api/v1/summaries/totals, /rows/histogram, ...
+  C->>DB: aggregate
+  C-->>D: aggregates
+```
 
 ## Where fbmcp-c fits
 
-fbmcp-c is the only server in the system and the only part with a database. It does four things:
+fbmcp-c is the only server in the system with a database. It does four things:
 
 1. It is the **control plane** for agents: workflow configs with revisions, agent registration, work items with leases.
-2. It is the **store** of results: run events and results, matched rows (as segments), and summaries.
+2. It is the **store** of results: run events and results, matched rows (as segments), summaries, categories and rule
+   rows.
 3. It keeps an **off-machine copy** of each agent's audit trail and checks its hash chain.
-4. It is the **backend of daph**: lists, charts, row search, live updates, and optionally the portal's static files. The same operator API also serves fbmcp-ai's MCP server.
+4. It is the **backend of daph and fbmcp-ai**: lists, charts, row search, dashboards, live updates, the sandbox, and
+   optionally the portal's static files.
 
-No code is shared between fbmcp-c and fbmcp-w. The segment format and the audit format are written twice, once in each repository, and pinned by tests and test data (`tests/TestData/audit/`).
+No code is shared between fbmcp-c and fbmcp-w. The segment format and the audit format are written twice, once in each
+repository, and pinned by tests and test data (`tests/TestData/audit/`).
 
-See [architecture.md](architecture.md) for the inside of fbmcp-c, and [data-flow.md](data-flow.md) for one log line on its way through.
+See [architecture.md](architecture.md) for the inside of fbmcp-c, and [data-flow.md](data-flow.md) for one log line on
+its way through.

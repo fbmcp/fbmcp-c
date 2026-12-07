@@ -15,17 +15,17 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 
 | Field | Kinds | Meaning |
 |---|---|---|
-| `kind` | all, required | `total`, `timeline`, `terminals`, `categories`, `categoryTrend`, `attribute`, `ruleOutcomes`, `ruleDurations`, `workflows`, `attention`, `runs`, `agents`, `coverage` or `note` |
+| `kind` | all, required | `total`, `timeline`, `terminals`, `categories`, `categoryTrend`, `attribute`, `ruleOutcomes`, `ruleDurations`, `workflows`, `attention`, `runs`, `agents` or `note` |
 | `title` | all, required | 1-80 characters |
 | `note` | all; required for note | A line under the title, at most 200 characters. For `note` tiles, the note itself: 1-2000 characters |
 | `range` | all but status kinds | `today`, `yesterday`, `last_week`, `last_Nd` (1-366) or `last_Nh` (1-8784), resolved in UTC when the tile is drawn |
 | `from`, `to` | all but status kinds | A fixed range instead of `range`, at most 366 days |
 | `workflow` | all but workflows, agents and note; required for rule kinds | Only this workflow |
-| `workflows` | total, timeline, terminals, workflows, attention, runs, coverage | Only these workflows: 2-20 ids, each once, instead of `workflow` (not both). Categories, numbers and rules belong to one workflow's config, so those kinds take `workflow` only. A `workflows` tile with it shows only those rows |
+| `workflows` | total, timeline, terminals, workflows, attention, runs | Only these workflows: 2-20 ids, each once, instead of `workflow` (not both). Categories, numbers and rules belong to one workflow's config, so those kinds take `workflow` only. A `workflows` tile with it shows only those rows |
 | `terminal` | not categories, not status kinds | Only this terminal |
 | `compare` | total, terminals | `previousPeriod`: the range of the same length just before |
 | `by` | timeline | `terminal`, `workflow`, `archive` or `file` |
-| `limit` | terminals, categories, timeline, workflows, attention, runs, coverage | 1-20. Default 10 (8 series for timeline, 8 items for attention, runs and coverage; for workflows, the most rows) |
+| `limit` | terminals, categories, timeline, workflows, attention, runs | 1-20. Default 10 (8 series for timeline, 8 items for attention and runs; for workflows, the most rows) |
 | `category` | categories, categoryTrend, required | The category name |
 | `attr` | attribute, required | The numeric attribute |
 | `rule` | ruleOutcomes, ruleDurations, required | The rule's name, as `GET /rules` lists it ([rules.md](rules.md)) |
@@ -35,7 +35,7 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 
 A rule tile names its workflow too, because two workflows can have rules of the same name.
 
-Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, `runs`, `agents`, `coverage`, `note`): they show the present state or a text, so they take no range, terminal or chart. A field that the kind does not use is an error, not ignored. Unknown fields are errors too.
+Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, `runs`, `agents`, `note`): they show the present state or a text, so they take no range, terminal or chart. A field that the kind does not use is an error, not ignored. Unknown fields are errors too.
 
 | Kind | The portal reads |
 |---|---|
@@ -51,7 +51,6 @@ Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, 
 | `attention` | What needs attention in the last 24 hours, worst first, like the portal's Overview: `GET /summaries/totals`, `GET /rows/histogram`, `GET /rules/totals`, `GET /agents`, `GET /work` |
 | `runs` | The newest runs and their status: `GET /work` |
 | `agents` | The agents, online or not: `GET /agents` |
-| `coverage` | The sources with days of data missing over the last 30 days, worst first, like the portal's Coverage page: `GET /summaries/totals?by=terminal,day`. May name a `workflow`; no range, terminal or chart |
 | `note` | Nothing: the tile shows `note` |
 
 ## Folders
@@ -96,7 +95,7 @@ A chart that does not fit the kind is a 400 that names the charts that do.
 | `GET /api/v1/users?q=` | Users who have signed in to the portal, whose name contains `q`: `[{userId, name}]`, 20 at most, never the caller |
 | `POST /api/v1/tiles/check` | Checks one spec. 200 with the spec and its defaults, or 400 with the wrong fields |
 
-- A tile is `{id, width, spec}`: `id` is 1-64 letters, digits, `_` or `-`, unique in the dashboard; `width` is 1-12 columns of a 12-column grid (3 = a quarter, 4 = a third, 6 = a half, 12 = the whole row); `height` is 4-24 rows of 40 px, or null for as tall as the tile's content. At most 24 tiles. Widths saved before the 12-column grid were multiplied by 4 (migration `DashboardGrid12`).
+- A tile is `{id, width, spec}`: `id` is 1-64 letters, digits, `_` or `-`, unique in the dashboard; `width` is 1-12 columns of a 12-column grid (3 = a quarter, 4 = a third, 6 = a half, 12 = the whole row); `height` is 4-24 rows of 40 px, or null for as tall as the tile's content. At most 24 tiles. Widths saved before the 12-column grid were multiplied by 4 (migration `DashboardGrid12`). Saved `coverage` tiles were deleted when that kind was dropped (migration `RemoveCoverageTiles`).
 - Another user's private dashboard is a 404, never a 403.
 - Errors are field paths, for example `tiles[1].spec.range`. The text says what the field takes, so a model can fix it.
 - Dashboard changes are not written to `portal_actions`: they change only the user's own view. Sharing changes are (see Sharing).

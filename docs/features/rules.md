@@ -1,6 +1,6 @@
 # Rules
 
-A rule answers a business question about a workflow's log lines: how long it takes from a start line to an end line (`duration`), or whether lines happened in order for one transaction (`sequence`). Counting lines is not a rule: the summaries and categories already count. fbmcp-w evaluates rules while it reads a run (fbmcp-w `docs/features/rules.md`); fbmcp-c stores what they found and serves it to the portal. The plan across all repositories is in daph's `docs/plans/workflow-rules.md`.
+A rule answers a business question about a workflow's log lines: how long it takes from a start line to an end line (`duration`), or whether lines happened in order for one transaction (`sequence`). Counting lines is not a rule: the summaries and categories already count. fbmcp-w evaluates rules while it reads a run (fbmcp-w `docs/features/rules.md`); fbmcp-c stores what they found and serves it to the portal.
 
 Code: `src/Fbmcp.Api.Core/Rules/` (the sketch, the summary input and the queries), `src/Fbmcp.Api.Core/Segments/` (rule segments) and `src/Fbmcp.Api/Operator/DataEndpoints.cs` (the API).
 

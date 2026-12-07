@@ -55,6 +55,7 @@ public class TileSpecTests
 
     [Theory]
     [InlineData("""{"kind":"pie","title":"t","range":"today"}""", "kind")]
+    [InlineData("""{"kind":"coverage","title":"t"}""", "kind")]
     [InlineData("""{"kind":"total","title":"t","range":"today","colour":"red"}""", "colour")]
     [InlineData("""{"kind":"total","title":"","range":"today"}""", "title")]
     [InlineData("""{"kind":"total","title":"t"}""", "range")]
@@ -166,19 +167,6 @@ public class TileSpecTests
     }
 
     [Fact]
-    public void A_coverage_tile_is_a_status_tile_that_may_name_a_workflow()
-    {
-        (TileSpec? s, Dictionary<string, string[]> errors) = Run("""{"kind":"coverage","title":"Data coverage","workflow":"atm-errors"}""");
-        Assert.Empty(errors);
-        Assert.Equal(TileKind.Coverage, s!.Kind);
-        Assert.Equal(8, s.Limit);
-        Assert.Equal(5, Run("""{"kind":"coverage","title":"c","limit":5}""").Spec!.Limit);
-        Assert.Contains("range", Run("""{"kind":"coverage","title":"c","range":"today"}""").Errors.Keys);
-        Assert.Contains("terminal", Run("""{"kind":"coverage","title":"c","terminal":"T-1"}""").Errors.Keys);
-        Assert.Contains("chart", Run("""{"kind":"coverage","title":"c","chart":"bar"}""").Errors.Keys);
-    }
-
-    [Fact]
     public void A_folder_is_trimmed_and_at_most_40_characters()
     {
         var errors = new Dictionary<string, string[]>();
@@ -208,7 +196,6 @@ public class TileSpecTests
     [InlineData("""{"kind":"workflows","title":"t","range":"today","workflows":["atm","net"]}""")]
     [InlineData("""{"kind":"attention","title":"t","workflows":["atm","net"]}""")]
     [InlineData("""{"kind":"runs","title":"t","workflows":["atm","net"]}""")]
-    [InlineData("""{"kind":"coverage","title":"t","workflows":["atm","net"]}""")]
     public void Tiles_that_add_up_or_list_workflows_take_several(string json) => Assert.Empty(Run(json).Errors);
 
     [Theory]
