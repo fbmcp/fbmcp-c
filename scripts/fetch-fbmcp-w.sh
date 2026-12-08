@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: MIT
 #
 # Downloads the fbmcp-w release that .github/dependencies.env pins (FBMCP_W_REF) for one platform and unpacks it
-# into a folder: the binary (fbmcp or fbmcp.exe) and its runtimes/ land directly in that folder.
+# into a folder: the binary (fbmcp or fbmcp.exe), its runtimes/ and integrity.json land directly in that folder.
 #
 #   scripts/fetch-fbmcp-w.sh <macos-arm64|linux-x64|linux-arm64|windows-x64> <folder>
 #
@@ -34,6 +34,8 @@ exe=fbmcp
 case "$platform" in windows-*) exe=fbmcp.exe ;; esac
 cp "$src/$exe" "$dest/"
 cp -R "$src/runtimes" "$dest/"
+# The signed manifest of the binary and runtimes/: fbmcp-w refuses to start without it.
+cp "$src/integrity.json" "$dest/"
 chmod +x "$dest/$exe"
 # Git Bash on Windows: print C:/... (pwd -W), which .NET can open, not /c/...
 dir="$(cd "$dest" && { pwd -W 2>/dev/null || pwd; })"
