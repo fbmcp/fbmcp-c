@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Core.Runs;
 using Fbmcp.Api.Core.Runtime;
@@ -96,7 +97,7 @@ internal sealed class IngestService(
         // Run ownership is checked once per request, outside the COPY transaction; there is no per-row foreign key.
         if (!await EnsureRunOwnedAsync(h.RunId, h.Workflow, h.Revision, h.ConfigHash, h.CycleId, agentId, now, ct))
         {
-            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent");
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
         await db.Database.OpenConnectionAsync(ct);
         var conn = (NpgsqlConnection)db.Database.GetDbConnection();
@@ -220,7 +221,7 @@ internal sealed class IngestService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await EnsureRunAsync(batch, agentId, now, ct) is null)
         {
-            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent");
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
         if (!await ClaimRequestAsync(batch, IngestKinds.Summaries, batch.Rows.Count, now, ct))
         {
@@ -263,7 +264,7 @@ internal sealed class IngestService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await EnsureRunAsync(batch, agentId, now, ct) is null)
         {
-            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent");
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
         if (!await ClaimRequestAsync(batch, IngestKinds.Categories, batch.Rows.Count, now, ct))
         {
@@ -320,7 +321,7 @@ internal sealed class IngestService(
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (await EnsureRunAsync(batch, agentId, now, ct) is null)
         {
-            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent");
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
         if (!await ClaimRequestAsync(batch, IngestKinds.Rules, rows.Count, now, ct))
         {
@@ -381,6 +382,10 @@ internal sealed class IngestService(
     private async Task<bool> EnsureRunOwnedAsync(
         string runId, string workflow, long? revision, string configHash, string cycleId, string agentId, DateTimeOffset now, CancellationToken ct)
     {
+        if (!await AgentWorkflows.ServesAsync(db, agentId, workflow, ct))
+        {
+            return false;
+        }
         string owner = await RunStore.EnsureExistsAsync(db, new Run
         {
             RunId = runId,
@@ -398,6 +403,10 @@ internal sealed class IngestService(
 
     private async Task<Run?> EnsureRunAsync(Batch b, string agentId, DateTimeOffset now, CancellationToken ct)
     {
+        if (!await AgentWorkflows.ServesAsync(db, agentId, b.Workflow, ct))
+        {
+            return null;
+        }
         Run run = await RunStore.EnsureLockedAsync(db, new Run
         {
             RunId = b.RunId,

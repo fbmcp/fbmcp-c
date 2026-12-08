@@ -18,12 +18,12 @@ A workflow gets one `http` reporter per kind, pointing at fbmcp-c:
 
 ```jsonc
 "report":  { "reporters": [ { "type": "http", "url": "https://localhost:5443/ingest/rows",
-    "auth": { "type": "bearer", "token": "${env:FBMCP_API_TOKEN}" },
     "body": { "mode": "batch", "format": "template", "template": "{\"request\":{{request_index}},\"rows\":{{rows}}}" } } ] },
 "summary": { "reporters": [ { "type": "http", "url": "https://localhost:5443/ingest/summaries",
-    "auth": { "type": "bearer", "token": "${env:FBMCP_API_TOKEN}" },
     "body": { "mode": "batch", "format": "template", "template": "{\"request\":{{request_index}},\"rows\":{{rows}}}" } } ] }
 ```
+
+The agent adds its own token to reporters whose URL is on its `remote.baseUrl`. Configs never name the token: fbmcp-w's workflow policy refuses `${env:FBMCP_API_TOKEN}` in a workflow.
 
 A workflow that counts categories also lists them in a `categories` section; fbmcp-w derives the values and posts the counts to `/ingest/categories` itself ([categories.md](categories.md)):
 
@@ -36,7 +36,7 @@ fbmcp-w recognizes the `/ingest/rows` reporter and sends those rows as segments 
 ## Rules
 
 1. **One run per request.** Every row carries the same `run_id` (a ULID), and every `instance` is the token's agent.
-2. **Unknown run.** When `runs` has no row for the `run_id`, ingest creates it ([runs.md](runs.md)). When the run belongs to another agent: 403.
+2. **Unknown run.** When `runs` has no row for the `run_id`, ingest creates it ([runs.md](runs.md)). When the run belongs to another agent, or its workflow is not one the agent registered: 403.
 3. **Stored once.** `ingest_requests` records (`run_id`, `kind`, `request`) with `ON CONFLICT DO NOTHING`, in the same transaction as the rows. A repeated request (an fbmdr or fbmcp-w retry sends the same `request` number) answers 204 and changes nothing.
 4. **Detail rows.** The standard columns (`instance`, `cycle_id`, `backup_dir`, `workflow`, `workflow_revision`, `config_hash`, `run_id`, `terminal`, `archive`, `file`, `line`, `raw`, `event_ts`, `event_date`, `event_time`, `inner_archive`) are known. Every other column is an attribute. `raw` and `line` are required.
 5. **JSON rows become segments.** Consecutive rows of one source, up to 1,000 and one UTC day, make one segment (`IngestService.cs:123`).

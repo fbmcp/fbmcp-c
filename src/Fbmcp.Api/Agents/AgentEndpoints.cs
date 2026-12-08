@@ -20,8 +20,10 @@ using Fbmcp.Api.Licensing;
 namespace Fbmcp.Api.Agents;
 
 /// <summary>
-/// The nine calls fbmcp-w makes (docs/features/agent-api.md), on the contract's exact paths. They answer
+/// The eight calls fbmcp-w makes (docs/features/agent-api.md), on the contract's exact paths. They answer
 /// only with the codes the contract names, plus 400 for a malformed request and 403 for the wrong agent.
+/// Agents only read workflow configs, and only for the workflows they registered: configs are stored through the
+/// operator API (daph, fbmcp-admin), never with an agent token.
 /// </summary>
 internal static class AgentEndpoints
 {
@@ -34,7 +36,6 @@ internal static class AgentEndpoints
             .WithMetadata(new ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized), new ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
 
         g.MapGet("/workflows/{workflowId}/config", GetConfig).WithName("getWorkflowConfig");
-        g.MapPut("/workflows/{workflowId}/config", PutConfig).WithName("putWorkflowConfig").Produces(StatusCodes.Status412PreconditionFailed);
         g.MapGet("/workflows/{workflowId}/config/{revision:long}", GetConfigRevision).WithName("getWorkflowConfigRevision");
         g.MapPost("/agents/{agentId}/register", Register).WithName("registerAgent");
         g.MapGet("/agents/{agentId}/work", PollWork).WithName("pollWork");
@@ -53,12 +54,16 @@ internal static class AgentEndpoints
         UpdatedBy = d.UpdatedBy,
     };
 
-    private static async Task<Results<Ok<WorkflowConfigDocument>, NotFound, BadRequest>> GetConfig(
-        string workflowId, ConfigService configs, HttpContext http, CancellationToken ct)
+    private static async Task<Results<Ok<WorkflowConfigDocument>, NotFound, BadRequest, StatusCodeHttpResult>> GetConfig(
+        string workflowId, ClaimsPrincipal user, ConfigService configs, FbmcpDbContext db, HttpContext http, CancellationToken ct)
     {
         if (!Ids.IsWorkflowId(workflowId))
         {
             return TypedResults.BadRequest();
+        }
+        if (!await AgentWorkflows.ServesAsync(db, Claims.AgentOf(user), workflowId, ct))
+        {
+            return Forbidden();
         }
         if (await configs.GetLatestAsync(workflowId, ct) is not { } doc)
         {
@@ -68,49 +73,20 @@ internal static class AgentEndpoints
         return TypedResults.Ok(ToDocument(doc));
     }
 
-    private static async Task<Results<Ok<WorkflowConfigDocument>, NotFound, BadRequest>> GetConfigRevision(
-        string workflowId, long revision, ConfigService configs, CancellationToken ct)
+    private static async Task<Results<Ok<WorkflowConfigDocument>, NotFound, BadRequest, StatusCodeHttpResult>> GetConfigRevision(
+        string workflowId, long revision, ClaimsPrincipal user, ConfigService configs, FbmcpDbContext db, CancellationToken ct)
     {
         if (!Ids.IsWorkflowId(workflowId) || revision < 1)
         {
             return TypedResults.BadRequest();
         }
+        if (!await AgentWorkflows.ServesAsync(db, Claims.AgentOf(user), workflowId, ct))
+        {
+            return Forbidden();
+        }
         return await configs.GetRevisionAsync(workflowId, revision, ct) is { } doc
             ? TypedResults.Ok(ToDocument(doc))
             : TypedResults.NotFound();
-    }
-
-    private static async Task<Results<Ok<WorkflowConfigDocument>, StatusCodeHttpResult, ValidationProblem, BadRequest>> PutConfig(
-        string workflowId, [FromBody] PutWorkflowConfigRequest body, [FromHeader(Name = "If-Match")] string? ifMatch,
-        [FromHeader(Name = "If-None-Match")] string? ifNoneMatch, ClaimsPrincipal user, ConfigService configs, HttpContext http, CancellationToken ct)
-    {
-        string agent = Claims.AgentOf(user);
-        if (!Ids.IsWorkflowId(workflowId))
-        {
-            return TypedResults.BadRequest();
-        }
-        if (body.AgentId is not null && body.AgentId != agent)
-        {
-            return TypedResults.StatusCode(StatusCodes.Status403Forbidden);
-        }
-        PutCondition condition = ifNoneMatch?.Trim() == "*" ? PutCondition.CreateOnly
-            : !string.IsNullOrWhiteSpace(ifMatch) ? PutCondition.IfMatch : PutCondition.None;
-        // fbmcp-w already sends "agent:<id>" as its actor; never prefix it twice. agent_id records who pushed either way.
-        string prefix = $"agent:{agent}";
-        string actor = string.IsNullOrWhiteSpace(body.Actor) ? prefix
-            : body.Actor.StartsWith(prefix, StringComparison.Ordinal) ? body.Actor : $"{prefix}/{body.Actor}";
-        PutConfigResult r = await configs.PutAsync(new PutConfigCommand(
-            workflowId, body.Config, condition, ifMatch, body.Hash, RevisionSources.Agent, agent, Truncate(actor, 256)!, null), ct);
-        switch (r.Outcome)
-        {
-            case PutOutcome.Stored:
-                http.Response.Headers.ETag = r.Document!.ETag;
-                return TypedResults.Ok(ToDocument(r.Document));
-            case PutOutcome.Invalid:
-                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["config"] = [.. r.Errors!] });
-            default:
-                return TypedResults.StatusCode(StatusCodes.Status412PreconditionFailed);
-        }
     }
 
     private static async Task<Results<NoContent, Conflict, BadRequest, StatusCodeHttpResult>> Register(

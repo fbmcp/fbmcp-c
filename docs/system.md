@@ -58,8 +58,11 @@ flowchart LR
   so the user's roles decide what they may read or change. fbmcp-c needs no code for them.
 - **Event streams.** daph follows runs and work items live through Server-Sent Events. See
   [features/live-updates.md](features/live-updates.md).
-- **Identity.** Keycloak signs people in. Agents use their own tokens, issued by fbmcp-c. See
-  [features/auth.md](features/auth.md).
+- **Identity.** Keycloak signs people in. Agents use their own tokens, issued by fbmcp-c (90 days by default, a year
+  at most). Each user may send `RateLimit:ApiPerMinute` requests a minute to `/api/v1`, and every refused request is
+  logged to `Fbmcp.Security`. See [features/auth.md](features/auth.md).
+- **Configs.** Workflow configs are written only through `/api/v1/` by operators; agents only pull them. See
+  [features/configs.md](features/configs.md).
 - **Sandbox.** When an fbmcp-w binary and its licenses are installed next to fbmcp-c, operators can run a config on a
   sample without an agent. See [features/sandbox.md](features/sandbox.md).
 

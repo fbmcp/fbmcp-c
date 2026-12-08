@@ -160,6 +160,10 @@ internal sealed class WorkService(
         {
             return new LeaseResult(LeaseOutcome.NotFound);
         }
+        if (!await Agents.AgentWorkflows.ServesAsync(db, agentId, w.WorkflowId, ct))
+        {
+            return new LeaseResult(LeaseOutcome.Conflict); // Not one of the workflows this agent registered.
+        }
         bool sameAgentRetry = w.Status == WorkStatus.Claimed && w.ClaimedBy == agentId;
         bool free = w.Status == WorkStatus.Pending
                     || (w.Status == WorkStatus.Claimed && w.LeaseExpiresAt is { } exp && exp <= now);

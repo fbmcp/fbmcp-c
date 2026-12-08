@@ -26,6 +26,12 @@ internal sealed class CredentialService(FbmcpDbContext db, TimeProvider time)
     private sealed record CachedCredential(
         Guid CredentialId, string AgentId, bool Disabled, DateTimeOffset? ExpiresAt, DateTimeOffset LastUsedAt, DateTimeOffset CachedAt);
 
+    /// <summary>How long a new agent token lasts when the admin does not say.</summary>
+    public static readonly TimeSpan DefaultLifetime = TimeSpan.FromDays(90);
+
+    /// <summary>The longest an agent token may last.</summary>
+    public static readonly TimeSpan MaxLifetime = TimeSpan.FromDays(365);
+
     public async Task<(AgentCredential Credential, string Token)?> CreateAsync(
         string agentId, string name, DateTimeOffset? expiresAt, string createdBy, CancellationToken ct)
     {

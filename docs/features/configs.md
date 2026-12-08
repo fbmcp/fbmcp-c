@@ -1,6 +1,6 @@
 # Workflow configs
 
-fbmcp-c stores every revision of every workflow config. Agents pull and push them over the agent API; portal users read, compare and store them over the operator API. Code: `src/Fbmcp.Api.Core/Configs/`.
+fbmcp-c stores every revision of every workflow config. Agents only read them over the agent API, and only for the workflows they registered. People store them over the operator API (daph, fbmcp-admin) with the `operator` role. Code: `src/Fbmcp.Api.Core/Configs/`.
 
 ## Revisions and ETags
 
@@ -19,7 +19,7 @@ fbmcp-c stores every revision of every workflow config. Agents pull and push the
 5. Insert revision `latest + 1`. Two first revisions racing: the unique key makes one fail, and it gets 412.
 6. Return the document with the new `ETag`.
 
-An agent's push records `source = agent`, its `agent_id`, the actor as `agent:<id>/<actor>`, and the agent's own config `hash` (fbmcp-c cannot recompute it). A portal push records the Keycloak user and writes `config.stored` to `portal_actions`.
+A store records the Keycloak user and writes `config.stored` to `portal_actions`. Revisions with `source = agent` come from older versions, when agents could push configs. That was removed: a config decides what every agent that runs the workflow does, so one agent's token must not be able to change it.
 
 ## The envelope
 

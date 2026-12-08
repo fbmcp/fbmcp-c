@@ -104,8 +104,18 @@ internal static class AdminEndpoints
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["1-128 characters"] });
         }
+        // Agent tokens always expire: 90 days by default, a year at most (docs/features/auth.md).
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        DateTimeOffset expiresAt = body.ExpiresAt ?? now + CredentialService.DefaultLifetime;
+        if (expiresAt <= now || expiresAt > now + CredentialService.MaxLifetime)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["expiresAt"] = [$"must be in the future and at most {CredentialService.MaxLifetime.TotalDays:0} days away"],
+            });
+        }
         PortalUser user = KeycloakSetup.User(p);
-        if (await credentials.CreateAsync(agentId, body.Name, body.ExpiresAt, user.Name, ct) is not { } created)
+        if (await credentials.CreateAsync(agentId, body.Name, expiresAt, user.Name, ct) is not { } created)
         {
             return TypedResults.NotFound();
         }

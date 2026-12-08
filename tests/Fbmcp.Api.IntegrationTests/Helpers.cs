@@ -20,12 +20,13 @@ internal static class Helpers
         ["report"] = new JsonObject { ["reporters"] = new JsonArray() },
     };
 
-    /// <summary>Stores the first revision of a workflow as an agent would (If-None-Match: *).</summary>
-    public static async Task<string> CreateWorkflow(HttpClient agent, string id)
+    /// <summary>Stores the first revision of a workflow as an operator would in daph (If-None-Match: *).</summary>
+    public static async Task<string> CreateWorkflow(ApiFactory api, string id)
     {
-        using var req = new HttpRequestMessage(HttpMethod.Put, $"/workflows/{id}/config") { Content = JsonContent.Create(new { config = Workflow(id) }) };
+        using HttpClient portal = api.PortalClient("operator");
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config = Workflow(id) }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-        using HttpResponseMessage r = await agent.SendAsync(req);
+        using HttpResponseMessage r = await portal.SendAsync(req);
         Assert.Equal(HttpStatusCode.OK, r.StatusCode);
         return r.Headers.ETag!.Tag;
     }

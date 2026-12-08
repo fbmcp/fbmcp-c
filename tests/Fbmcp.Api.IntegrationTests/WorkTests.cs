@@ -20,7 +20,7 @@ public class WorkTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task Work_goes_poll_claim_renew_cancel()
     {
         using HttpClient a = await api.AgentClient("w-a");
-        await Helpers.CreateWorkflow(a, "wf-flow");
+        await Helpers.CreateWorkflow(api, "wf-flow");
         await Helpers.Register(a, "w-a", "s", "wf-flow");
         using HttpClient portal = api.PortalClient("operator");
         JsonObject created = await Helpers.CreateWork(portal, "wf-flow");
@@ -55,7 +55,7 @@ public class WorkTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         using HttpClient a = await api.AgentClient("x-a");
         using HttpClient b = await api.AgentClient("x-b");
-        await Helpers.CreateWorkflow(a, "wf-x");
+        await Helpers.CreateWorkflow(api, "wf-x");
         await Helpers.Register(a, "x-a", "s", "wf-x");
         await Helpers.Register(b, "x-b", "s", "wf-x");
         string workId = (await Helpers.CreateWork(api.PortalClient("operator"), "wf-x"))["workId"].S();
@@ -73,7 +73,7 @@ public class WorkTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         using HttpClient a = await api.AgentClient("t-a");
         using HttpClient b = await api.AgentClient("t-b");
-        await Helpers.CreateWorkflow(a, "wf-t");
+        await Helpers.CreateWorkflow(api, "wf-t");
         await Helpers.Register(a, "t-a", "s", "wf-t");
         await Helpers.Register(b, "t-b", "s", "wf-t");
         string workId = (await Helpers.CreateWork(api.PortalClient("operator"), "wf-t", target: "t-b"))["workId"].S();
@@ -86,8 +86,8 @@ public class WorkTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task Work_for_a_workflow_the_agent_does_not_run_is_not_offered()
     {
         using HttpClient a = await api.AgentClient("n-a");
-        await Helpers.CreateWorkflow(a, "wf-n1");
-        await Helpers.CreateWorkflow(a, "wf-n2");
+        await Helpers.CreateWorkflow(api, "wf-n1");
+        await Helpers.CreateWorkflow(api, "wf-n2");
         await Helpers.Register(a, "n-a", "s", "wf-n1");
         await Helpers.CreateWork(api.PortalClient("operator"), "wf-n2");
         Assert.Null(await Helpers.Poll(a, "n-a", wait: 1)); // Also shows the long-poll ends with 204.
@@ -98,7 +98,7 @@ public class WorkTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         using HttpClient a = await api.AgentClient("e-a");
         using HttpClient b = await api.AgentClient("e-b");
-        await Helpers.CreateWorkflow(a, "wf-e");
+        await Helpers.CreateWorkflow(api, "wf-e");
         await Helpers.Register(a, "e-a", "s", "wf-e");
         await Helpers.Register(b, "e-b", "s", "wf-e");
         string workId = (await Helpers.CreateWork(api.PortalClient("operator"), "wf-e"))["workId"].S();
@@ -132,7 +132,7 @@ public class WorkTests(ApiFactory api) : IClassFixture<ApiFactory>
         {
             clients.Add(await api.AgentClient(id));
         }
-        await Helpers.CreateWorkflow(clients[0], "wf-c");
+        await Helpers.CreateWorkflow(api, "wf-c");
         for (int i = 0; i < agents.Length; i++)
         {
             await Helpers.Register(clients[i], agents[i], "s", "wf-c");
@@ -153,7 +153,7 @@ public class WorkTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task Creating_work_twice_with_one_request_id_gives_one_item()
     {
         using HttpClient a = await api.AgentClient("r-a");
-        await Helpers.CreateWorkflow(a, "wf-r");
+        await Helpers.CreateWorkflow(api, "wf-r");
         using HttpClient portal = api.PortalClient("operator");
         JsonObject one = await Helpers.CreateWork(portal, "wf-r", requestId: "req-1");
         JsonObject two = await Helpers.CreateWork(portal, "wf-r", requestId: "req-1");

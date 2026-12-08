@@ -69,7 +69,7 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Rule_segments_are_kept_apart_from_match_rows_and_feed_the_rule_charts()
     {
-        using HttpClient a = await api.AgentClient("rules-a");
+        using HttpClient a = await api.IngestClient("rules-a");
         string runId = NewRun();
         long m0 = SegmentFormat.MinuteOf(At10), m1 = m0 + 1;
         JsonObject[] rows =
@@ -156,7 +156,7 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Rule_segments_with_inconsistent_statistics_are_refused()
     {
-        using HttpClient a = await api.AgentClient("rules-b");
+        using HttpClient a = await api.IngestClient("rules-b");
         string runId = NewRun();
         long m0 = SegmentFormat.MinuteOf(At10);
         JsonObject[] rows = [RuleRow("rules-b", runId, At10, 1, "completed", 1000)];
@@ -189,7 +189,7 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Rule_summaries_add_up_to_totals_with_merged_percentiles()
     {
-        using HttpClient a = await api.AgentClient("rules-c");
+        using HttpClient a = await api.IngestClient("rules-c");
         string runId = NewRun();
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rules", Rows.Batch(0,
             Summary("rules-c", runId, "completed", "T1", 2, 1000, 3000),
@@ -246,10 +246,11 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
                            { "name": "end", "filter": { "contains": "E" } } ] },
               { "name": "door", "kind": "duration", "steps": [ { "filter": { "contains": "D" } }, { "filter": { "contains": "C" } } ] } ] }
             """);
-        using (var req = new HttpRequestMessage(HttpMethod.Put, $"/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) })
+        using (var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) })
         {
             req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-            using HttpResponseMessage put = await a.SendAsync(req);
+            using HttpClient op = api.PortalClient("operator");
+            using HttpResponseMessage put = await op.SendAsync(req);
             Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         }
         await Helpers.Register(a, agent, "s", workflow);
@@ -317,12 +318,14 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         config["rules"] = JsonNode.Parse("""
             { "entries": [ { "name": "pay", "kind": "sequence", "steps": [ { "name": "start", "filter": { "contains": "S" } }, { "name": "end", "filter": { "contains": "E" } } ] } ] }
             """);
-        using (var req = new HttpRequestMessage(HttpMethod.Put, $"/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) })
+        using (var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) })
         {
             req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-            using HttpResponseMessage put = await a.SendAsync(req);
+            using HttpClient op = api.PortalClient("operator");
+            using HttpResponseMessage put = await op.SendAsync(req);
             Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         }
+        await Helpers.Register(a, agent, "s", workflow);
         string runId = NewRun();
         JsonObject Row(string terminal, int line, long ts)
         {

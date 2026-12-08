@@ -1,4 +1,4 @@
-# Copy of fbmcp-w's docs/api/openapi.yaml, working tree with agent licenses (2026-12-03).
+# Copy of fbmcp-w's docs/api/openapi.yaml, working tree without agent config push (2026-12-08).
 # fbmcp-c shares no code with fbmcp-w (docs/plan.md, Q9). When fbmcp-w changes its contract, copy the
 # file again by hand; the contract tests then show what fbmcp-c must change.
 # The remote API that fbmcp-w calls (docs/plan.md, section 6).
@@ -15,6 +15,8 @@ info:
       (default `X-Api-Key`), as configured in `remote.auth` (Q5).
     - JSON bodies use camelCase. Times are ISO 8601 in UTC.
     - Workflow configs are sent with `${env:NAME}` references unexpanded; they never carry secret values.
+    - Agents only read workflow configs, and only for the workflows they registered. Configs are stored through the
+      server's operator API (people), never with an agent token.
     - fbmcp-w retries 408, 429 and 5xx responses with backoff and honors `Retry-After`.
 servers:
   - url: https://api.example.test
@@ -37,30 +39,8 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WorkflowConfigDocument' }
+        '403': { description: The agent did not register this workflow. }
         '404': { description: The API has no config for this workflow yet. }
-    put:
-      summary: Store a new revision of a workflow config.
-      operationId: putWorkflowConfig
-      description: |
-        Optimistic concurrency: send `If-Match` with the ETag of the revision the change is based on,
-        or `If-None-Match: *` to create the first revision. A mismatch returns 412 and changes nothing.
-      parameters:
-        - { name: If-Match, in: header, schema: { type: string } }
-        - { name: If-None-Match, in: header, schema: { type: string, enum: ['*'] } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/PutWorkflowConfigRequest' }
-      responses:
-        '200':
-          description: Stored.
-          headers:
-            ETag: { schema: { type: string } }
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/WorkflowConfigDocument' }
-        '412': { description: The remote revision changed since the one given in If-Match. }
 
   /workflows/{workflowId}/config/{revision}:
     parameters:
@@ -75,6 +55,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WorkflowConfigDocument' }
+        '403': { description: The agent did not register this workflow. }
         '404': { description: No such revision. }
 
   /agents/{agentId}/register:
@@ -131,7 +112,7 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Lease' }
-        '409': { description: Another agent holds it, or it is finished. }
+        '409': { description: 'Another agent holds it, it is finished, or its workflow is not one this agent registered.' }
 
   /work/{workId}/lease:
     parameters:
@@ -170,6 +151,8 @@ paths:
         outside a cycle), `backupDir`, each archive's `terminal`, `terminals` (per archive: terminal, source,
         holding archive and file, error) and `summary` (one entry per group: `group` columns, `matched`,
         `firstTs`, `lastTs` in epoch nanoseconds), plus `summaryReport` when the workflow has summary reporters.
+        `categories` (one entry per category value and UTC day: `name`, `value`, `day`, `matched`, `firstTs`,
+        `lastTs`) and `categoriesReport` are there when the workflow configures categories (docs/features/categories.md).
       requestBody:
         required: true
         content:
@@ -219,14 +202,6 @@ components:
         config: { type: object, description: 'A workflow config (docs/schema/workflow.schema.json).' }
         updatedAt: { type: string, format: date-time }
         updatedBy: { type: string }
-    PutWorkflowConfigRequest:
-      type: object
-      required: [config]
-      properties:
-        config: { type: object, description: 'A workflow config (docs/schema/workflow.schema.json).' }
-        hash: { type: string, description: The agent's SHA-256 of the canonical config (docs/plan.md, 4.3). }
-        agentId: { type: string }
-        actor: { type: string }
     AgentRegistration:
       type: object
       required: [agentId]
@@ -242,13 +217,6 @@ components:
             fbmp: { type: string }
             fbmdr: { type: string }
             fbmdrFeatures: { type: string }
-            storage:
-              type: object
-              description: What the agent keeps (its backup folder). Sent again every few minutes with the same sessionId.
-              properties:
-                retentionDays: { type: [integer, 'null'], description: Days a backup is kept; null when kept for ever. }
-                storageBytes: { type: [integer, 'null'], format: int64 }
-                archives: { type: [integer, 'null'] }
         workflows: { type: array, items: { type: string } }
         maxConcurrentRuns: { type: integer }
         licenses: { $ref: '#/components/schemas/AgentLicenses' }

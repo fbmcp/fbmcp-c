@@ -21,8 +21,8 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     private async Task<(HttpClient Agent, string WorkId)> ClaimedWork(string agent, string workflow)
     {
         HttpClient a = await api.AgentClient(agent);
-        await Helpers.CreateWorkflow(a, workflow);
-        await Helpers.Register(a, agent, "s", workflow);
+        await Helpers.CreateWorkflow(api, workflow);
+        await Helpers.Register(a, agent, "s", workflow, "wf-rows"); // Rows' default workflow too.
         string workId = (await Helpers.CreateWork(api.PortalClient("operator"), workflow))["workId"].S();
         await Helpers.Poll(a, agent);
         Assert.Equal(HttpStatusCode.OK, (await Helpers.Claim(a, agent, workId)).Status);
@@ -31,6 +31,18 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
 
     private static object Event(long seq, string type, JsonObject? data = null) =>
         new { seq, type, time = DateTimeOffset.UtcNow, data = data ?? new JsonObject() };
+
+    [Fact]
+    public async Task Rows_and_summaries_of_a_workflow_the_agent_did_not_register_are_refused()
+    {
+        using HttpClient a = await api.IngestClient("scope-in", "wf-mine");
+        string runId = NewRun();
+        JsonObject row = Rows.Detail("scope-in", runId, "x");
+        row["workflow"] = "wf-theirs";
+        using HttpResponseMessage rows = await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, row));
+        Assert.Equal(HttpStatusCode.Forbidden, rows.StatusCode);
+        Assert.Equal(0, await api.WithDb(db => Helpers.StoredRows(db, runId)));
+    }
 
     [Fact]
     public async Task Events_and_the_result_finish_the_work_once()
@@ -81,7 +93,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Rows_are_stored_once()
     {
-        using HttpClient a = await api.AgentClient("in-a");
+        using HttpClient a = await api.IngestClient("in-a");
         string runId = NewRun();
         JsonObject batch = Rows.Batch(0,
             Rows.Detail("in-a", runId, "timeout after 30s", line: 1),
@@ -115,7 +127,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task The_row_histogram_counts_rows_per_bucket_and_terminal()
     {
-        using HttpClient a = await api.AgentClient("hist-a");
+        using HttpClient a = await api.IngestClient("hist-a");
         string runId = NewRun();
         const long At10 = 1796032800000000000; // 2026-11-30T10:00:00Z
         const long Second = 1_000_000_000;
@@ -163,7 +175,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task The_row_series_reduces_a_numeric_field_per_bucket()
     {
-        using HttpClient a = await api.AgentClient("ser-a");
+        using HttpClient a = await api.IngestClient("ser-a");
         string runId = NewRun();
         const long At10 = 1796032800000000000; // 2026-11-30T10:00:00Z
         const long Second = 1_000_000_000;
@@ -207,7 +219,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task The_row_attrs_list_the_numeric_attributes_with_their_ranges()
     {
-        using HttpClient a = await api.AgentClient("attrs-a");
+        using HttpClient a = await api.IngestClient("attrs-a", "wf-attrs-other");
         string runId = NewRun();
         const long At10 = 1796032800000000000; // 2026-11-30T10:00:00Z
         const long Second = 1_000_000_000;
@@ -267,7 +279,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Rows_of_another_agent_or_of_mixed_runs_are_refused()
     {
-        using HttpClient a = await api.AgentClient("in-b");
+        using HttpClient a = await api.IngestClient("in-b");
         string runId = NewRun();
         Assert.Equal(HttpStatusCode.Forbidden, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("in-other", runId, "x")))).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/rows",
@@ -275,7 +287,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/rows", new JsonObject { ["rows"] = new JsonArray() })).StatusCode);
 
         // A run that belongs to another agent.
-        using HttpClient c = await api.AgentClient("in-c");
+        using HttpClient c = await api.IngestClient("in-c");
         Assert.Equal(HttpStatusCode.NoContent, (await c.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("in-c", runId, "x")))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(1, Rows.Detail("in-b", runId, "x")))).StatusCode);
     }
@@ -311,7 +323,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Daily_totals_use_the_day_the_events_happened()
     {
-        using HttpClient a = await api.AgentClient("day-a");
+        using HttpClient a = await api.IngestClient("day-a");
         string run1 = NewRun(), run2 = NewRun();
         static JsonObject OnDay(string runId, string terminal, string day, long matched)
         {
@@ -346,7 +358,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Summaries_of_several_workflows_add_up_those_and_no_others()
     {
-        using HttpClient a = await api.AgentClient("multi-a");
+        using HttpClient a = await api.IngestClient("multi-a", "wf-multi-a", "wf-multi-b", "wf-multi-c");
         static JsonObject Of(string workflow, string runId, string terminal, long matched)
         {
             JsonObject s = Rows.Summary("multi-a", runId, terminal, matched);
@@ -374,8 +386,8 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Overview_gives_every_workflow_its_baseline_days_and_terminals()
     {
-        using HttpClient a = await api.AgentClient("ov-a");
-        await Helpers.CreateWorkflow(a, "wf-ov");
+        using HttpClient a = await api.IngestClient("ov-a", "wf-ov");
+        await Helpers.CreateWorkflow(api, "wf-ov");
         string runId = NewRun();
         static JsonObject OnDay(string runId, string terminal, string day, long matched)
         {
@@ -427,7 +439,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Summary_time_filters_use_the_event_time()
     {
-        using HttpClient a = await api.AgentClient("evt-a");
+        using HttpClient a = await api.IngestClient("evt-a");
         string runId = NewRun();
         static JsonObject OnDay(string runId, string terminal, string day, long matched)
         {
@@ -501,7 +513,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Category_totals_use_the_day_the_events_happened_and_fold_the_rest_into_other()
     {
-        using HttpClient a = await api.AgentClient("cat-day");
+        using HttpClient a = await api.IngestClient("cat-day");
         string run1 = NewRun(), run2 = NewRun();
         static JsonObject OnDay(string runId, string name, string value, string day, long matched)
         {
@@ -531,7 +543,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Category_time_filters_use_the_event_time()
     {
-        using HttpClient a = await api.AgentClient("cat-evt");
+        using HttpClient a = await api.IngestClient("cat-evt");
         string runId = NewRun();
         static JsonObject OnDay(string runId, string value, string day, long matched)
         {
@@ -564,7 +576,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task A_category_row_needs_a_name_and_a_value()
     {
-        using HttpClient a = await api.AgentClient("cat-bad");
+        using HttpClient a = await api.IngestClient("cat-bad");
         string runId = NewRun();
         Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/categories",
             Rows.Batch(0, Rows.Category("cat-bad", runId, "", "x", 1)))).StatusCode);
@@ -580,7 +592,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Cycle_rows_make_a_cycle_run()
     {
-        using HttpClient a = await api.AgentClient("cy-a");
+        using HttpClient a = await api.IngestClient("cy-a");
         string runId = NewRun();
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("cy-a", runId, "x", cycleId: "CYC1")))).StatusCode);
         Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
@@ -590,7 +602,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Gzip_compressed_row_batches_are_ingested()
     {
-        using HttpClient a = await api.AgentClient("gz-a");
+        using HttpClient a = await api.IngestClient("gz-a");
         string runId = NewRun();
         JsonObject batch = Rows.Batch(0, Enumerable.Range(1, 80).Select(i => Rows.Detail("gz-a", runId, $"gzip event {i}", line: i)).ToArray());
         using var ms = new MemoryStream();
@@ -611,7 +623,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Concurrent_row_batches_for_same_run_ingest_without_deadlock()
     {
-        using HttpClient a = await api.AgentClient("conc-a");
+        using HttpClient a = await api.IngestClient("conc-a");
         string runId = NewRun();
         Task<HttpResponseMessage>[] posts = Enumerable.Range(0, 8).Select(req =>
         {
@@ -631,7 +643,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task A_batch_does_not_wait_for_another_batch_of_the_same_run()
     {
-        using HttpClient a = await api.AgentClient("wait-a");
+        using HttpClient a = await api.IngestClient("wait-a");
         string runId = NewRun();
         JsonObject Batch(int request, int line) => Rows.Batch(request, Rows.Detail("wait-a", runId, "line of one run", line: line));
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Batch(0, 1))).StatusCode);

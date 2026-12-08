@@ -152,7 +152,8 @@ flowchart LR
 - `Jobs/` holds the `BackgroundService`s (`src/Fbmcp.Api/Program.cs:97`): lease expiry (every
   `Work:ExpiryCheckSeconds`), maintenance (statistics and retention, at start and then every `Retention:IntervalHours`)
   and the license refresh.
-- `Hosting/` holds the OpenAPI documents and the database health check.
+- `Hosting/` holds the OpenAPI documents, the database health check, the per-user rate limit of `/api/v1`
+  (`ApiRateLimit.cs`), the security event log (`SecurityEvents.cs`) and the trusted-proxy headers (`ProxyHeaders.cs`).
 
 ### Rules (`src/Fbmcp.Api.Core`)
 
@@ -265,7 +266,7 @@ Retry copies an `abandoned` or `cancelled` item into a new `pending` item. Detai
 
 All settings are in `src/Fbmcp.Api/appsettings.json`; `appsettings.Local.json` next to it overrides them. Sections:
 `ConnectionStrings:Database`, `Database:MigrateOnStartup`, `Keycloak`, `Cors:Origins`, `Portal:Path`, `Agents`,
-`Work`, `Configs`, `Retention`, `Ingest:Writers` (`src/Fbmcp.Api.Core/Options.cs`), `Sandbox`
+`Work`, `Configs`, `Retention`, `RateLimit:ApiPerMinute`, `ForwardedHeaders:KnownProxies`, `Ingest:Writers` (`src/Fbmcp.Api.Core/Options.cs`), `Sandbox`
 ([features/sandbox.md](features/sandbox.md)) and `License` ([features/licensing.md](features/licensing.md)). When it
 runs as a Windows service, settings are read next to the program, not from `System32` (`src/Fbmcp.Api/Program.cs:35`).
 

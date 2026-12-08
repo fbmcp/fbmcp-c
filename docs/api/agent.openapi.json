@@ -51,70 +51,6 @@
             "description": "Forbidden"
           }
         }
-      },
-      "put": {
-        "tags": [
-          "Agent contract"
-        ],
-        "operationId": "putWorkflowConfig",
-        "parameters": [
-          {
-            "name": "workflowId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "If-Match",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "If-None-Match",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PutWorkflowConfigRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkflowConfigDocument"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad Request"
-          },
-          "412": {
-            "description": "Precondition Failed"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          }
-        }
       }
     },
     "/workflows/{workflowId}/config/{revision}": {
@@ -771,39 +707,6 @@
               {
                 "$ref": "#/components/schemas/AgentStorage"
               }
-            ]
-          }
-        }
-      },
-      "PutWorkflowConfigRequest": {
-        "type": "object",
-        "properties": {
-          "config": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/JsonObject"
-              }
-            ]
-          },
-          "hash": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "agentId": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "actor": {
-            "type": [
-              "null",
-              "string"
             ]
           }
         }

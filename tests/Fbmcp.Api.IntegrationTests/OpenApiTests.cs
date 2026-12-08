@@ -18,7 +18,7 @@ public class OpenApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     [MemberData(nameof(Documents))]
     public async Task Committed_documents_are_current(string name)
     {
-        using HttpClient c = api.CreateClient();
+        using HttpClient c = api.PortalClient("viewer");
         string served = Normalize(await c.GetStringAsync($"/openapi/{name}.json"));
         string file = $"{name}.openapi.json";
         if (Environment.GetEnvironmentVariable("FBMCPC_UPDATE_OPENAPI") == "1")
@@ -31,10 +31,18 @@ public class OpenApiTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.True(Normalize(File.ReadAllText(committed)) == served, $"docs/api/{file} is stale; run the tests with FBMCPC_UPDATE_OPENAPI=1");
     }
 
+    [Theory]
+    [MemberData(nameof(Documents))]
+    public async Task Documents_need_a_signed_in_user(string name)
+    {
+        using HttpClient c = api.CreateClient();
+        Assert.Equal(System.Net.HttpStatusCode.Unauthorized, (await c.GetAsync($"/openapi/{name}.json")).StatusCode);
+    }
+
     [Fact]
     public async Task Every_operator_call_has_an_operation_id_and_a_tag()
     {
-        using HttpClient c = api.CreateClient();
+        using HttpClient c = api.PortalClient("viewer");
         JsonObject doc = (JsonObject)JsonNode.Parse(await c.GetStringAsync("/openapi/operator.json"))!;
         var ops = doc["paths"]!.AsObject().SelectMany(p => p.Value!.AsObject().Where(m => m.Key != "parameters").Select(m => (Path: p.Key, Op: m.Value!.AsObject()))).ToList();
         Assert.NotEmpty(ops);

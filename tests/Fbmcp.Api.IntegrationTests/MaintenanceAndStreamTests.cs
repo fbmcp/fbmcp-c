@@ -16,7 +16,7 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
     [Fact]
     public async Task Ingest_creates_the_month_of_partitions_of_an_event_day()
     {
-        using HttpClient a = await api.AgentClient("part-a");
+        using HttpClient a = await api.IngestClient("part-a");
         string runId = Ids.NewUlid(DateTimeOffset.UtcNow);
         const long March3 = 1551571200000000000; // 2019-03-03T00:00:00Z
         Assert.Equal(System.Net.HttpStatusCode.NoContent,
@@ -31,7 +31,7 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
     [Fact]
     public async Task Retention_deletes_old_events_and_audit_copies_but_keeps_results()
     {
-        using HttpClient a = await api.AgentClient("ret-a");
+        using HttpClient a = await api.IngestClient("ret-a");
         string runId = Ids.NewUlid(DateTimeOffset.UtcNow);
         await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("ret-a", runId, "old line")));
         await a.PostAsJsonAsync("/audit/batches", new
@@ -73,7 +73,7 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
     public async Task The_run_stream_resumes_after_the_last_event_id_and_ends_with_the_result()
     {
         using HttpClient a = await api.AgentClient("sse-a");
-        await Helpers.CreateWorkflow(a, "wf-sse");
+        await Helpers.CreateWorkflow(api, "wf-sse");
         await Helpers.Register(a, "sse-a", "s", "wf-sse");
         string workId = (await Helpers.CreateWork(api.PortalClient("operator"), "wf-sse"))["workId"].S();
         await Helpers.Poll(a, "sse-a");

@@ -49,8 +49,8 @@ public class ReportTests(ApiFactory api) : IClassFixture<ApiFactory>
     /// </summary>
     private async Task Seed(string wf, string agent)
     {
-        using HttpClient a = await api.AgentClient(agent);
-        await Helpers.CreateWorkflow(a, wf);
+        using HttpClient a = await api.IngestClient(agent, wf);
+        await Helpers.CreateWorkflow(api, wf);
         string before = NewRun(), now = NewRun();
         long request = 0;
         async Task Post(string path, params JsonObject[] rows)
@@ -168,9 +168,9 @@ public class ReportTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         const string A = "wf-rep-s1", B = "wf-rep-s2";
         await Seed(A, $"{A}-a");
-        using (HttpClient b = await api.AgentClient($"{B}-a"))
+        using (HttpClient b = await api.IngestClient($"{B}-a", B))
         {
-            await Helpers.CreateWorkflow(b, B);
+            await Helpers.CreateWorkflow(api, B);
             string before = NewRun(), now = NewRun();
             Assert.Equal(HttpStatusCode.NoContent, (await b.PostAsJsonAsync("/ingest/summaries", Rows.Batch(0, Summary(B, before, "T1", "2026-11-16", 50)))).StatusCode);
             Assert.Equal(HttpStatusCode.NoContent, (await b.PostAsJsonAsync("/ingest/summaries", Rows.Batch(1, Summary(B, now, "T1", "2026-11-23", 100)))).StatusCode);

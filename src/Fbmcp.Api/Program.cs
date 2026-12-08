@@ -123,6 +123,8 @@ s.AddCors(o => o.AddPolicy("portal", p => p.WithOrigins(origins).AllowAnyHeader(
     .WithExposedHeaders("ETag", "Location", "Content-Disposition")));
 s.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database").AddCheck<LicenseHealthCheck>("license");
 OpenApiSetup.Add(s, builder.Configuration);
+ApiRateLimit.Add(s, builder.Configuration);
+ProxyHeaders.Add(s, builder.Configuration);
 
 WebApplication app = builder.Build();
 
@@ -132,7 +134,10 @@ if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
     await scope.ServiceProvider.GetRequiredService<FbmcpDbContext>().Database.MigrateAsync();
 }
 
+// First, so every later step sees the client's address, not the proxy's (Hosting/ProxyHeaders.cs).
+app.UseProxyHeaders(app.Configuration);
 app.UseExceptionHandler();
+app.UseSecurityEvents();
 app.UseStatusCodePages();
 
 // The portal's built files on the same origin (docs/features/operator-api.md), when Portal:Path is set.
@@ -155,10 +160,13 @@ app.UseCors();
 app.UseRequestDecompression();
 app.UseAuthentication();
 app.UseAuthorization();
+// After authorization, so the limit is per signed-in user (Hosting/ApiRateLimit.cs).
+app.UseRateLimiter();
 // After authorization: an anonymous caller gets 401, never the license state (docs/features/licensing.md).
 app.UseLicenseEnforcement();
 
-app.MapOpenApi("/openapi/{documentName}.json");
+// The API's shape is not public: any signed-in portal user may read it, nobody else (docs/features/auth.md).
+app.MapOpenApi("/openapi/{documentName}.json").RequireAuthorization(Policies.Viewer);
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
 
@@ -168,7 +176,8 @@ RouteGroupBuilder api = app.MapGroup("/api/v1").WithGroupName(OpenApiSetup.Opera
     .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), StatusCodes.Status402PaymentRequired, "application/problem+json"))
-    .WithMetadata(new RequiresLicense(StatusCodes.Status402PaymentRequired, LicenseProducts.FbmcpC, LicenseProducts.Daph));
+    .WithMetadata(new RequiresLicense(StatusCodes.Status402PaymentRequired, LicenseProducts.FbmcpC, LicenseProducts.Daph))
+    .RequireRateLimiting(ApiRateLimit.Policy);
 WorkflowAndWorkEndpoints.Map(api);
 DataEndpoints.Map(api);
 AdminEndpoints.Map(api);

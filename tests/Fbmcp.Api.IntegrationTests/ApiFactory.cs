@@ -9,6 +9,7 @@ using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Data;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -129,6 +130,18 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         }
+        return c;
+    }
+
+    /// <summary>
+    /// An agent client whose agent has registered <paramref name="workflows"/> plus Rows' default "wf-rows", as
+    /// <c>POST /agents/{id}/register</c> would record them. fbmcp-c refuses ingest for any other workflow.
+    /// </summary>
+    public async Task<HttpClient> IngestClient(string agentId, params string[] workflows)
+    {
+        HttpClient c = await AgentClient(agentId);
+        List<string> list = [.. workflows.Append("wf-rows").Distinct(StringComparer.Ordinal)];
+        await WithDb(db => db.Agents.Where(a => a.Id == agentId).ExecuteUpdateAsync(x => x.SetProperty(a => a.Workflows, list)));
         return c;
     }
 

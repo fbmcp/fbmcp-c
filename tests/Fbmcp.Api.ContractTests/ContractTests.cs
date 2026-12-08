@@ -28,7 +28,7 @@ public class ContractTests(ApiFactory api) : IClassFixture<ApiFactory>
 
     private async Task<JsonObject> Served()
     {
-        using HttpClient c = api.CreateClient();
+        using HttpClient c = api.PortalClient("viewer");
         return (JsonObject)JsonNode.Parse(await c.GetStringAsync("/openapi/agent.json"))!;
     }
 
@@ -126,21 +126,20 @@ public class ContractTests(ApiFactory api) : IClassFixture<ApiFactory>
 
     /// <summary>Facts of fbmcp-w's client that the YAML does not say (docs/features/agent-api.md), checked the way the client works.</summary>
     [Fact]
-    public async Task The_client_can_round_trip_the_etag()
+    public async Task The_client_reads_a_strong_etag()
     {
-        using HttpClient a = await api.AgentClient("ct-etag");
-        using (var create = new HttpRequestMessage(HttpMethod.Put, "/workflows/ct-wf/config") { Content = JsonContent.Create(new { config = new { id = "ct-wf" } }) })
+        using HttpClient op = api.PortalClient("operator");
+        using (var create = new HttpRequestMessage(HttpMethod.Put, "/api/v1/workflows/ct-wf/config") { Content = JsonContent.Create(new { config = new { id = "ct-wf" } }) })
         {
             create.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-            Assert.Equal(HttpStatusCode.OK, (await a.SendAsync(create)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await op.SendAsync(create)).StatusCode);
         }
+        using HttpClient a = await api.AgentClient("ct-etag");
+        await a.PostAsJsonAsync("/agents/ct-etag/register", new { agentId = "ct-etag", sessionId = "s", workflows = new[] { "ct-wf" } });
         using HttpResponseMessage get = await a.GetAsync("/workflows/ct-wf/config");
-        string? tag = get.Headers.ETag?.Tag; // HttpRemoteApi reads r.Headers.ETag?.Tag ...
+        string? tag = get.Headers.ETag?.Tag; // HttpRemoteApi reads r.Headers.ETag?.Tag.
         Assert.NotNull(tag);
         Assert.False(get.Headers.ETag!.IsWeak);
-        using var put = new HttpRequestMessage(HttpMethod.Put, "/workflows/ct-wf/config") { Content = JsonContent.Create(new { config = new { id = "ct-wf", description = "x" } }) };
-        put.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(tag!)); // ... and sends it back parsed.
-        Assert.Equal(HttpStatusCode.OK, (await a.SendAsync(put)).StatusCode);
     }
 
     [Fact]

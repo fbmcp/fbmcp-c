@@ -16,14 +16,6 @@ internal sealed record WorkflowConfigDocument
     public string? UpdatedBy { get; init; }
 }
 
-internal sealed record PutWorkflowConfigRequest
-{
-    public JsonObject? Config { get; init; }
-    public string? Hash { get; init; }
-    public string? AgentId { get; init; }
-    public string? Actor { get; init; }
-}
-
 internal sealed record NativeVersions
 {
     public string? Fbme { get; init; }
