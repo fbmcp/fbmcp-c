@@ -1017,6 +1017,53 @@ namespace Fbmcp.Api.Data.Migrations
                     b.ToTable("run_summaries");
                 });
 
+            modelBuilder.Entity("Fbmcp.Api.Data.SnapshotDigest", b =>
+                {
+                    b.Property<string>("Workflow")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("workflow");
+
+                    b.Property<string>("Dimension")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("dimension");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("value");
+
+                    b.Property<string>("Measure")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("measure");
+
+                    b.Property<long>("N")
+                        .HasColumnType("bigint")
+                        .HasColumnName("n");
+
+                    b.Property<DateTimeOffset>("RunAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("run_at");
+
+                    b.Property<string>("RunId")
+                        .IsRequired()
+                        .HasMaxLength(26)
+                        .HasColumnType("character(26)")
+                        .HasColumnName("run_id")
+                        .IsFixedLength();
+
+                    b.Property<double>("Sum")
+                        .HasColumnType("double precision")
+                        .HasColumnName("sum");
+
+                    b.HasKey("Workflow", "Dimension", "Value", "Measure")
+                        .HasName("pk_snapshot_digests");
+
+                    b.ToTable("snapshot_digests", (string)null);
+                });
+
             modelBuilder.Entity("Fbmcp.Api.Data.StoredLicense", b =>
                 {
                     b.Property<string>("Product")

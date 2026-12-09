@@ -715,4 +715,74 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
             SELECT count(*)::int AS "Value" FROM pg_locks
             WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
             """).SingleAsync();
+    private static JsonObject RunEnd(string agent, string runId, string workflow = "wf-rows", string status = "succeeded") => new()
+    {
+        ["run_id"] = runId, ["instance"] = agent, ["workflow"] = workflow, ["status"] = status,
+        ["started_at"] = "2026-12-01T10:00:00Z", ["finished_at"] = "2026-12-01T10:00:42Z", ["error"] = status == "failed" ? "boom" : null,
+        ["stats"] = new JsonObject { ["files"] = 2, ["filesFailed"] = 0, ["records"] = 9, ["bytes"] = 1024, ["rows"] = 7, ["rejected"] = 2, ["durationMs"] = 42000, ["rowsPerSec"] = 0.2 },
+    };
+
+    [Fact]
+    public async Task A_run_end_after_its_rows_finishes_the_run_and_a_repeat_changes_nothing()
+    {
+        using HttpClient a = await api.IngestClient("re-a");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("re-a", runId, "x")))).StatusCode);
+        for (int i = 0; i < 2; i++)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/runs", RunEnd("re-a", runId, status: "failed"))).StatusCode);
+        }
+        Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal(("failed", RunOrigins.Local, 1L), (run.Status, run.Origin, run.RowCount));
+        Assert.Equal(DateTimeOffset.Parse("2026-12-01T10:00:00Z", System.Globalization.CultureInfo.InvariantCulture), run.FirstEventAt);
+        Assert.Equal(DateTimeOffset.Parse("2026-12-01T10:00:42Z", System.Globalization.CultureInfo.InvariantCulture), run.FinishedAt);
+
+        using HttpClient viewer = api.PortalClient("viewer");
+        JsonObject detail = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/runs/{runId}"))!;
+        Assert.Equal("failed", detail["run"]!["status"].S());
+        Assert.Equal("boom", detail["result"]!["error"].S());
+        Assert.Equal(7, detail["result"]!["stats"]!["rows"]!.GetValue<long>());
+    }
+
+    [Fact]
+    public async Task A_run_end_before_its_rows_creates_the_run_and_the_rows_keep_it_finished()
+    {
+        using HttpClient a = await api.IngestClient("re-b");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/runs", RunEnd("re-b", runId))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("re-b", runId, "x")))).StatusCode);
+        Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal(("succeeded", 1L), (run.Status, run.RowCount));
+        Assert.NotNull(run.Result);
+    }
+
+    [Fact]
+    public async Task A_run_end_is_refused_for_another_agents_run_and_when_malformed()
+    {
+        using HttpClient a = await api.IngestClient("re-c");
+        using HttpClient b = await api.IngestClient("re-d");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/runs", RunEnd("re-c", runId))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await b.PostAsJsonAsync("/ingest/runs", RunEnd("re-d", runId))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await b.PostAsJsonAsync("/ingest/runs", RunEnd("re-c", NewRun()))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/runs", RunEnd("re-c", NewRun(), status: "running"))).StatusCode);
+        JsonObject noTime = RunEnd("re-c", NewRun());
+        noTime.Remove("finished_at");
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.PostAsJsonAsync("/ingest/runs", noTime)).StatusCode);
+    }
+
+    [Fact]
+    public async Task A_run_end_never_changes_a_run_of_remote_work()
+    {
+        (HttpClient a, string workId) = await ClaimedWork("re-w", "wf-re-w");
+        string runId = NewRun();
+        var result = new JsonObject { ["status"] = "succeeded" };
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events",
+            new { agentId = "re-w", workId, events = new[] { Event(1, "run.result", result) } })).StatusCode);
+        Run before = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/runs", RunEnd("re-w", runId, "wf-re-w", "failed"))).StatusCode);
+        Run after = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
+        Assert.Equal((before.Status, before.Result, before.FinishedAt), (after.Status, after.Result, after.FinishedAt));
+        Assert.Equal(RunOrigins.Work, after.Origin);
+    }
 }

@@ -186,4 +186,177 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
         await api.WithScope(sp => sp.GetRequiredService<Fbmcp.Api.Core.Runs.Snapshots>().CleanStaleAsync(DateTimeOffset.UtcNow.AddHours(-1), default));
         Assert.Equal(0, await api.WithDb(db => db.RunMeasures.CountAsync(m => m.RunId == first)));
     }
+
+    [Fact]
+    public async Task A_new_export_is_compared_with_the_one_it_replaced()
+    {
+        const string wf = "wf-measures-changes";
+        await Store(wf, "snapshot");
+        using HttpClient a = await api.IngestClient("meas-c", wf);
+        async Task Export(string run, long request, double math, double portuguese, long rows)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, await Send(a, request,
+                Row("meas-c", wf, run, "", "", "", "", rows),
+                Row("meas-c", wf, run, "", "subject", "Math", "grade", 20, 20 * math, math, math, Sketch([.. Enumerable.Repeat(math, 20)])),
+                Row("meas-c", wf, run, "", "subject", "Portuguese", "grade", 20, 20 * portuguese, portuguese, portuguese, Sketch([.. Enumerable.Repeat(portuguese, 20)])),
+                Row("meas-c", wf, run, "", "subject", "Math", "", rows / 2),
+                Row("meas-c", wf, run, "", "name", "Ann", "", rows / 2)));
+            Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/snapshots", new JsonObject
+            {
+                ["run_id"] = run, ["instance"] = "meas-c", ["workflow"] = wf, ["outcome"] = "commit", ["rows"] = 0,
+            })).StatusCode);
+        }
+        using HttpClient viewer = api.PortalClient("viewer");
+        string first = NewRun();
+        await Export(first, 1, 10, 12, 40);
+        JsonObject one = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/measures/changes?workflow={wf}"))!;
+        Assert.Null(one["previous"]);
+        Assert.Empty(one["items"]!.AsArray());
+
+        await Task.Delay(5); // ULIDs of one millisecond are not ordered.
+        await Export(NewRun(), 2, 8, 12, 80);
+        JsonObject two = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/measures/changes?workflow={wf}"))!;
+
+        Assert.Equal(first, two["previous"]!["runId"]!.GetValue<string>());
+        JsonArray items = two["items"]!.AsArray();
+        // Math's rows doubled (20 to 40): +100%; its average fell from 10 to 8: -20%. Portuguese did not change.
+        Assert.Equal(["subject/Math/", "subject/Math/grade"], items.Select(i => $"{i!["dimension"]}/{i["value"]}/{i["measure"]}"));
+        Assert.Equal(10, items[1]!["beforeMean"]!.GetValue<double>(), 6);
+        Assert.Equal(8, items[1]!["afterMean"]!.GetValue<double>(), 6);
+        // The personal field "name" is never compared.
+        Assert.DoesNotContain(items, i => i!["dimension"]!.GetValue<string>() == "name");
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/measures/changes?workflow={wf}&limit=0")).StatusCode);
+    }
+
+    private async Task StoreSubject(string id, string subjectField = "student_id", string shape = "measurements")
+    {
+        JsonObject config = Helpers.Workflow(id);
+        config["schemaVersion"] = 4;
+        config["report"]!["attributes"] = new JsonArray(subjectField, "grade", "sex", "name");
+        config["dataset"] = new JsonObject
+        {
+            ["shape"] = shape,
+            ["fields"] = new JsonObject { [subjectField] = "id", ["grade"] = "measure", ["sex"] = "dimension", ["name"] = "personal" },
+            ["subject"] = new JsonObject { ["field"] = subjectField, ["label"] = "Student" },
+        };
+        using HttpClient portal = api.PortalClient("operator");
+        using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
+        req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
+        Assert.Equal(HttpStatusCode.OK, (await portal.SendAsync(req)).StatusCode);
+    }
+
+    private async Task<HttpResponseMessage> Join(JsonObject body)
+    {
+        using HttpClient viewer = api.PortalClient("viewer");
+        return await viewer.PostAsJsonAsync("/api/v1/measures/join", body);
+    }
+
+    private static JsonObject Col(string name, string wf, string kind, string? field = null) =>
+        new() { ["name"] = name, ["workflow"] = wf, ["kind"] = kind, ["field"] = field };
+
+    [Fact]
+    public async Task Workflows_are_joined_by_subject_with_missing_subjects_counted()
+    {
+        const string grades = "wf-join-grades", incidents = "wf-join-incidents", students = "wf-join-students";
+        await StoreSubject(grades);
+        await StoreSubject(incidents);
+        await StoreSubject(students, shape: "records");
+
+        using HttpClient g = await api.IngestClient("join-g", grades);
+        string gRun = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, await Send(g, 1,
+            Row("join-g", grades, gRun, "2026-12-01", "student_id", "S1", "grade", 2, 28, 12, 16, Sketch(12, 16)),
+            Row("join-g", grades, gRun, "2026-12-02", "student_id", "S1", "grade", 1, 8, 8, 8, Sketch(8)),
+            Row("join-g", grades, gRun, "2026-12-01", "student_id", "S2", "grade", 1, 18, 18, 18, Sketch(18)),
+            Row("join-g", grades, gRun, "2026-12-01", "student_id", "S3", "grade", 1, 5, 5, 5, Sketch(5))));
+        using HttpClient i = await api.IngestClient("join-i", incidents);
+        string iRun = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, await Send(i, 1,
+            Row("join-i", incidents, iRun, "2026-12-01", "student_id", "S3", "", 3),
+            Row("join-i", incidents, iRun, "2026-12-01", "student_id", "S4", "", 1)));
+
+        using HttpClient s = await api.IngestClient("join-s", students);
+        string sRun = NewRun();
+        JsonObject Student(string id, string sex, long line)
+        {
+            JsonObject row = Rows.Detail("join-s", sRun, $"{id},{sex}", ts: null, line: line, attrs: new JsonObject
+            { ["student_id"] = id, ["sex"] = sex, ["name"] = "Secret " + id });
+            row["workflow"] = students;
+            return row;
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await s.PostAsJsonAsync("/ingest/rows", Rows.Batch(0,
+            Student("S1", "F", 1), Student("S2", "M", 2), Student("S3", "F", 3)))).StatusCode);
+
+        var body = new JsonObject
+        {
+            ["columns"] = new JsonArray(Col("mean", grades, "mean", "grade"), Col("max", grades, "max", "grade"),
+                Col("incidents", incidents, "count"), Col("sex", students, "dimension", "sex")),
+            ["sort"] = "mean", ["desc"] = true,
+        };
+        using HttpResponseMessage ok = await Join(body);
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        JsonObject r = (await ok.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal("student_id", r["subjectField"]!.GetValue<string>());
+        Assert.Equal(4, r["total"]!.GetValue<int>());
+        // Only S3 is in grades, incidents and students.
+        Assert.Equal(1, r["matched"]!.GetValue<long>());
+        JsonArray items = r["items"]!.AsArray();
+        // Sorted by mean, highest first; S4 has no grade, so it is last.
+        Assert.Equal(["S2", "S1", "S3", "S4"], items.Select(x => x!["subject"]!.GetValue<string>()));
+        JsonNode s1 = items[1]!["values"]!;
+        Assert.Equal(12.0, s1["mean"]!.GetValue<double>(), 6); // (28 + 8) / 3
+        Assert.Equal(16.0, s1["max"]!.GetValue<double>());
+        Assert.Null(s1["incidents"]);
+        Assert.Equal("F", s1["sex"]!.GetValue<string>());
+        JsonNode s3 = items[2]!["values"]!;
+        Assert.Equal(3, s3["incidents"]!.GetValue<double>());
+        Assert.Equal("F", s3["sex"]!.GetValue<string>());
+        Assert.Null(items[3]!["values"]!["mean"]);
+        Assert.Null(items[3]!["values"]!["sex"]);
+        Assert.DoesNotContain("Secret", r.ToJsonString(), StringComparison.Ordinal);
+
+        JsonArray wfs = r["workflows"]!.AsArray();
+        JsonNode W(string id) => wfs.Single(w => w!["workflow"]!.GetValue<string>() == id)!;
+        Assert.Equal((3L, 1L), (W(grades)["subjects"]!.GetValue<long>(), W(grades)["missing"]!.GetValue<long>()));
+        Assert.Equal((2L, 2L), (W(incidents)["subjects"]!.GetValue<long>(), W(incidents)["missing"]!.GetValue<long>()));
+        Assert.Equal((3L, 1L), (W(students)["subjects"]!.GetValue<long>(), W(students)["missing"]!.GetValue<long>()));
+
+        // A day range keeps only 2026-12-02: S1's second grade; the others have no rows there.
+        body["from"] = "2026-12-02";
+        body["to"] = "2026-12-03";
+        using HttpResponseMessage day = await Join(body);
+        JsonObject d = (await day.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal(1, d["total"]!.GetValue<int>());
+        Assert.Equal(8.0, d["items"]![0]!["values"]!["mean"]!.GetValue<double>());
+
+        // Paging by subject.
+        using HttpResponseMessage paged = await Join(new JsonObject
+        {
+            ["columns"] = new JsonArray(Col("incidents", incidents, "count")), ["pageSize"] = 1, ["page"] = 2,
+        });
+        JsonObject p = (await paged.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal(2, p["total"]!.GetValue<int>());
+        Assert.Equal("S4", Assert.Single(p["items"]!.AsArray())!["subject"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_join_refuses_personal_fields_mixed_subject_fields_and_bad_columns()
+    {
+        const string a = "wf-join-a", b = "wf-join-b", c = "wf-join-c";
+        await StoreSubject(a);
+        await StoreSubject(b, subjectField: "pupil_id");
+        await StoreSubject(c);
+
+        async Task<HttpStatusCode> Code(params JsonObject[] columns) =>
+            (await Join(new JsonObject { ["columns"] = new JsonArray([.. columns.Select(x => (JsonNode?)x)]) })).StatusCode;
+
+        Assert.Equal(HttpStatusCode.BadRequest, await Code(Col("n", a, "dimension", "name")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Code(Col("x", a, "count"), Col("y", b, "count")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Code(Col("x", a, "count"), Col("y", "wf-join-unknown", "count")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Code(Col("x", a, "median", "grade")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Code(Col("x", a, "mean")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Code(Col("x", a, "count"), Col("x", c, "count")));
+        Assert.Equal(HttpStatusCode.BadRequest, await Code());
+        Assert.Equal(HttpStatusCode.OK, await Code(Col("x", a, "count"), Col("y", c, "mean", "grade")));
+    }
 }

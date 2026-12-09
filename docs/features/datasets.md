@@ -38,7 +38,11 @@ fbmcp-w ends every run of a snapshot workflow with `POST /ingest/snapshots`. The
 - **No audit entry.** The replacement is recorded on the runs (`snapshot`, `snapshot_at`) and in the run's `snapshot.ended` event, not in the audit log.
 - **Readers need nothing special.** Counts, charts, reports and the AI tools read what is left. `GET /api/v1/workflows` gives each snapshot workflow's `snapshot`: the committed `runId`, when it committed (`at`) and its `rows`. Each run in `GET /api/v1/runs` has its `snapshot` state.
 
-A snapshot replaces the whole workflow, not one source: two workbooks sent to one snapshot workflow by separate runs replace each other. History is not kept.
+A snapshot replaces the whole workflow, not one source: two workbooks sent to one snapshot workflow by separate runs replace each other. History is not kept, except a digest of the export that was replaced last:
+
+- **The digest** (`snapshot_digests`, `Snapshots.KeepDigestAsync`). At a commit, before the older runs' data is deleted, fbmcp-c keeps what the last committed export held: per dimension value and measure, its rows (`n`) and their sum, over every day, plus its row count (dimension, value and measure all ""). No rows, no sketches and no days are kept, and the workflow's earlier digest is replaced. So it is no larger than one export's measures.
+- **What it is for.** `GET /api/v1/measures/changes` compares the current export with it ([measures.md](measures.md)), so the portal can say "the average Math grade fell from 10.4 to 9.1 since the last export".
+- **Retention.** Digests follow `Retention:SummariesDays`, by when the replaced export committed ([retention.md](retention.md)).
 
 ## Masking personal fields
 

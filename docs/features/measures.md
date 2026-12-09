@@ -35,7 +35,7 @@ Both endpoints need the viewer role. They take one `workflow` and a `dimension` 
 
 ### `GET /api/v1/measures`
 
-This endpoint returns one row per dimension value with `n`, `invalid`, `sum`, `mean`, `min`, `max`, `p50`, `p90` and `runs`, one page at a time (`MeasureQueries.TopAsync`).
+This endpoint returns one row per dimension value with `n`, `invalid`, `sum`, `mean`, `min`, `max`, `p10`, `p50`, `p90` and `runs`, one page at a time (`MeasureQueries.TopAsync`).
 
 - **Every value.** Every value is listed, with no cap and no "other". Grouping, sorting and paging happen in Postgres.
 - **Quantiles.** Quantiles are read only for the values on the page, from their merged sketches.
@@ -49,6 +49,50 @@ This endpoint returns the spread of one `value`: its totals, `p10` to `p90`, `ex
 
 - A value with no rows answers 404.
 - `measure` is required here, because a row count has no spread.
+
+### `GET /api/v1/measures/changes`
+
+What changed between a snapshot workflow's current export and the one it replaced (`MeasureChanges.ListAsync`), from the digest kept at the commit ([datasets.md](datasets.md#snapshots)). It takes one `workflow`, `minRows` (default 10) and `limit` (1-100, default 20).
+
+- **`previous` and `current`.** Each export's run, when it committed (`at`) and its `rows`. `previous` is null until a second export has committed; `items` is then empty.
+- **`items`.** One per dimension value and measure, with `beforeN`, `beforeMean`, `afterN` and `afterMean` (means are null for the row count, measure ""). A side is null when the value was not in that export, for example a new school.
+- **What is listed.** A row count whose change is at least `minRows` rows; a measure's mean when both exports have at least `minRows` rows of it. Every row together (dimension "") is listed too, for the overall average.
+- **Order.** By `score`, the relative change: the change in rows over the rows before, or the change in mean over the mean before. Largest first, at most `limit`.
+- **Personal fields** are left out, whatever is asked.
+
+### `POST /api/v1/measures/join`
+
+Workflows side by side by subject (`SubjectJoin.JoinAsync`): one row per student, one value per column, so "do students with good grades have incidents?" can be answered across `school-grades` and `school-incidents`. It is a POST only because the columns are a list; it reads and changes nothing. Role: viewer.
+
+Request:
+
+```json
+{"columns":[
+   {"name":"grade","workflow":"school-grades","kind":"mean","field":"grade"},
+   {"name":"incidents","workflow":"school-incidents","kind":"count"},
+   {"name":"sex","workflow":"school-students","kind":"dimension","field":"sex"}],
+ "from":"2025-09-01","to":"2026-07-01","sort":"grade","desc":true,"page":1,"pageSize":100}
+```
+
+- **Columns.** 1-8. `kind` is `mean`, `sum`, `min` or `max` of the measure in `field`, `count` (the subject's rows; no `field`), or `dimension` (the value of the dimension in `field`). `name` is the key in each row's `values` (default `workflow.kind.field`) and must be unique.
+- **Subject.** Every workflow needs `dataset.subject.field`, and it must be the same field name in all of them (400 otherwise). Subjects are joined by their value, as text.
+- **Days.** `from` and `to` work like on `/measures`: UTC days, `to` exclusive, rows without a time left out.
+- **Sort and paging.** `sort` is `subject` (default) or a column name; subjects without a value sort last. `desc` is false by default. `pageSize` is 1-500 (default 100).
+- **Personal fields.** A column on a personal field, or a personal subject field, is refused with 400.
+
+Response:
+
+```json
+{"subjectField":"student_id","columns":[{"name":"grade","workflow":"school-grades","kind":"mean","field":"grade"}],
+ "items":[{"subject":"S1","values":{"grade":12.0,"incidents":null,"sex":"F"}}],
+ "page":1,"pageSize":100,"total":412,"matched":380,
+ "workflows":[{"workflow":"school-grades","subjects":400,"missing":12}]}
+```
+
+- **Rows.** Every subject that has rows in any column's workflow (a full outer join), so `total` is the number of subjects. A value is null when the subject has no rows in that workflow, or none with a number for the measure. A subject with no rows has null, not 0.
+- **Totals.** `workflows` lists, per workflow, the subjects it has and how many of the join's subjects it lacks. `matched` is the subjects in every workflow of the request.
+- **Where values come from.** Mean, sum, min, max and count come from `run_measures`, where the subject field is stored as a dimension. A dimension value comes from the workflow's rows, because measures group by one dimension at a time and cannot tell which student is female: it is the value the subject has most often (the smallest when tied). The segments of the workflow are decoded on every request.
+- **Limit.** The join is built in memory: a column with more than 200,000 subjects answers 400 ("narrow the day range").
 
 ## Deletion
 

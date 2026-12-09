@@ -368,9 +368,75 @@ internal sealed record MeasureQuery : PageQuery
 /// <summary>A measure over the rows of one dimension value. Mean and quantiles are null without numbers; for the row
 /// count (measure "") N is the number of rows.</summary>
 internal sealed record MeasureTotalDto(
-    string Value, long N, long Invalid, double Sum, double? Mean, double? Min, double? Max, double? P50, double? P90, int Runs);
+    string Value, long N, long Invalid, double Sum, double? Mean, double? Min, double? Max, double? P10, double? P50, double? P90, int Runs);
 
 internal sealed record MeasurePointDto(double Value, long Count);
+
+/// <summary>One export of a snapshot workflow: its run, when it committed, and how many rows it had.</summary>
+internal sealed record ExportSideDto(string RunId, DateTimeOffset At, long Rows);
+
+/// <summary>
+/// One dimension value's measure in the replaced and the current export. Measure "" is the row count (no means). A side
+/// is null when the value was not in that export. Score: the relative change it is ranked by.
+/// </summary>
+internal sealed record MeasureChangeDto(
+    string Dimension, string Value, string Measure, long? BeforeN, double? BeforeMean, long? AfterN, double? AfterMean, double Score);
+
+/// <summary>The replaced export (null before a second one), the current one, and the largest changes between them.</summary>
+internal sealed record MeasureChangesDto(ExportSideDto? Previous, ExportSideDto? Current, IReadOnlyList<MeasureChangeDto> Items);
+
+/// <summary>One column of a subject join: a workflow and a measure aggregate, the row count, or a dimension value.</summary>
+internal sealed record JoinColumnRequest
+{
+    /// <summary>The key in each row's <c>values</c>; defaults to "workflow.kind.field". Unique in the request.</summary>
+    public string? Name { get; init; }
+
+    /// <summary>The workflow (one id) whose dataset has a subject field.</summary>
+    public string? Workflow { get; init; }
+
+    /// <summary>mean, sum, min or max of a measure, count (rows), or dimension (the value the subject has most often).</summary>
+    public string? Kind { get; init; }
+
+    /// <summary>The measure field (mean, sum, min, max) or the dimension field (dimension). Empty for count.</summary>
+    public string? Field { get; init; }
+}
+
+/// <summary>Columns of workflows to put side by side by subject, a day range, a sort and a page.</summary>
+internal sealed record JoinRequest
+{
+    public IReadOnlyList<JoinColumnRequest>? Columns { get; init; }
+
+    /// <summary>First UTC day. With From or To, rows without a time are left out.</summary>
+    public DateOnly? From { get; init; }
+
+    /// <summary>The UTC day after the last.</summary>
+    public DateOnly? To { get; init; }
+
+    /// <summary>"subject" (default) or a column name. Subjects without a value sort last.</summary>
+    public string? Sort { get; init; }
+
+    /// <summary>Descending; false by default.</summary>
+    public bool? Desc { get; init; }
+
+    /// <summary>Page, from 1 (default 1).</summary>
+    public int? Page { get; init; }
+
+    /// <summary>1-500 (default 100).</summary>
+    public int? PageSize { get; init; }
+}
+
+/// <summary>One subject; <see cref="Values"/> has every column by name, null when the subject has no value there.</summary>
+internal sealed record JoinRowDto(string Subject, IReadOnlyDictionary<string, object?> Values);
+
+internal sealed record JoinColumnDto(string Name, string Workflow, string Kind, string Field);
+
+/// <summary>A workflow's subjects, and the join's subjects it has no rows for.</summary>
+internal sealed record JoinWorkflowDto(string Workflow, long Subjects, long Missing);
+
+/// <summary>Subjects of all columns' workflows, one row each. <see cref="Matched"/> subjects are in every workflow.</summary>
+internal sealed record JoinDto(
+    string SubjectField, IReadOnlyList<JoinColumnDto> Columns, IReadOnlyList<JoinRowDto> Items, int Page, int PageSize, int Total,
+    long Matched, IReadOnlyList<JoinWorkflowDto> Workflows);
 
 /// <summary>The spread of a measure: exact values while there are at most 64 distinct ones, else 1% buckets.</summary>
 internal sealed record MeasureDistributionDto(

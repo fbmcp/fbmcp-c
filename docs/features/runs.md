@@ -3,7 +3,22 @@
 A run is one execution of a workflow on an agent, named by a ULID the agent picks. fbmcp-c learns about a run in one of two ways:
 
 - **Remote work.** The agent posts events for a work item it claimed. The run's `origin` is `work`.
-- **Rows first.** Ingest receives rows or summaries of a run it does not know. It creates the run with `origin` `cycle` (when `cycle_id` is set) or `local` (from `fbmcp run`), and status `unknown` (`src/Fbmcp.Api.Core/Ingest/IngestService.cs:269`). Cycle and local runs send no `run.result`, so they stay `unknown`; their rows and summaries are still complete.
+- **Rows first.** Ingest receives rows or summaries of a run it does not know. It creates the run with `origin` `cycle` (when `cycle_id` is set) or `local` (from `fbmcp run`), and status `unknown` (`src/Fbmcp.Api.Core/Ingest/IngestService.cs:269`). Cycle and local runs send no `run.result`, so fbmcp-w ends them with `POST /ingest/runs` (below); until that call arrives they stay `unknown`.
+
+## Ending a cycle or local run (`POST /ingest/runs`)
+
+fbmcp-w calls this once at the end of every cycle and `fbmcp run` run, with the agent token (`IngestService.IngestRunAsync`):
+
+```json
+{"run_id":"<ulid>","instance":"<agent id>","workflow":"<id>","status":"succeeded|failed|cancelled",
+ "started_at":"<ISO UTC>","finished_at":"<ISO UTC>","error":"<optional text>",
+ "stats":{"files":0,"filesFailed":0,"records":0,"bytes":0,"rows":0,"rejected":0,"durationMs":0,"rowsPerSec":0}}
+```
+
+- The run is created when its rows have not arrived yet (`cycle` with an optional `cycle_id`, else `local`), so the call may come before or after the rows.
+- It sets `status`, `first_event_at = started_at`, `last_event_at` and `finished_at = finished_at`, and `runs.result = {status, stats, error}` (`error` only when sent), the shape of a work run's `run.result`.
+- Sending it again stores the same values. A run with `origin = work` is never changed: it finishes through `run.result`, and the call answers 204.
+- 204 stored or already stored, 400 for a malformed body (bad status or time, non-numeric stats), 403 when the run belongs to another agent or the workflow is not one the agent registered.
 
 ## Events (`POST /runs/{runId}/events`)
 
@@ -46,6 +61,8 @@ Example batch:
 
 - `GET /api/v1/runs`: paged, filtered by workflow, agent, origin, cycle or work id, newest first.
 - `GET /api/v1/runs/{runId}`: the run with its `result`.
+
+The portal reads `status`, `firstEventAt` (Started), `finishedAt` (Took = `finishedAt - firstEventAt`) and `rowCount` from each run in the list, and `result.stats` (`rows`, `rowsPerSec`, `durationMs`, ...) and `result.error` from the run's detail, for every origin.
 - `GET /api/v1/runs/{runId}/events?afterSeq=&limit=`: events in seq order (limit 1 to 5000).
 - `GET /api/v1/stream/runs/{runId}`: the same events live ([live-updates.md](live-updates.md)).
 

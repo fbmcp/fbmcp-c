@@ -31,7 +31,7 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 | `rule` | ruleOutcomes, ruleDurations, required | The rule's name, as `GET /rules` lists it ([rules.md](rules.md)) |
 | `agg` | attribute, measures | attribute: `avg` (default), `min`, `max` or `last`. measures: `avg` (default), `n`, `sum`, `min`, `max`, `median` or `p90`; without `measure` only `n` (the default) |
 | `measure` | measures, measureSpread (required) | A `measure` field of the workflow's dataset ([measures.md](measures.md)). Left out of `measures`: the row count |
-| `dimension` | measures, measureSpread | A `dimension` field, or `@source`. Left out: every row together |
+| `dimension` | measures, measureSpread | A `dimension` field, the dataset's `subject.field`, or `@source`. Left out: every row together |
 | `value` | measureSpread, required with `dimension` | The dimension value whose spread is drawn |
 | `text` | timeline, attribute | Text the raw line contains |
 | `chart` | all but status kinds | How to draw the data; leave it out for the kind's usual chart. See "Charts" |
@@ -85,7 +85,7 @@ may read. The folder is the owner's: a user with edit access cannot change it, a
 | `ruleOutcomes` | `bar` (stacked columns, one color per outcome), `line`, `area`, `pie`, `donut`, `heatmap`, `table` |
 | `ruleDurations` | `line`, `area`, `bar`, `table` (percentiles do not add up, so no pie, donut, histogram or heatmap) |
 | `workflows` | `heatmap` (each row against its own usual; no other chart reads that way) |
-| `measures` | `bar` (a ranked list), `table`, and `pie` and `donut` only for the row count, `n` or `sum` (averages, extremes and percentiles do not add up) |
+| `measures` | `bar` (a ranked list), `spread` (each value's agg as a dot on a bar from its p10 to its p90; needs a `measure` and an agg other than `n` and `sum`), `table`, and `pie` and `donut` only for the row count, `n` or `sum` (averages, extremes and percentiles do not add up) |
 | `measureSpread` | `histogram` (value bands), `table` (count, mean, extremes and percentiles) |
 
 - `pie` and `donut` show each series' sum over the range (or each row of a ranking) as a share.

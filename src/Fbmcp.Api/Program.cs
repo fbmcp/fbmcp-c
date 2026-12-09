@@ -88,6 +88,8 @@ s.AddScoped<Fbmcp.Api.Core.Reports.ReportQueries>();
 s.AddScoped<Fbmcp.Api.Core.Reports.ReportService>();
 s.AddScoped<CategoryQueries>();
 s.AddScoped<Fbmcp.Api.Core.Measures.MeasureQueries>();
+s.AddScoped<Fbmcp.Api.Core.Measures.MeasureChanges>();
+s.AddScoped<Fbmcp.Api.Core.Measures.SubjectJoin>();
 s.AddScoped<Fbmcp.Api.Core.Configs.Datasets>();
 s.AddScoped<Fbmcp.Api.Core.Rules.RuleQueries>();
 s.AddScoped<RowHistogramService>();

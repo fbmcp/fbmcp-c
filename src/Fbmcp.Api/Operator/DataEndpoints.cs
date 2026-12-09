@@ -46,6 +46,8 @@ internal static class DataEndpoints
         RouteGroupBuilder measures = api.MapGroup("/measures").WithTags("Measures").RequireAuthorization(Policies.Viewer);
         measures.MapGet("", Measures).WithName("listMeasureTotals");
         measures.MapGet("/distribution", MeasureDistribution).WithName("getMeasureDistribution");
+        measures.MapGet("/changes", MeasureChangesOf).WithName("listMeasureChanges");
+        measures.MapPost("/join", JoinMeasures).WithName("joinMeasures");
 
         RouteGroupBuilder rules = api.MapGroup("/rules").WithTags("Rules").RequireAuthorization(Policies.Viewer);
         rules.MapGet("", ListRules).WithName("listRules");
@@ -323,7 +325,7 @@ internal static class DataEndpoints
         string sort = q.Sort is { Length: > 0 } s ? s : "n";
         MeasurePage page = await measures.TopAsync(ToFilter(q), sort, q.Desc ?? sort != "value", q.P, q.Size, ct);
         return TypedResults.Ok(new PageOf<MeasureTotalDto>([.. page.Items.Select(t =>
-            new MeasureTotalDto(t.Value, t.N, t.Invalid, t.Sum, t.Mean, t.Min, t.Max, t.P50, t.P90, t.Runs))], q.P, q.Size, page.Total));
+            new MeasureTotalDto(t.Value, t.N, t.Invalid, t.Sum, t.Mean, t.Min, t.Max, t.P10, t.P50, t.P90, t.Runs))], q.P, q.Size, page.Total));
     }
 
     /// <summary>The spread of a measure over the rows of one dimension value; 404 when it has none.</summary>
@@ -339,6 +341,67 @@ internal static class DataEndpoints
         return TypedResults.Ok(new MeasureDistributionDto(d.N, d.Invalid, d.Sum, d.Mean, d.Min, d.Max, d.Exact,
             d.Quantiles["p10"], d.Quantiles["p25"], d.Quantiles["p50"], d.Quantiles["p75"], d.Quantiles["p90"],
             [.. d.Points.Select(p => new MeasurePointDto(p.Value, p.Count))]));
+    }
+
+    /// <summary>
+    /// What changed between a snapshot workflow's current export and the one it replaced, the largest relative changes
+    /// first (docs/features/measures.md). Empty items without an earlier export.
+    /// </summary>
+    private static async Task<Results<Ok<MeasureChangesDto>, ValidationProblem>> MeasureChangesOf(
+        string? workflow, long? minRows, int? limit, MeasureChanges changes, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrEmpty(workflow) || workflow.Contains(',')) errors["workflow"] = ["one workflow id"];
+        if (minRows is < 1) errors["minRows"] = ["1 or more"];
+        if (limit is < 1 or > 100) errors["limit"] = ["1-100"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        MeasureChangeList list = await changes.ListAsync(workflow!, minRows ?? 10, limit ?? 20, ct);
+        static ExportSideDto? Side(ExportSide? s) => s is null ? null : new ExportSideDto(s.RunId, s.At, s.Rows);
+        return TypedResults.Ok(new MeasureChangesDto(Side(list.Previous), Side(list.Current), [.. list.Items.Select(i =>
+            new MeasureChangeDto(i.Dimension, i.Value, i.Measure, i.BeforeN, i.BeforeMean, i.AfterN, i.AfterMean, i.Score))]));
+    }
+
+    /// <summary>
+    /// Workflows side by side by their dataset subject (docs/features/measures.md): one row per subject, one value per
+    /// column, null where the subject has no rows. Read-only; a POST because the columns are a list.
+    /// </summary>
+    private static async Task<Results<Ok<JoinDto>, ValidationProblem>> JoinMeasures(JoinRequest q, SubjectJoin join, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var columns = new List<JoinColumn>();
+        if (q.Columns is not { Count: > 0 } || q.Columns.Count > SubjectJoin.MaxColumns) errors["columns"] = [$"1-{SubjectJoin.MaxColumns} columns"];
+        foreach (JoinColumnRequest c in q.Columns ?? [])
+        {
+            JoinKind? kind = SubjectJoin.KindOf(c.Kind);
+            if (string.IsNullOrEmpty(c.Workflow) || c.Workflow.Contains(',')) errors["columns"] = ["each column needs one workflow id"];
+            else if (kind is null) errors["columns"] = [$"kind: {string.Join(", ", SubjectJoin.Kinds)}"];
+            else if (kind != JoinKind.Count && string.IsNullOrEmpty(c.Field)) errors["columns"] = ["each column but count needs a field"];
+            else columns.Add(new JoinColumn(c.Name is { Length: > 0 } n ? n : $"{c.Workflow}.{c.Kind}{(kind == JoinKind.Count ? "" : "." + c.Field)}",
+                c.Workflow, kind.Value, kind == JoinKind.Count ? "" : c.Field!));
+        }
+        if (errors.Count == 0 && columns.Select(c => c.Name).Distinct(StringComparer.Ordinal).Count() != columns.Count) errors["columns"] = ["names must be unique"];
+        int sort = -1;
+        if (q.Sort is { Length: > 0 } sortName && sortName != "subject" && (sort = columns.FindIndex(c => c.Name == sortName)) < 0 && errors.Count == 0)
+        {
+            errors["sort"] = ["subject or a column name"];
+        }
+        int page = q.Page ?? 1, size = q.PageSize ?? 100;
+        if (page < 1) errors["page"] = ["1 or more"];
+        if (size is < 1 or > 500) errors["pageSize"] = ["1-500"];
+        if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        try
+        {
+            JoinPage result = await join.JoinAsync(columns, q.From, q.To, sort, q.Desc ?? false, page, size, ct);
+            return TypedResults.Ok(new JoinDto(result.SubjectField,
+                [.. columns.Select(c => new JoinColumnDto(c.Name, c.Workflow, c.Kind.ToString().ToLowerInvariant(), c.Field))],
+                [.. result.Items.Select(r => new JoinRowDto(r.Subject, columns.Select((c, i) => (c.Name, r.Values[i])).ToDictionary(x => x.Name, x => x.Item2)))],
+                page, size, result.Total, result.Matched, [.. result.Workflows.Select(w => new JoinWorkflowDto(w.Workflow, w.Subjects, w.Missing))]));
+        }
+        catch (JoinRefused refused)
+        {
+            return TypedResults.ValidationProblem(refused.Errors);
+        }
     }
 
     private static MeasureFilter ToFilter(MeasureQuery q) =>

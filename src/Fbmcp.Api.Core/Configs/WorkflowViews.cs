@@ -28,6 +28,12 @@ internal static class WorkflowViews
         Dictionary<string, string> roles = dataset["fields"] is JsonObject fields
             ? fields.Where(f => f.Value is JsonValue v && v.TryGetValue(out string? _)).ToDictionary(f => f.Key, f => f.Value!.GetValue<string>(), StringComparer.Ordinal)
             : new(StringComparer.Ordinal);
+        // fbmcp-w adds up the subject field like a dimension (datasets.md), so a view may rank subjects.
+        if (dataset["subject"]?["field"] is JsonValue sf && sf.TryGetValue(out string? subject) && subject.Length > 0
+            && roles.GetValueOrDefault(subject) != Datasets.PersonalRole)
+        {
+            roles[subject] = "dimension";
+        }
         for (int i = 0; i < views.Count; i++)
         {
             string prefix = $"dataset.views[{i}].";
@@ -63,7 +69,7 @@ internal static class WorkflowViews
         string? Role(string field) => roles.GetValueOrDefault(field);
         if (v.Measure is { Length: > 0 } m && Role(m) != "measure") Error("measure", $"'{m}' is not a measure field of this dataset");
         if (v.Dimension is { Length: > 0 } d && d != "@source" && Role(d) != "dimension")
-            Error("dimension", $"'{d}' is not a dimension field of this dataset (or @source)");
+            Error("dimension", $"'{d}' is not a dimension field of this dataset, its subject, or @source");
         if (v.Attr is { } a && Role(a) == Datasets.PersonalRole) Error("attr", $"'{a}' is personal; it is never charted");
     }
 }

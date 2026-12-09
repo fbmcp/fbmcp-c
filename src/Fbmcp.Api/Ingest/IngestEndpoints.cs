@@ -35,6 +35,7 @@ internal static class IngestEndpoints
         g.MapPost("/measures", Measures).WithName("ingestMeasures");
         g.MapPost("/rules", Rules).WithName("ingestRules");
         g.MapPost("/segments", Segments).WithName("ingestSegments").Accepts<byte[]>(SegmentFormat.MediaType);
+        g.MapPost("/runs", RunEnd).WithName("ingestRuns");
         g.MapPost("/snapshots", EndSnapshot).WithName("ingestSnapshots");
     }
 
@@ -93,6 +94,11 @@ internal static class IngestEndpoints
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Measures(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
         Answer(await ingest.IngestMeasuresAsync(Claims.AgentOf(user), body, ct));
+
+    /// <summary>How a cycle or local run ended (docs/features/runs.md): its status, times and statistics.</summary>
+    private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> RunEnd(
+        [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
+        Answer(await ingest.IngestRunAsync(Claims.AgentOf(user), body, ct));
 
     /// <summary>Rule summary rows from fbmcp-w's rule summary reporter (docs/features/rules.md).</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rules(

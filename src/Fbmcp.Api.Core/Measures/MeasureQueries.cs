@@ -16,7 +16,7 @@ internal sealed record MeasureFilter(string Workflow, string Dimension, string M
 
 /// <summary>A measure over the rows of one dimension value. Mean and quantiles are null without numbers.</summary>
 internal sealed record MeasureTotal(
-    string Value, long N, long Invalid, double Sum, double? Mean, double? Min, double? Max, double? P50, double? P90, int Runs);
+    string Value, long N, long Invalid, double Sum, double? Mean, double? Min, double? Max, double? P10, double? P50, double? P90, int Runs);
 
 internal sealed record MeasurePage(IReadOnlyList<MeasureTotal> Items, int Total);
 
@@ -79,7 +79,7 @@ internal sealed class MeasureQueries(FbmcpDbContext db, Datasets datasets)
         {
             MeasureSketch? s = sketches.GetValueOrDefault(r.Value);
             return new MeasureTotal(r.Value, r.N, r.Invalid, r.Sum, r.N > 0 && f.Measure.Length > 0 ? r.Sum / r.N : null,
-                r.Min, r.Max, s?.Quantile(0.5), s?.Quantile(0.9), r.Runs);
+                r.Min, r.Max, s?.Quantile(0.1), s?.Quantile(0.5), s?.Quantile(0.9), r.Runs);
         })], total);
     }
 
@@ -109,7 +109,7 @@ internal sealed class MeasureQueries(FbmcpDbContext db, Datasets datasets)
             GROUP BY m.value
             """).ToListAsync(ct);
         return new MeasurePage([.. rows.Select(r => new MeasureTotal(r.Value, r.N, r.Invalid, r.Sum,
-            r.N > 0 && f.Measure.Length > 0 ? r.Sum / r.N : null, r.Min, r.Max, null, null, r.Runs))], rows.Count);
+            r.N > 0 && f.Measure.Length > 0 ? r.Sum / r.N : null, r.Min, r.Max, null, null, null, r.Runs))], rows.Count);
     }
 
     private async Task<Dictionary<string, MeasureSketch>> SketchesAsync(MeasureFilter f, string[] values, CancellationToken ct)

@@ -23,6 +23,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<RunSummary> RunSummaries => Set<RunSummary>();
     public DbSet<RunCategory> RunCategories => Set<RunCategory>();
     public DbSet<RunMeasure> RunMeasures => Set<RunMeasure>();
+    public DbSet<SnapshotDigest> SnapshotDigests => Set<SnapshotDigest>();
     public DbSet<RunRuleSummary> RunRuleSummaries => Set<RunRuleSummary>();
     public DbSet<IngestRequest> IngestRequests => Set<IngestRequest>();
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
@@ -182,6 +183,17 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Sketch).HasColumnType("jsonb");
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.Workflow, x.Dimension, x.Measure, x.Value });
+        });
+
+        modelBuilder.Entity<SnapshotDigest>(e =>
+        {
+            e.ToTable("snapshot_digests");
+            e.HasKey(x => new { x.Workflow, x.Dimension, x.Value, x.Measure });
+            e.Property(x => x.Workflow).HasMaxLength(64);
+            e.Property(x => x.Dimension).HasMaxLength(128);
+            e.Property(x => x.Value).HasMaxLength(512);
+            e.Property(x => x.Measure).HasMaxLength(128);
+            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
         });
 
         modelBuilder.Entity<RunCategory>(e =>

@@ -304,6 +304,26 @@ public sealed class RunMeasure
     public DateTimeOffset ReceivedAt { get; set; }
 }
 
+/// <summary>
+/// What the last export of a snapshot workflow held, kept when a newer export replaced it (docs/features/datasets.md):
+/// per dimension value and measure, the rows and the sum, over every day. Dimension, value and measure "" is every row.
+/// Only the newest replaced export is kept per workflow, so "since the last export" can be told without its rows.
+/// </summary>
+public sealed class SnapshotDigest
+{
+    public string Workflow { get; set; } = "";
+    public string Dimension { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string Measure { get; set; } = "";
+
+    /// <summary>The replaced run, and when it had committed.</summary>
+    public string RunId { get; set; } = "";
+    public DateTimeOffset RunAt { get; set; }
+
+    public long N { get; set; }
+    public double Sum { get; set; }
+}
+
 public static class CategorySources
 {
     public const string Result = "result";

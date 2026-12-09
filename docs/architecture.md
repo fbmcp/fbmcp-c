@@ -15,7 +15,7 @@ flowchart LR
   kc["Keycloak"]
   subgraph host["fbmcp-c host (src/Fbmcp.Api)"]
     agentapi["Agent API<br/>/workflows, /agents, /work,<br/>/runs, /audit"]
-    ingest["Ingest API<br/>/ingest/rows, summaries,<br/>categories, measures, rules,<br/>segments, snapshots"]
+    ingest["Ingest API<br/>/ingest/rows, summaries,<br/>categories, measures, rules,<br/>segments, snapshots, runs"]
     op["Operator API /api/v1<br/>+ SSE /api/v1/stream"]
     files["Portal files<br/>(Portal:Path, optional)"]
   end
@@ -142,7 +142,7 @@ flowchart LR
   `Operator`, `Admin`, `src/Fbmcp.Api/Program.cs:108`), CORS for `/api/v1` only, health checks, OpenAPI, license
   enforcement, and the optional portal files (`src/Fbmcp.Api/Program.cs:133`).
 - `Agents/` maps the nine contract calls on their exact paths (`src/Fbmcp.Api/Agents/AgentEndpoints.cs:36`).
-- `Ingest/` maps `/ingest/rows`, `/ingest/summaries`, `/ingest/categories`, `/ingest/measures`, `/ingest/rules`, `/ingest/segments` and `/ingest/snapshots`
+- `Ingest/` maps `/ingest/rows`, `/ingest/summaries`, `/ingest/categories`, `/ingest/measures`, `/ingest/rules`, `/ingest/segments`, `/ingest/snapshots` and `/ingest/runs`
   (`src/Fbmcp.Api/Ingest/IngestEndpoints.cs:32`).
 - `Operator/` maps `/api/v1/...` (`src/Fbmcp.Api/Program.cs:155`): workflows and work, runs, rows, summaries,
   categories and rules, agents, credentials, audit, activity, dashboards, workflow groups, usage, the sandbox and the
@@ -163,7 +163,7 @@ flowchart LR
 | `Agents/` | Registration with the session rule; agent tokens and credentials ([features/auth.md](features/auth.md)). |
 | `Work/` | Work items, long-poll, claim, lease renewal, expiry ([features/work-and-leases.md](features/work-and-leases.md)). |
 | `Runs/` | Run events, `run.result`, summary, category and rule summary rows, snapshot commits ([features/runs.md](features/runs.md)). |
-| `Measures/` | Dataset measures: the value sketch, ingest rows and their queries ([features/measures.md](features/measures.md)). |
+| `Measures/` | Dataset measures: the value sketch, ingest rows, their queries, what changed since the last export (`MeasureChanges.cs`, from `snapshot_digests`), and workflows joined by subject (`SubjectJoin.cs`) ([features/measures.md](features/measures.md)). |
 | `Ingest/` | Rows, summaries, categories and rules from agents ([features/ingest.md](features/ingest.md)). |
 | `Segments/` | The segment format, its builder, the source and partition catalog, the COPY writer ([segment-format.md](segment-format.md)). |
 | `Rules/` | The duration sketch, rule summary input, rule queries ([features/rules.md](features/rules.md)). |

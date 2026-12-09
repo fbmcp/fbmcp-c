@@ -126,6 +126,10 @@ internal sealed class Snapshots(FbmcpDbContext db, SegmentCatalog catalog, Datas
                 && (r.Snapshot == null || r.Snapshot == SnapshotStates.Committed))
             .ToListAsync(ct);
 #pragma warning restore CA1309
+        if (older.Where(r => r.Snapshot == SnapshotStates.Committed).MaxBy(r => r.RunId, StringComparer.Ordinal) is { } replaced)
+        {
+            await KeepDigestAsync(replaced, ct);
+        }
         await DeleteDataAsync([.. older.Select(r => r.RunId)], ct);
         foreach (Run r in older)
         {
@@ -136,6 +140,26 @@ internal sealed class Snapshots(FbmcpDbContext db, SegmentCatalog catalog, Datas
         run.SnapshotAt = now;
         await db.SaveChangesAsync(ct);
         return new IngestResult(IngestOutcome.Stored, (int)Math.Min(int.MaxValue, run.RowCount));
+    }
+
+    /// <summary>
+    /// Keeps what the replaced export held, before its data goes: its measures added up over the days, and its row
+    /// count. The workflow's earlier digest is replaced; no rows and no sketches are kept.
+    /// </summary>
+    private async Task KeepDigestAsync(Run replaced, CancellationToken ct)
+    {
+        DateTimeOffset at = replaced.SnapshotAt ?? replaced.CreatedAt;
+        // Two statements: within one, the insert would not see the delete and would clash on the same keys.
+        await db.Database.ExecuteSqlAsync($"DELETE FROM snapshot_digests WHERE workflow = {replaced.WorkflowId}", ct);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO snapshot_digests (workflow, dimension, value, measure, run_id, run_at, n, sum)
+            SELECT {replaced.WorkflowId}, m.dimension, m.value, m.measure, {replaced.RunId}, {at}, sum(m.n)::bigint, sum(m.sum)::float8
+            FROM run_measures m
+            WHERE m.run_id = {replaced.RunId} AND NOT (m.dimension = '' AND m.value = '' AND m.measure = '')
+            GROUP BY m.dimension, m.value, m.measure
+            UNION ALL
+            SELECT {replaced.WorkflowId}, '', '', '', {replaced.RunId}, {at}, {replaced.RowCount}, 0
+            """, ct);
     }
 
     /// <summary>

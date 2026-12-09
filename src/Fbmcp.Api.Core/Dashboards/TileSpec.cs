@@ -94,6 +94,9 @@ internal enum TileChart
     /// <summary>A pie with a hole.</summary>
     [JsonStringEnumMemberName("donut")] Donut,
 
+    /// <summary>Measures only: each dimension value's average (or agg) as a dot, on a bar from its p10 to its p90.</summary>
+    [JsonStringEnumMemberName("spread")] Spread,
+
     /// <summary>How the values spread: how many buckets (or rows) fall in each value band.</summary>
     [JsonStringEnumMemberName("histogram")] Histogram,
 
@@ -354,6 +357,12 @@ internal static partial class TileSpecs
             // Averages, extremes and percentiles do not add up, so they have no share of a whole.
             Error("chart", "pie and donut need values that add up: the row count, or agg n or sum");
         }
+        else if (s is { Kind: TileKind.Measures, Chart: TileChart.Spread }
+                 && (string.IsNullOrEmpty(s.Measure) || s.Agg is TileAgg.N or TileAgg.Sum))
+        {
+            // A spread is of one measure's values; a count or a total has none.
+            Error("chart", "spread needs a measure and an agg that is a value of it: avg, median, min, max or p90");
+        }
 
         return s with
         {
@@ -420,7 +429,7 @@ internal static partial class TileSpecs
         // Each row against its own usual: a grid of cells is the only way that reads.
         TileKind.Workflows => [TileChart.Heatmap],
         // A ranking of dimension values; pie and donut only when the values add up (checked with agg).
-        TileKind.Measures => [TileChart.Bar, TileChart.Table, TileChart.Pie, TileChart.Donut],
+        TileKind.Measures => [TileChart.Bar, TileChart.Spread, TileChart.Table, TileChart.Pie, TileChart.Donut],
         // One spread: value bands, or its percentiles as a table.
         TileKind.MeasureSpread => [TileChart.Histogram, TileChart.Table],
         TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Note => [],

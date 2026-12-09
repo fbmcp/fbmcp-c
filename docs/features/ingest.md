@@ -10,6 +10,7 @@ The agent contract carries no rows. Matched rows, summary rows, category counts,
 | `POST /ingest/categories` | `{"request": n, "rows": [ ... ]}` | fbmcp-w's own category reporter |
 | `POST /ingest/measures` | `{"request": n, "rows": [ ... ]}` | fbmcp-w, for a dataset's measures; groups sent again add up ([measures.md](measures.md)) |
 | `POST /ingest/rules` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter, as a rule `summaryReporters` entry |
+| `POST /ingest/runs` | `{"run_id", "instance", "workflow", "status", "started_at", "finished_at", "error", "stats"}` | fbmcp-w, at the end of every cycle or local run ([runs.md](runs.md#ending-a-cycle-or-local-run-post-ingestruns)) |
 | `POST /ingest/snapshots` | `{"run_id", "instance", "workflow", "outcome": "commit"\|"abort", "rows"}` | fbmcp-w, at the end of a snapshot workflow's run ([datasets.md](datasets.md#snapshots)) |
 
 Every call answers 204 when stored or already stored, 400 when malformed, and 403 when a row belongs to another agent or the run belongs to another agent. Bodies may be gzip-compressed (`Content-Encoding`); the limit is 32 MB.

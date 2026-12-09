@@ -25,12 +25,15 @@ public class ViewTests
         Assert.Equal((TileAgg.Avg, 10), (s!.Agg, s.Limit));
         Assert.Equal(TileAgg.N, Tile("""{"kind":"measures","title":"Rows","workflow":"g","dimension":"@source","chart":"donut"}""").Spec!.Agg);
         Assert.Empty(Tile("""{"kind":"measureSpread","title":"S","workflow":"g","measure":"grade","dimension":"subject","value":"Math","range":"last_7d"}""").Errors);
+        Assert.Empty(Tile("""{"kind":"measures","title":"G","workflow":"g","measure":"grade","dimension":"subject","chart":"spread"}""").Errors);
     }
 
     [Theory]
     [InlineData("""{"kind":"measures","title":"t","measure":"grade"}""", "workflow")]
     [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","chart":"pie"}""", "chart")]
     [InlineData("""{"kind":"measures","title":"t","workflow":"g","agg":"avg"}""", "agg")]
+    [InlineData("""{"kind":"measures","title":"t","workflow":"g","dimension":"subject","chart":"spread"}""", "chart")]
+    [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","agg":"sum","chart":"spread"}""", "chart")]
     [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","agg":"last"}""", "agg")]
     [InlineData("""{"kind":"measures","title":"t","workflow":"g","terminal":"T1"}""", "terminal")]
     [InlineData("""{"kind":"measures","title":"t","workflows":["a","b"]}""", "workflows")]
@@ -51,7 +54,8 @@ public class ViewTests
     {
         var config = JsonNode.Parse("""
             {"schemaVersion":4,"id":"grades","dataset":{"shape":"measurements",
-             "fields":{"grade":"measure","subject":"dimension","name":"personal","temp":"personal"}}}
+             "fields":{"grade":"measure","subject":"dimension","name":"personal","temp":"personal","student_id":"id"},
+             "subject":{"field":"student_id","label":"Student"}}}
             """)!.AsObject();
         config["dataset"]!["views"] = JsonNode.Parse(views);
         var errors = new List<string>();
@@ -62,6 +66,7 @@ public class ViewTests
     [Fact]
     public void Good_views_pass()
     {
+        Assert.Empty(Views("""[{"kind":"measures","title":"Students by grade","measure":"grade","dimension":"student_id","chart":"spread"}]"""));
         Assert.Empty(Views("""
             [{"kind":"measures","title":"Average grade per subject","measure":"grade","dimension":"subject","chart":"bar"},
              {"kind":"measureSpread","title":"Grades","measure":"grade"},

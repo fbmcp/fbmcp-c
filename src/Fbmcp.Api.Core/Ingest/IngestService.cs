@@ -247,6 +247,62 @@ internal sealed class IngestService(
         return new IngestResult(IngestOutcome.Stored, batch.Rows.Count);
     }
 
+    private static readonly string[] FinalStatuses = ["succeeded", "failed", "cancelled"];
+
+    /// <summary>
+    /// /ingest/runs: how a cycle or local run ended (docs/features/runs.md). Creates the run when its rows have not
+    /// arrived yet, otherwise updates it; the same call again changes nothing. A run that came from remote work is
+    /// finished by its run.result and is left alone.
+    /// </summary>
+    public async Task<IngestResult> IngestRunAsync(string agentId, JsonObject body, CancellationToken ct)
+    {
+        gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
+        entitlements?.RequireEntitlement("ingest.pipeline.enabled");
+        string? runId = JsonValues.String(body["run_id"]);
+        string? instance = JsonValues.String(body["instance"]);
+        if (instance is not null && instance != agentId)
+        {
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run's instance is not this agent");
+        }
+        string? status = JsonValues.String(body["status"]);
+        string workflow = JsonValues.String(body["workflow"]) ?? "";
+        DateTimeOffset? started = JsonValues.Time(body["started_at"]);
+        DateTimeOffset? finished = JsonValues.Time(body["finished_at"]);
+        string cycleId = JsonValues.String(body["cycle_id"]) ?? "";
+        if (!Ids.IsUlid(runId) || instance is null || workflow.Length == 0 || status is null || !FinalStatuses.Contains(status)
+            || started is null || finished is null || body["stats"] is not (null or JsonObject)
+            || body["stats"] is JsonObject stats && stats.Any(p => p.Value is not JsonValue v || v.GetValueKind() != JsonValueKind.Number))
+        {
+            return new IngestResult(IngestOutcome.Invalid,
+                Error: "the body needs run_id (a ULID), instance, workflow, status (succeeded, failed or cancelled), started_at, finished_at, and numeric stats");
+        }
+        var result = new JsonObject { ["status"] = status, ["stats"] = (body["stats"] as JsonObject)?.DeepClone() ?? new JsonObject() };
+        if (JsonValues.String(body["error"]) is { Length: > 0 } error)
+        {
+            result["error"] = error;
+        }
+        DateTimeOffset now = time.GetUtcNow();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        Run? run = await EnsureRunAsync(
+            new Batch(0, runId!, [], workflow, null, "", cycleId), agentId, now, ct);
+        if (run is null)
+        {
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
+        }
+        if (run.Origin == RunOrigins.Work)
+        {
+            return new IngestResult(IngestOutcome.Duplicate);
+        }
+        run.Status = status;
+        run.FirstEventAt = started;
+        run.LastEventAt = finished;
+        run.FinishedAt = finished;
+        run.Result = result.ToJsonString();
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new IngestResult(IngestOutcome.Stored);
+    }
+
     /// <summary>/ingest/categories: matched rows per category value and day, from fbmcp-w's own reporter (docs/features/categories.md).</summary>
     public async Task<IngestResult> IngestCategoriesAsync(string agentId, JsonObject body, CancellationToken ct)
     {
