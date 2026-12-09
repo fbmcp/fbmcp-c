@@ -118,8 +118,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         // Categories, all workflows together.
         ReportThresholds setThresholds = r.Workflows.Count == 1 && workflows.TryGetValue(r.Workflows[0], out Workflow? only)
             ? ReportThresholds.Parse(only.Thresholds) : ReportThresholds.Defaults;
-        IReadOnlyList<CategoryTotal> prevCategories = await categories.TopAsync(new CategoryFilter(null, wf, null, prevFrom, prevTo), CategoryQueries.MaxTop, ct);
-        IReadOnlyList<ReportCategory> topCategories = await CategoriesAsync(wf, from, to, r.Top, dataDays, prevCategories, prevDataDays, ct);
+        IReadOnlyList<ReportCategory> topCategories = await CategoriesAsync(wf, from, to, r.Top, dataDays, prevFrom, prevTo, prevDataDays, ct);
 
         // Issues.
         var issues = new List<ReportIssue>();
@@ -214,7 +213,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
                 finer is { } fu ? Unit(fu) : null, parts, worstDay,
                 [.. worstTerminals.Where(t => t.Terminal is not null && t.Matched > 0).OrderByDescending(t => t.Matched)
                     .ThenBy(t => t.Terminal, StringComparer.Ordinal).Take(r.Top).Select(t => TerminalRow(t, worstDivisor))],
-                await CategoriesAsync(wf, wFrom, wTo, r.Top, worstDivisor, prevCategories, prevDataDays, ct),
+                await CategoriesAsync(wf, wFrom, wTo, r.Top, worstDivisor, prevFrom, prevTo, prevDataDays, ct),
                 worst.Start == worst.End);
         }
 
@@ -250,15 +249,15 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         ]));
 
         // One category name only (the one of the top value): a match counts once per category name, so stacking
-        // several names would show several times the real number of matches.
+        // several names would show several times the real number of matches. The top values only, none folded together.
         string? catName = topCategories.Count > 0 ? topCategories[0].Name : null;
         IReadOnlyList<CategorySeries> catDays = catName is null ? []
             : await categories.TotalsAsync(new CategoryFilter(null, wf, catName, from, to), true, CategorySeries, ct);
         if (catDays.Count > 0)
         {
             charts.Add(new ReportChart("categories-over-time", "stacked", $"Top {catName} values per {unit}", "matches", null, x,
-                [.. catDays.Where(c => c.Day is not null).GroupBy(c => c.Value is null ? "other" : $"{c.Name}: {c.Value}")
-                    .OrderByDescending(g => g.Key != "other").ThenByDescending(g => g.Sum(c => c.Matched)).ThenBy(g => g.Key, StringComparer.Ordinal)
+                [.. catDays.Where(c => c.Day is not null).GroupBy(c => $"{c.Name}: {c.Value}")
+                    .OrderByDescending(g => g.Sum(c => c.Matched)).ThenBy(g => g.Key, StringComparer.Ordinal)
                     .Select(g =>
                     {
                         Dictionary<DateOnly, long> byDay = g.GroupBy(c => c.Day!.Value).ToDictionary(d => d.Key, d => d.Sum(c => c.Matched));
@@ -311,9 +310,14 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
          new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.Zero));
 
     private async Task<IReadOnlyList<ReportCategory>> CategoriesAsync(
-        string wf, DateTimeOffset from, DateTimeOffset to, int top, int days, IReadOnlyList<CategoryTotal> prev, int prevDays, CancellationToken ct)
+        string wf, DateTimeOffset from, DateTimeOffset to, int top, int days, DateTimeOffset prevFrom, DateTimeOffset prevTo, int prevDays,
+        CancellationToken ct)
     {
-        IReadOnlyList<CategoryTotal> now = await categories.TopAsync(new CategoryFilter(null, wf, null, from, to), top, ct);
+        IReadOnlyList<CategoryTotal> now = (await categories.TopAsync(new CategoryFilter(null, wf, null, from, to), 1, top, ct)).Items;
+        // The comparison range is read for exactly these values, however far down its own ranking they are.
+        IReadOnlyList<CategoryTotal> prev = now.Count == 0 ? []
+            : (await categories.TopAsync(new CategoryFilter(null, wf, null, prevFrom, prevTo, Values: [.. now.Select(c => c.Value).Distinct(StringComparer.Ordinal)]),
+                1, 500, ct)).Items;
         // Ties in a fixed order, not the database collation's, so the plain-tools path gives the same list.
         return [.. now.OrderByDescending(c => c.Matched).ThenBy(c => c.Name, StringComparer.Ordinal).ThenBy(c => c.Value, StringComparer.Ordinal).Select(c =>
         {

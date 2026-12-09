@@ -8,11 +8,11 @@ A workflow's `categories` section lists one entry per category:
 
 ```jsonc
 "categories": [
-  { "name": "exception", "attr": "stacktrace", "regex": "^(?<v>[^\\n]+)", "fallback": "(none)", "maxLength": 128, "maxValues": 64 }
+  { "name": "exception", "attr": "stacktrace", "regex": "^(?<v>[^\\n]+)", "fallback": "(none)", "maxLength": 128 }
 ]
 ```
 
-fbmcp-w derives a value for every row it counts (a regex capture, the attribute as it is, or the `fallback`), caps it to `maxLength`, and counts how many rows got each value on each UTC day. Values past `maxValues` go into one `other` bucket. The portal shows the result per day and per value.
+fbmcp-w derives a value for every row it counts (a regex capture, the attribute as it is, or the `fallback`), caps it to `maxLength`, and counts how many rows got each value on each UTC day. A category keeps every distinct value: there is no cap and no `other` bucket, in fbmcp-w or here. The portal shows the result per day and per value.
 
 The same value is also written to the row as an attribute, so the rows behind a category can be listed with `GET /api/v1/rows?attrs={"exception":"..."}` ([row-queries.md](row-queries.md)).
 
@@ -37,8 +37,8 @@ A row needs a `name` and a non-empty `value`; otherwise the whole request is ref
 
 ## Reading (role `viewer`)
 
-- `GET /api/v1/categories`: the top category values over a range, most matches first. Filters: `runId`, `workflow` (one id, or several separated by commas: any of them), `name`, `from`, `to`, `max` (1-100, default 20).
-- `GET /api/v1/categories/totals?by=day`: `matched` added up per value, per day, or both. `maxSeries` (1-20, default 8) is the most values that get their own series; everything else is added up into one `other` row with a null `name` and `value` (`CategoryQueries.cs:53`).
+- `GET /api/v1/categories`: every category value over a range, most matches first, one page at a time (`page`, `pageSize` up to 500; the answer has `items`, `page`, `pageSize` and `total`). Filters: `runId`, `workflow` (one id, or several separated by commas: any of them), `name`, `from`, `to`, `search` (values that contain the text, case ignored) and `value` (repeat it for several).
+- `GET /api/v1/categories/totals?by=day`: `matched` added up per value, per day, or both. The values drawn are the ones named with `value` (at most 20), or else the top `maxSeries` (1-20, default 8). Values left out are not added up anywhere: every row has a real `name` and `value` (`CategoryQueries.TotalsAsync`).
 
 Time rules are the same as for summaries ([summaries.md](summaries.md)):
 

@@ -16,12 +16,19 @@ internal sealed record PageOf<T>(IReadOnlyList<T> Items, int Page, int PageSize,
 
 internal sealed record MeDto(string Id, string Name, IReadOnlyList<string> Roles);
 
-internal sealed record WorkflowDto(string Id, long LatestRevision, string? Description, DateTimeOffset UpdatedAt, JsonObject? Thresholds)
+/// <summary>A workflow; <see cref="Dataset"/> is the latest revision's dataset block (docs/features/datasets.md), null for plain events.</summary>
+internal sealed record WorkflowDto(string Id, long LatestRevision, string? Description, DateTimeOffset UpdatedAt, JsonObject? Thresholds,
+    JsonObject? Dataset, SnapshotDto? Snapshot)
 {
-    public static WorkflowDto From(Workflow w) => new(w.Id, w.LatestRevision, w.Description, w.UpdatedAt, ParseThresholds(w.Thresholds));
+    public static WorkflowDto From(Workflow w, JsonObject? dataset, Fbmcp.Api.Core.Configs.CommittedSnapshot? snapshot = null) =>
+        new(w.Id, w.LatestRevision, w.Description, w.UpdatedAt, ParseThresholds(w.Thresholds), dataset,
+            snapshot is null ? null : new SnapshotDto(snapshot.RunId, snapshot.At, snapshot.Rows));
 
     internal static JsonObject? ParseThresholds(string? json) => json is null ? null : JsonNode.Parse(json) as JsonObject;
 }
+
+/// <summary>A snapshot workflow's current data (docs/features/datasets.md): the committed run, when it committed, its rows.</summary>
+internal sealed record SnapshotDto(string RunId, DateTimeOffset At, long Rows);
 
 internal sealed record RevisionDto(
     string WorkflowId, long Revision, string ETag, JsonObject Config, string? Hash, string Source, string? AgentId,
@@ -87,11 +94,11 @@ internal record PageQuery
 internal sealed record RunDto(
     string RunId, string Origin, string? WorkId, string? CycleId, string AgentId, string WorkflowId, long? Revision,
     string? ConfigHash, string Status, long RowCount, long LastSeq, DateTimeOffset CreatedAt,
-    DateTimeOffset? FirstEventAt, DateTimeOffset? LastEventAt, DateTimeOffset? FinishedAt)
+    DateTimeOffset? FirstEventAt, DateTimeOffset? LastEventAt, DateTimeOffset? FinishedAt, string? Snapshot)
 {
     public static RunDto From(Run r) => new(
         r.RunId, r.Origin, r.WorkId, r.CycleId, r.AgentId, r.WorkflowId, r.Revision, r.ConfigHash, r.Status, r.RowCount,
-        r.LastSeq, r.CreatedAt, r.FirstEventAt, r.LastEventAt, r.FinishedAt);
+        r.LastSeq, r.CreatedAt, r.FirstEventAt, r.LastEventAt, r.FinishedAt, r.Snapshot);
 }
 
 internal sealed record RunDetailDto(RunDto Run, JsonObject? Result);
@@ -113,12 +120,24 @@ internal sealed record RunEventDto(long Seq, string Type, DateTimeOffset Time, J
 internal sealed record RowDto(
     long Id, DateTimeOffset ReceivedAt, string RunId, string Instance, string CycleId, string BackupDir, string Workflow,
     long? WorkflowRevision, string ConfigHash, string Terminal, string Archive, string InnerArchive, string File, long Line,
-    string Raw, DateTimeOffset? Ts, long? EventTs, string? EventDate, string? EventTime, JsonObject Attrs, string Rule)
+    string Raw, DateTimeOffset? Ts, long? EventTs, string? EventDate, string? EventTime, JsonObject Attrs, string Rule,
+    IReadOnlyList<string> Masked)
 {
-    public static RowDto From(ReportRow r) => new(
-        r.Id, r.ReceivedAt, r.RunId, r.Instance, r.CycleId, r.BackupDir, r.Workflow, r.WorkflowRevision, r.ConfigHash,
-        r.Terminal, r.Archive, r.InnerArchive, r.File, r.Line, r.Raw, r.Ts, r.EventTs, r.EventDate, r.EventTime,
-        JsonNode.Parse(r.Attrs) as JsonObject ?? [], r.Rule);
+    /// <summary>
+    /// The row as the caller may see it: the workflow's personal fields masked, unless <paramref name="personal"/>
+    /// is empty (no personal fields, or an admin). <see cref="Masked"/> names what was hidden ("raw": the whole line).
+    /// </summary>
+    public static RowDto From(ReportRow r, IReadOnlySet<string>? personal = null)
+    {
+        JsonObject attrs = JsonNode.Parse(r.Attrs) as JsonObject ?? [];
+        (JsonObject shownAttrs, string raw, IReadOnlyList<string> masked) = PersonalMask.Apply(attrs, r.Raw, personal ?? EmptySet);
+        return new(
+            r.Id, r.ReceivedAt, r.RunId, r.Instance, r.CycleId, r.BackupDir, r.Workflow, r.WorkflowRevision, r.ConfigHash,
+            r.Terminal, r.Archive, r.InnerArchive, r.File, r.Line, raw, r.Ts, r.EventTs, r.EventDate, r.EventTime,
+            shownAttrs, r.Rule, masked);
+    }
+
+    private static readonly HashSet<string> EmptySet = [];
 }
 
 internal record RowQuery : PageQuery
@@ -315,6 +334,49 @@ internal sealed record SummaryQuery : PageQuery
 
 internal sealed record SummaryTotalDto(string? Workflow, string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 
+/// <summary>One workflow's measure over one dimension (docs/features/measures.md).</summary>
+internal sealed record MeasureQuery : PageQuery
+{
+    /// <summary>The workflow (one id).</summary>
+    public string? Workflow { get; init; }
+
+    /// <summary>A dimension field of the dataset, "@source" for the row's source, or empty for every row.</summary>
+    public string? Dimension { get; init; }
+
+    /// <summary>A measure field of the dataset, or empty for the row count.</summary>
+    public string? Measure { get; init; }
+
+    /// <summary>First UTC day. With From or To, rows without a time are left out.</summary>
+    public DateOnly? From { get; init; }
+
+    /// <summary>The UTC day after the last.</summary>
+    public DateOnly? To { get; init; }
+
+    /// <summary>Only the values that contain this text, case ignored.</summary>
+    public string? Search { get; init; }
+
+    /// <summary>n (default), sum, mean, min, max or value.</summary>
+    public string? Sort { get; init; }
+
+    /// <summary>Largest first (the default, except for value).</summary>
+    public bool? Desc { get; init; }
+
+    /// <summary>For the distribution: the dimension value ("" with no dimension).</summary>
+    public string? Value { get; init; }
+}
+
+/// <summary>A measure over the rows of one dimension value. Mean and quantiles are null without numbers; for the row
+/// count (measure "") N is the number of rows.</summary>
+internal sealed record MeasureTotalDto(
+    string Value, long N, long Invalid, double Sum, double? Mean, double? Min, double? Max, double? P50, double? P90, int Runs);
+
+internal sealed record MeasurePointDto(double Value, long Count);
+
+/// <summary>The spread of a measure: exact values while there are at most 64 distinct ones, else 1% buckets.</summary>
+internal sealed record MeasureDistributionDto(
+    long N, long Invalid, double Sum, double? Mean, double? Min, double? Max, bool Exact,
+    double? P10, double? P25, double? P50, double? P75, double? P90, IReadOnlyList<MeasurePointDto> Points);
+
 internal sealed record CategoryQuery : PageQuery
 {
     public string? RunId { get; init; }
@@ -329,23 +391,26 @@ internal sealed record CategoryQuery : PageQuery
     /// <summary>Event time, exclusive. See <see cref="From"/>.</summary>
     public DateTimeOffset? To { get; init; }
 
-    /// <summary>For the ranking list: the most values (1-100, default 20).</summary>
-    public int? Max { get; init; }
+    /// <summary>Only the values that contain this text, case ignored.</summary>
+    public string? Search { get; init; }
 
-    /// <summary>For totals: the most series before the rest fold into "other" (1-20, default 8).</summary>
+    /// <summary>Only these values (repeat the parameter). For totals: the series to draw, at most 20.</summary>
+    public string[]? Value { get; init; }
+
+    /// <summary>For totals without <see cref="Value"/>: the top values to draw (1-20, default 8). The rest are left out, not added up.</summary>
     public int? MaxSeries { get; init; }
 
     /// <summary>For totals: "day" for one bucket per UTC day, or empty for one total per value.</summary>
     public string? By { get; init; }
 
-    public CategoryFilter ToFilter() => new(RunId, Workflow, Name, From, To);
+    public CategoryFilter ToFilter() => new(RunId, Workflow, Name, From, To, Search, Value);
 }
 
 /// <summary>One category value's totals, most matches first (the ranking panel).</summary>
 internal sealed record CategoryTotalDto(string Name, string Value, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 
 /// <summary>One category value's matches on one day; a null value is everything past the top series.</summary>
-internal sealed record CategorySeriesDto(DateOnly? Day, string? Name, string? Value, long Matched, int Runs);
+internal sealed record CategorySeriesDto(DateOnly? Day, string Name, string Value, long Matched, int Runs);
 
 internal sealed record RuleStepDto(string Name, string Mode);
 

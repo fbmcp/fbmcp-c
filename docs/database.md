@@ -2,7 +2,7 @@
 
 PostgreSQL 17 or newer. Names are snake_case. Times are `timestamptz` in UTC. Status values are stored as text, so adding one needs no migration. EF Core maps the ordinary tables (`src/Fbmcp.Api.Data/FbmcpDbContext.cs`); the segment store and the triggers are raw SQL in the migrations.
 
-Migrations: `Initial` (every table, the triggers, and the old `report_rows`), `Segments` (drops `report_rows`, creates the segment store, `src/Fbmcp.Api.Data/Migrations/20261202140320_Segments.cs:17`) `Categories` (adds `run_categories`, `src/Fbmcp.Api.Data/Migrations/20261203093630_Categories.cs:16`) and `Rules` (adds `run_rule_summaries`, `rule_rollup_1m` and the `rule` column of the segment store, `src/Fbmcp.Api.Data/Migrations/20261205000950_Rules.cs:17`). They run with `Database:MigrateOnStartup: true` or a migration bundle ([deploy.md](deploy.md)). `/health/ready` answers 503 while one is missing.
+Migrations: `Initial` (every table, the triggers, and the old `report_rows`), `Segments` (drops `report_rows`, creates the segment store, `src/Fbmcp.Api.Data/Migrations/20261202140320_Segments.cs:17`), `Categories` (adds `run_categories`, `src/Fbmcp.Api.Data/Migrations/20261203093630_Categories.cs:16`), `Rules` (adds `run_rule_summaries`, `rule_rollup_1m` and the `rule` column of the segment store, `src/Fbmcp.Api.Data/Migrations/20261205000950_Rules.cs:17`), `Snapshots` (adds `runs.snapshot` and `runs.snapshot_at`) and `Measures` (adds `run_measures`). They run with `Database:MigrateOnStartup: true` or a migration bundle ([deploy.md](deploy.md)). `/health/ready` answers 503 while one is missing.
 
 ## Tables
 
@@ -17,8 +17,9 @@ Migrations: `Initial` (every table, the triggers, and the old `report_rows`), `S
 | `run_events` | event | PK (`run_id`, `seq`). Deleted after `Retention:RunEventsDays`. |
 | `run_summaries` | run and group | PK (`run_id`, `group_key`), where `group_key` is the SHA-256 of the canonical JSON of `group_values`. |
 | `run_categories` | run, category name, value and day | PK (`run_id`, `name`, `value`, `day`); `day` is `""` when unknown. `value` is varchar(512). See [features/categories.md](features/categories.md). |
+| `run_measures` | run, day, dimension, value and measure | PK (`run_id`, `day`, `dimension`, `value`, `measure`); `day` and `dimension` are `""` when there is none, `measure` is `""` for the row count. `n`, `invalid`, `sum`, `min`, `max` and `sketch` (jsonb value sketch). See [features/measures.md](features/measures.md). |
 | `run_rule_summaries` | run, rule, outcome, terminal and day | PK (`run_id`, `rule`, `outcome`, `terminal`, `day`). Instances, duration count, sum, min, max and `sketch` (jsonb duration histogram). See [features/rules.md](features/rules.md). |
-| `ingest_requests` | stored ingest request | PK (`run_id`, `kind`, `request`); `kind` is `rows`, `segments`, `rule_segments`, `summaries`, `categories` or `rules`. Makes retries harmless. |
+| `ingest_requests` | stored ingest request | PK (`run_id`, `kind`, `request`); `kind` is `rows`, `segments`, `rule_segments`, `summaries`, `categories`, `measures` or `rules`. Makes retries harmless. |
 | `audit_entries` | audit entry copy | PK (`agent_id`, `seq`). `raw` is text, never jsonb. Append-only. |
 | `audit_chains` | agent | `verified_through_seq`, `last_hash`, and the `broken_*` columns. |
 | `portal_actions` | change by a portal user | Who did what to which target. Append-only. |
@@ -58,7 +59,7 @@ workflows  1──* work_items *──0..1 agents   (target, claimed_by)
 agents     1──* agent_credentials
 agents     1──1 audit_chains,  1──* audit_entries,  1──* runs
 work_items 0..1──* runs          (cycle and local runs have no work item)
-runs       1──* run_events, run_summaries, run_categories, run_rule_summaries, ingest_requests   (on delete cascade)
+runs       1──* run_events, run_summaries, run_categories, run_measures, run_rule_summaries, ingest_requests   (on delete cascade)
 runs       1──* row_segments, row_rollup_*, rule_rollup_1m   (by run_id, no foreign key)
 sources    1──* row_segments, row_rollup_*, rule_rollup_1m   (by source_key)
 ```

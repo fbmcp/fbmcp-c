@@ -126,7 +126,7 @@ How issues are ordered and described:
 |---|---|---|
 | `matches-over-time` | line | One per workflow, plus `all workflows` for a set |
 | `matches-per-period` | bar | `matches` and `matches per day with data` |
-| `categories-over-time` | stacked | The top 8 values of one category (the one of the top value; a match counts once per category name, so names are not mixed) and `other` |
+| `categories-over-time` | stacked | The top 8 values of one category (the one of the top value; a match counts once per category name, so names are not mixed). The other values are left out, not added up |
 | `terminals-worst` | ranking | `range` and `comparison range` per worst terminal |
 | `rule-outcomes:{workflow}:{rule}` | stacked | One per outcome |
 | `rule-p95:{workflow}` | line | One per timed rule, p95 in ms |

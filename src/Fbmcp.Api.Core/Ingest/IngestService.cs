@@ -29,6 +29,9 @@ internal enum IngestOutcome
 
     Invalid,
     Forbidden,
+
+    /// <summary>The request cannot apply yet, or no longer: for example a snapshot commit before every row arrived.</summary>
+    Conflict,
 }
 
 internal sealed record IngestResult(IngestOutcome Outcome, int Rows = 0, string? Error = null);
@@ -293,6 +296,68 @@ internal sealed class IngestService(
         }
         await tx.CommitAsync(ct);
         return new IngestResult(IngestOutcome.Stored, batch.Rows.Count);
+    }
+
+    /// <summary>
+    /// /ingest/measures: a dataset's measures per day and dimension value, from fbmcp-w (docs/features/measures.md).
+    /// A group sent again is added to what is stored, so a request is stored once (its number) and requests of one run
+    /// are serialized by the run's row lock.
+    /// </summary>
+    public async Task<IngestResult> IngestMeasuresAsync(string agentId, JsonObject body, CancellationToken ct)
+    {
+        if (Parse(body, agentId) is not { } batch)
+        {
+            return Invalid(body, agentId);
+        }
+        DateTimeOffset now = time.GetUtcNow();
+        var incoming = new Dictionary<(string Day, string Dimension, string Value, string Measure), RunMeasure>();
+        foreach (JsonObject r in batch.Rows)
+        {
+            if (Measures.MeasureInput.Read(r) is not { } m)
+            {
+                return new IngestResult(IngestOutcome.Invalid,
+                    Error: "a measure row needs a dimension and measure of at most 128 characters, counts of 0 or more, and a valid sketch");
+            }
+            m.RunId = batch.RunId;
+            m.Workflow = batch.Workflow;
+            m.ReceivedAt = now;
+            var key = (m.Day, m.Dimension, m.Value, m.Measure);
+            if (incoming.TryGetValue(key, out RunMeasure? same)) Measures.MeasureInput.Merge(same, m);
+            else incoming[key] = m;
+        }
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (await EnsureRunAsync(batch, agentId, now, ct) is null)
+        {
+            return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
+        }
+        if (!await ClaimRequestAsync(batch, IngestKinds.Measures, incoming.Count, now, ct))
+        {
+            return new IngestResult(IngestOutcome.Duplicate);
+        }
+        string[] days = [.. incoming.Keys.Select(k => k.Day).Distinct()];
+        string[] dimensions = [.. incoming.Keys.Select(k => k.Dimension).Distinct()];
+        string[] values = [.. incoming.Keys.Select(k => k.Value).Distinct()];
+        string[] measures = [.. incoming.Keys.Select(k => k.Measure).Distinct()];
+        Dictionary<(string, string, string, string), RunMeasure> stored = (await db.RunMeasures
+                .Where(m => m.RunId == batch.RunId && days.Contains(m.Day) && dimensions.Contains(m.Dimension)
+                    && values.Contains(m.Value) && measures.Contains(m.Measure))
+                .ToListAsync(ct))
+            .ToDictionary(m => (m.Day, m.Dimension, m.Value, m.Measure));
+        foreach ((var key, RunMeasure m) in incoming)
+        {
+            if (stored.TryGetValue(key, out RunMeasure? old))
+            {
+                Measures.MeasureInput.Merge(old, m);
+                old.ReceivedAt = now;
+            }
+            else
+            {
+                db.RunMeasures.Add(m);
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new IngestResult(IngestOutcome.Stored, incoming.Count);
     }
 
     /// <summary>/ingest/rules: rule summary rows from fbmcp-w's rule summary reporter (docs/features/rules.md).</summary>

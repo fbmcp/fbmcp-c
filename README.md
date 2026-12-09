@@ -40,6 +40,7 @@ dotnet run --project src/Fbmcp.Api
 - Features:
   [agent API](docs/features/agent-api.md),
   [configs](docs/features/configs.md),
+  [datasets](docs/features/datasets.md),
   [work and leases](docs/features/work-and-leases.md),
   [runs](docs/features/runs.md),
   [audit](docs/features/audit.md),

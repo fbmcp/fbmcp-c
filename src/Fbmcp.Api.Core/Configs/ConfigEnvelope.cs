@@ -19,7 +19,7 @@ internal sealed record EnvelopeResult(JsonObject Config, IReadOnlyList<string> E
 internal static class ConfigEnvelope
 {
     /// <summary>The sections fbmcp-w's workflow schema has; each must be an object when present.</summary>
-    public static readonly IReadOnlyList<string> Sections = ["extract", "parse", "report", "bridge", "terminal", "summary", "audit", "categories"];
+    public static readonly IReadOnlyList<string> Sections = ["extract", "parse", "report", "bridge", "terminal", "summary", "audit", "categories", "rules", "dataset"];
 
     private static readonly HashSet<string> Known = new(["schemaVersion", "id", "description", .. Sections], StringComparer.Ordinal);
 
@@ -84,6 +84,8 @@ internal static class ConfigEnvelope
                 errors.Add($"{section} must be an object");
             }
         }
+
+        WorkflowViews.Check(workflowId, config, errors);
 
         foreach (string key in config.Select(p => p.Key).Where(k => !Known.Contains(k)))
         {

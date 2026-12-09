@@ -15,25 +15,34 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 
 | Field | Kinds | Meaning |
 |---|---|---|
-| `kind` | all, required | `total`, `timeline`, `terminals`, `categories`, `categoryTrend`, `attribute`, `ruleOutcomes`, `ruleDurations`, `workflows`, `attention`, `runs`, `agents` or `note` |
+| `kind` | all, required | `total`, `timeline`, `terminals`, `categories`, `categoryTrend`, `attribute`, `ruleOutcomes`, `ruleDurations`, `workflows`, `measures`, `measureSpread`, `attention`, `runs`, `agents` or `note` |
 | `title` | all, required | 1-80 characters |
 | `note` | all; required for note | A line under the title, at most 200 characters. For `note` tiles, the note itself: 1-2000 characters |
-| `range` | all but status kinds | `today`, `yesterday`, `last_week`, `last_Nd` (1-366) or `last_Nh` (1-8784), resolved in UTC when the tile is drawn |
+| `range` | all but status kinds; optional for measure kinds | `today`, `yesterday`, `last_week`, `last_Nd` (1-366) or `last_Nh` (1-8784), resolved in UTC when the tile is drawn |
 | `from`, `to` | all but status kinds | A fixed range instead of `range`, at most 366 days |
 | `workflow` | all but workflows, agents and note; required for rule kinds | Only this workflow |
 | `workflows` | total, timeline, terminals, workflows, attention, runs | Only these workflows: 2-20 ids, each once, instead of `workflow` (not both). Categories, numbers and rules belong to one workflow's config, so those kinds take `workflow` only. A `workflows` tile with it shows only those rows |
-| `terminal` | not categories, not status kinds | Only this terminal |
+| `terminal` | not categories, measure kinds or status kinds | Only this terminal |
 | `compare` | total, terminals | `previousPeriod`: the range of the same length just before |
 | `by` | timeline | `terminal`, `workflow`, `archive` or `file` |
-| `limit` | terminals, categories, timeline, workflows, attention, runs | 1-20. Default 10 (8 series for timeline, 8 items for attention and runs; for workflows, the most rows) |
+| `limit` | terminals, categories, timeline, workflows, measures, attention, runs | 1-20. Default 10 (8 series for timeline, 8 items for attention and runs; for workflows, the most rows) |
 | `category` | categories, categoryTrend, required | The category name |
 | `attr` | attribute, required | The numeric attribute |
 | `rule` | ruleOutcomes, ruleDurations, required | The rule's name, as `GET /rules` lists it ([rules.md](rules.md)) |
-| `agg` | attribute | `avg` (default), `min`, `max` or `last` |
+| `agg` | attribute, measures | attribute: `avg` (default), `min`, `max` or `last`. measures: `avg` (default), `n`, `sum`, `min`, `max`, `median` or `p90`; without `measure` only `n` (the default) |
+| `measure` | measures, measureSpread (required) | A `measure` field of the workflow's dataset ([measures.md](measures.md)). Left out of `measures`: the row count |
+| `dimension` | measures, measureSpread | A `dimension` field, or `@source`. Left out: every row together |
+| `value` | measureSpread, required with `dimension` | The dimension value whose spread is drawn |
 | `text` | timeline, attribute | Text the raw line contains |
 | `chart` | all but status kinds | How to draw the data; leave it out for the kind's usual chart. See "Charts" |
 
 A rule tile names its workflow too, because two workflows can have rules of the same name.
+
+The **measure kinds** (`measures`, `measureSpread`) read one workflow's dataset measures, so `workflow` is required. Their
+range is optional: without one they read every row, with or without a time. With one, the portal reads the UTC days it
+covers, and rows without a time are left out. fbmcp-c checks that the fields are a measure or dimension of the dataset
+when the spec is a workflow view ([configs.md](configs.md)); on a dashboard, a wrong field shows as a tile that cannot read
+its data.
 
 Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, `runs`, `agents`, `note`): they show the present state or a text, so they take no range, terminal or chart. A field that the kind does not use is an error, not ignored. Unknown fields are errors too.
 
@@ -52,6 +61,8 @@ Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, 
 | `runs` | The newest runs and their status: `GET /work` |
 | `agents` | The agents, online or not: `GET /agents` |
 | `note` | Nothing: the tile shows `note` |
+| `measures` | `GET /measures` (the dimension values by the tile's value; percentiles rank the largest groups) |
+| `measureSpread` | `GET /measures/distribution` |
 
 ## Folders
 
@@ -74,6 +85,8 @@ may read. The folder is the owner's: a user with edit access cannot change it, a
 | `ruleOutcomes` | `bar` (stacked columns, one color per outcome), `line`, `area`, `pie`, `donut`, `heatmap`, `table` |
 | `ruleDurations` | `line`, `area`, `bar`, `table` (percentiles do not add up, so no pie, donut, histogram or heatmap) |
 | `workflows` | `heatmap` (each row against its own usual; no other chart reads that way) |
+| `measures` | `bar` (a ranked list), `table`, and `pie` and `donut` only for the row count, `n` or `sum` (averages, extremes and percentiles do not add up) |
+| `measureSpread` | `histogram` (value bands), `table` (count, mean, extremes and percentiles) |
 
 - `pie` and `donut` show each series' sum over the range (or each row of a ranking) as a share.
 - `histogram` shows how the values spread: how many buckets (days, hours) or rows fall in each value band.

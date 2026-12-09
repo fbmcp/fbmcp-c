@@ -501,13 +501,15 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal((RunOrigins.Work, workId), (late.Origin, late.WorkId));
 
         using HttpClient viewer = api.PortalClient("viewer");
-        JsonArray totals = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/categories?workflow=wf-rows&name=exception"))!;
+        JsonArray totals = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/categories?workflow=wf-rows&name=exception"))!["items"]!.AsArray();
         Assert.Contains(totals, t => t!["value"].S() == "System.TimeoutException" && t["matched"]!.GetValue<long>() >= 5);
 
         // Several workflows, separated by commas, match any of them.
-        JsonArray some = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/categories?workflow=nothing-here,wf-rows&name=exception"))!;
+        JsonArray some = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/categories?workflow=nothing-here,wf-rows&name=exception"))!["items"]!.AsArray();
         Assert.Equal(totals.Count, some.Count);
-        Assert.Empty((await viewer.GetFromJsonAsync<JsonArray>("/api/v1/categories?workflow=nothing-here,nor-here&name=exception"))!);
+        JsonObject none = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/categories?workflow=nothing-here,nor-here&name=exception"))!;
+        Assert.Empty(none["items"]!.AsArray());
+        Assert.Equal(0, none["total"]!.GetValue<int>());
     }
 
     [Fact]
@@ -533,11 +535,28 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(["null:3", "2026-11-28:4", "2026-11-29:6"],
             byDay.Select(t => $"{t!["day"]?.GetValue<string>() ?? "null"}:{t["matched"]!.GetValue<long>()}"));
 
-        // Only one series fits; the rest is added up into one "other" row with a null name and value.
+        // Only the top series is drawn; the rest are left out, never added up into an "other" row.
         JsonArray byValue = (await viewer.GetFromJsonAsync<JsonArray>(
-            "/api/v1/categories/totals?workflow=wf-rows&name=exception&maxSeries=1"))!;
-        Assert.Contains(byValue, t => t!["value"]?.GetValue<string>() == "A" && t["matched"]!.GetValue<long>() >= 11);
-        Assert.Contains(byValue, t => t!["name"] is null && t["value"] is null && t["matched"]!.GetValue<long>() >= 5);
+            $"/api/v1/categories/totals?runId={run2}&name=exception&maxSeries=1"))!;
+        Assert.Equal(["C:2"], byValue.Select(t => $"{t!["value"]!.GetValue<string>()}:{t["matched"]!.GetValue<long>()}"));
+
+        // Chosen values are drawn whatever their rank.
+        JsonArray chosen = (await viewer.GetFromJsonAsync<JsonArray>(
+            $"/api/v1/categories/totals?runId={run1}&name=exception&value=B&value=nope"))!;
+        Assert.Equal(["B:3"], chosen.Select(t => $"{t!["value"]!.GetValue<string>()}:{t["matched"]!.GetValue<long>()}"));
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync(
+            "/api/v1/categories/totals?" + string.Join('&', Enumerable.Range(0, 21).Select(i => $"value=v{i}")))).StatusCode);
+
+        // The ranking has every value, one page at a time, and can be searched.
+        JsonObject page1 = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/categories?runId={run1}&name=exception&pageSize=1"))!;
+        Assert.Equal(2, page1["total"]!.GetValue<int>());
+        Assert.Equal(["A"], page1["items"]!.AsArray().Select(t => t!["value"].S()));
+        JsonObject page2 = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/categories?runId={run1}&name=exception&pageSize=1&page=2"))!;
+        Assert.Equal(["B"], page2["items"]!.AsArray().Select(t => t!["value"].S()));
+        JsonObject past = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/categories?runId={run1}&name=exception&pageSize=1&page=9"))!;
+        Assert.Equal(2, past["total"]!.GetValue<int>());
+        JsonObject found = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/categories?runId={run1}&name=exception&search=b"))!;
+        Assert.Equal(["B"], found["items"]!.AsArray().Select(t => t!["value"].S()));
     }
 
     [Fact]
@@ -564,7 +583,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         string nov29 = Range(new DateTimeOffset(2026, 11, 29, 0, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 11, 30, 0, 0, 0, TimeSpan.Zero));
         JsonArray totals = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/categories/totals?{nov29}&by=day"))!;
         Assert.Equal(["2026-11-29:6"], totals.Select(t => $"{t!["day"]?.GetValue<string>()}:{t["matched"]!.GetValue<long>()}"));
-        JsonArray list = (await viewer.GetFromJsonAsync<JsonArray>($"/api/v1/categories?{nov29}"))!;
+        JsonArray list = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/categories?{nov29}"))!["items"]!.AsArray();
         Assert.Equal(["B"], list.Select(t => t!["value"].S()));
 
         // "Nothing found" has no event times, so it falls in the range it was received in.

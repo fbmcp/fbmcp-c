@@ -8,7 +8,9 @@ The agent contract carries no rows. Matched rows, summary rows, category counts,
 | `POST /ingest/rows` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter, or any client |
 | `POST /ingest/summaries` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter |
 | `POST /ingest/categories` | `{"request": n, "rows": [ ... ]}` | fbmcp-w's own category reporter |
+| `POST /ingest/measures` | `{"request": n, "rows": [ ... ]}` | fbmcp-w, for a dataset's measures; groups sent again add up ([measures.md](measures.md)) |
 | `POST /ingest/rules` | `{"request": n, "rows": [ ... ]}` | fbmdr's `http` reporter, as a rule `summaryReporters` entry |
+| `POST /ingest/snapshots` | `{"run_id", "instance", "workflow", "outcome": "commit"\|"abort", "rows"}` | fbmcp-w, at the end of a snapshot workflow's run ([datasets.md](datasets.md#snapshots)) |
 
 Every call answers 204 when stored or already stored, 400 when malformed, and 403 when a row belongs to another agent or the run belongs to another agent. Bodies may be gzip-compressed (`Content-Encoding`); the limit is 32 MB.
 
@@ -28,7 +30,7 @@ The agent adds its own token to reporters whose URL is on its `remote.baseUrl`. 
 A workflow that counts categories also lists them in a `categories` section; fbmcp-w derives the values and posts the counts to `/ingest/categories` itself ([categories.md](categories.md)):
 
 ```jsonc
-"categories": [ { "name": "exception", "attr": "stacktrace", "regex": "^(?<v>[^\\n]+)", "maxLength": 128, "maxValues": 64 } ]
+"categories": [ { "name": "exception", "attr": "stacktrace", "regex": "^(?<v>[^\\n]+)", "maxLength": 128 } ]
 ```
 
 fbmcp-w recognizes the `/ingest/rows` reporter and sends those rows as segments to `/ingest/segments` instead, unless `FBMCP_SEGMENTS=0` (`fbmcp-w/src/Fbmcp.Pipeline/Segments/SegmentRoute.cs`). The summary reporter stays on fbmdr. The config envelope warns when either reporter is missing ([configs.md](configs.md)).

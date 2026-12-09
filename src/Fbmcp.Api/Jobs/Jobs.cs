@@ -56,6 +56,12 @@ internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimePr
                 await scope.ServiceProvider.GetRequiredService<PartitionService>().AnalyzeAsync(stoppingToken);
                 RetentionReport r = await scope.ServiceProvider.GetRequiredService<RetentionService>().RunAsync(stoppingToken);
                 LogRetention(log, r.RunEvents, r.Runs, r.Summaries, r.AuditEntries, r.Partitions.Count);
+                if (options.Value.SnapshotStaleHours > 0)
+                {
+                    int stale = await scope.ServiceProvider.GetRequiredService<Fbmcp.Api.Core.Runs.Snapshots>()
+                        .CleanStaleAsync(time.GetUtcNow().AddHours(-options.Value.SnapshotStaleHours), stoppingToken);
+                    if (stale > 0) LogStaleSnapshots(log, stale);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -67,6 +73,9 @@ internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimePr
 
     [LoggerMessage(LogLevel.Information, "Retention deleted {Events} run events, {Runs} runs, {Summaries} summaries, {Audit} audit entries, {Partitions} row partitions.")]
     private static partial void LogRetention(ILogger log, long events, long runs, long summaries, long audit, int partitions);
+
+    [LoggerMessage(LogLevel.Information, "Deleted the data of {Runs} snapshot runs that never committed.")]
+    private static partial void LogStaleSnapshots(ILogger log, int runs);
 
     [LoggerMessage(LogLevel.Error, "The maintenance job failed.")]
     private static partial void LogFailed(ILogger log, Exception ex);

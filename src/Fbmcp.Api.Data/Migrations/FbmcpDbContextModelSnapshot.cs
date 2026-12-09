@@ -564,6 +564,15 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("row_count");
 
+                    b.Property<string>("Snapshot")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("snapshot");
+
+                    b.Property<DateTimeOffset?>("SnapshotAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("snapshot_at");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -602,6 +611,10 @@ namespace Fbmcp.Api.Data.Migrations
                     b.HasIndex("WorkflowId", "CreatedAt")
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_runs_workflow_id_created_at");
+
+                    b.HasIndex("WorkflowId", "Snapshot")
+                        .HasDatabaseName("ix_runs_workflow_id_snapshot")
+                        .HasFilter("snapshot IS NOT NULL");
 
                     b.ToTable("runs");
                 });
@@ -733,6 +746,77 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_run_events_received_at");
 
                     b.ToTable("run_events");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.RunMeasure", b =>
+                {
+                    b.Property<string>("RunId")
+                        .HasMaxLength(26)
+                        .HasColumnType("character(26)")
+                        .HasColumnName("run_id")
+                        .IsFixedLength();
+
+                    b.Property<string>("Day")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("day");
+
+                    b.Property<string>("Dimension")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("dimension");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("value");
+
+                    b.Property<string>("Measure")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("measure");
+
+                    b.Property<long>("Invalid")
+                        .HasColumnType("bigint")
+                        .HasColumnName("invalid");
+
+                    b.Property<double?>("Max")
+                        .HasColumnType("double precision")
+                        .HasColumnName("max");
+
+                    b.Property<double?>("Min")
+                        .HasColumnType("double precision")
+                        .HasColumnName("min");
+
+                    b.Property<long>("N")
+                        .HasColumnType("bigint")
+                        .HasColumnName("n");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("Sketch")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("sketch");
+
+                    b.Property<double>("Sum")
+                        .HasColumnType("double precision")
+                        .HasColumnName("sum");
+
+                    b.Property<string>("Workflow")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("workflow");
+
+                    b.HasKey("RunId", "Day", "Dimension", "Value", "Measure")
+                        .HasName("pk_run_measures");
+
+                    b.HasIndex("Workflow", "Dimension", "Measure", "Value")
+                        .HasDatabaseName("ix_run_measures_workflow_dimension_measure_value");
+
+                    b.ToTable("run_measures", (string)null);
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.RunRuleSummary", b =>
@@ -1424,6 +1508,16 @@ namespace Fbmcp.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_run_events_run_id");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.RunMeasure", b =>
+                {
+                    b.HasOne("Fbmcp.Api.Data.Run", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_run_measures_run_id");
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.RunRuleSummary", b =>

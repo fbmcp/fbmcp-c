@@ -10,7 +10,8 @@ Every period is in days; 0 keeps forever (`src/Fbmcp.Api.Core/Maintenance/Retent
 |---|---|---|
 | `Retention:RunEventsDays` | 90 | `run_events` received before the cutoff. Runs and their results stay. |
 | `Retention:RunResultsDays` | 0 | Runs older than the cutoff (by finish, last event or creation) that are not still claimed, with their events, summaries, rule summaries, ingest records, segments and rollups (rule rollups too). |
-| `Retention:SummariesDays` | 0 | `run_summaries`, `run_categories` and `run_rule_summaries` received before the cutoff. |
+| `Retention:SummariesDays` | 0 | `run_summaries`, `run_categories`, `run_measures` and `run_rule_summaries` received before the cutoff. |
+| `Retention:SnapshotStaleHours` | 24 | Runs of snapshot workflows that never committed or aborted, started before the cutoff, while the workflow has a committed snapshot: their data is deleted and they are marked `aborted` ([datasets.md](datasets.md#snapshots)). |
 | `Retention:ReportRowsDays` | 0 | Whole day partitions of `row_segments` whose event day ended before the cutoff, and rollup minutes before it, `rule_rollup_1m` included. |
 | `Retention:UsageDays` | 365 | `usage_events` older than the cutoff ([usage.md](usage.md)). |
 | `Retention:AuditDays` | 0 | `audit_entries` received before the cutoff. The chain state stays, so new entries still chain. |

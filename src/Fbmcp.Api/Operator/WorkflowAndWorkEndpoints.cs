@@ -38,10 +38,15 @@ internal static class WorkflowAndWorkEndpoints
         work.MapPost("/{workId}/retry", RetryWork).WithName("retryWork").RequireAuthorization(Policies.Operator);
     }
 
-    private static async Task<Ok<PageOf<WorkflowDto>>> ListWorkflows([AsParameters] PageQuery q, ConfigService configs, CancellationToken ct)
+    private static async Task<Ok<PageOf<WorkflowDto>>> ListWorkflows(
+        [AsParameters] PageQuery q, ConfigService configs, Datasets datasets, CancellationToken ct)
     {
         (IReadOnlyList<Workflow> items, int total) = await configs.ListAsync(q.P, q.Size, ct);
-        return TypedResults.Ok(new PageOf<WorkflowDto>(items.Select(WorkflowDto.From).ToList(), q.P, q.Size, total));
+        string[] ids = [.. items.Select(w => w.Id)];
+        Dictionary<string, JsonObject?> sets = await datasets.OfAsync(ids, ct);
+        Dictionary<string, CommittedSnapshot> snapshots = await datasets.CommittedAsync(ids, ct);
+        return TypedResults.Ok(new PageOf<WorkflowDto>(
+            [.. items.Select(w => WorkflowDto.From(w, sets.GetValueOrDefault(w.Id), snapshots.GetValueOrDefault(w.Id)))], q.P, q.Size, total));
     }
 
     private static async Task<Results<Ok<RevisionDto>, NotFound>> GetLatest(string workflowId, ConfigService configs, HttpContext http, CancellationToken ct)
@@ -110,7 +115,7 @@ internal static class WorkflowAndWorkEndpoints
 
     private static async Task<Results<Ok<WorkflowDto>, NotFound, ValidationProblem>> StoreThresholds(
         string workflowId, [FromBody] StoreThresholdsRequest body, ClaimsPrincipal principal, FbmcpDbContext db,
-        PortalActionLog log, TimeProvider time, CancellationToken ct)
+        PortalActionLog log, TimeProvider time, Datasets datasets, CancellationToken ct)
     {
         if (await db.Workflows.FirstOrDefaultAsync(w => w.Id == workflowId && w.LatestRevision > 0, ct) is not { } workflow)
         {
@@ -131,7 +136,8 @@ internal static class WorkflowAndWorkEndpoints
         await db.SaveChangesAsync(ct);
         PortalUser user = KeycloakSetup.User(principal);
         await log.RecordAsync(user, "thresholds.stored", "workflow", workflowId, new JsonObject { ["thresholds"] = body.Thresholds?.DeepClone() }, ct);
-        return TypedResults.Ok(WorkflowDto.From(workflow));
+        return TypedResults.Ok(WorkflowDto.From(workflow, (await datasets.OfAsync([workflowId], ct)).GetValueOrDefault(workflowId),
+            (await datasets.CommittedAsync([workflowId], ct)).GetValueOrDefault(workflowId)));
     }
 
     private static async Task<Results<Created<WorkItemDto>, Ok<WorkItemDto>, ValidationProblem>> CreateWork(

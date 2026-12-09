@@ -3,6 +3,8 @@
 
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Api.Core.Configs;
+using Fbmcp.Api.Core.Measures;
 using Fbmcp.Api.Core.Reports;
 using Fbmcp.Api.Core.Rules;
 using Fbmcp.Api.Core.Search;
@@ -40,6 +42,10 @@ internal static class DataEndpoints
         RouteGroupBuilder categories = api.MapGroup("/categories").WithTags("Categories").RequireAuthorization(Policies.Viewer);
         categories.MapGet("", Categories).WithName("listCategoryTotals");
         categories.MapGet("/totals", CategoryTotals).WithName("getCategoryTotals");
+
+        RouteGroupBuilder measures = api.MapGroup("/measures").WithTags("Measures").RequireAuthorization(Policies.Viewer);
+        measures.MapGet("", Measures).WithName("listMeasureTotals");
+        measures.MapGet("/distribution", MeasureDistribution).WithName("getMeasureDistribution");
 
         RouteGroupBuilder rules = api.MapGroup("/rules").WithTags("Rules").RequireAuthorization(Policies.Viewer);
         rules.MapGet("", ListRules).WithName("listRules");
@@ -127,14 +133,51 @@ internal static class DataEndpoints
         return TypedResults.Ok<IReadOnlyList<RunEventDto>>(events.Select(RunEventDto.From).ToList());
     }
 
-    private static async Task<Ok<PageOf<RowDto>>> SearchRows([AsParameters] RowQuery q, RowSearchService search, CancellationToken ct)
+    private static async Task<Results<Ok<PageOf<RowDto>>, ValidationProblem>> SearchRows(
+        [AsParameters] RowQuery q, RowSearchService search, Datasets datasets, HttpContext http, CancellationToken ct)
     {
-        (IReadOnlyList<ReportRow> items, int total) = await search.SearchAsync(q.ToFilter(), q.P, q.Size, ct);
-        return TypedResults.Ok(new PageOf<RowDto>(items.Select(r => RowDto.From(r)).ToList(), q.P, q.Size, total));
+        RowFilter f = q.ToFilter();
+        Dictionary<string, HashSet<string>> personal = await PersonalFor(f, datasets, http, ct);
+        if (PersonalProbe(f, null, personal) is { } errors) return TypedResults.ValidationProblem(errors);
+        (IReadOnlyList<ReportRow> items, int total) = await search.SearchAsync(f, q.P, q.Size, ct);
+        return TypedResults.Ok(new PageOf<RowDto>([.. items.Select(r => RowDto.From(r, personal.GetValueOrDefault(r.Workflow)))], q.P, q.Size, total));
+    }
+
+    /// <summary>
+    /// The personal fields of the workflows a filter reads (docs/features/datasets.md). Empty for admins: they see
+    /// personal data; everyone else gets it masked, the AI tools included (they call with the user's own token).
+    /// </summary>
+    private static async Task<Dictionary<string, HashSet<string>>> PersonalFor(RowFilter f, Datasets datasets, HttpContext http, CancellationToken ct) =>
+        http.User.IsInRole(Roles.Admin) ? [] : await datasets.PersonalAsync(f.WorkflowIds, ct);
+
+    /// <summary>
+    /// Refuses a filter that would tell a personal value without showing it: an attribute filter on a personal
+    /// field, or a value series of one. A text search over the raw line can still find a value; that is a known limit.
+    /// </summary>
+    private static Dictionary<string, string[]>? PersonalProbe(RowFilter f, string? attr, Dictionary<string, HashSet<string>> personal)
+    {
+        if (personal.Count == 0) return null;
+        var all = new HashSet<string>(personal.Values.SelectMany(p => p), StringComparer.Ordinal);
+        var errors = new Dictionary<string, string[]>();
+        if (f.Attrs is { Length: > 0 } json)
+        {
+            try
+            {
+                if (JsonNode.Parse(json) is JsonObject o && o.Select(p => p.Key).FirstOrDefault(all.Contains) is { } key)
+                    errors["attrs"] = [$"'{key}' is personal data; only admins may filter by it"];
+            }
+            catch (System.Text.Json.JsonException)
+            {
+                // The search reports a bad filter itself.
+            }
+        }
+        if (attr is not null && all.Contains(attr)) errors["attr"] = [$"'{attr}' is personal data; only admins may chart it"];
+        return errors.Count > 0 ? errors : null;
     }
 
     private static async Task<Results<Ok<RowHistogramDto>, ValidationProblem, StatusCodeHttpResult>> Histogram(
-        [AsParameters] RowHistogramQuery q, RowHistogramService histograms, ChartCache cache, HttpContext http, CancellationToken ct)
+        [AsParameters] RowHistogramQuery q, RowHistogramService histograms, ChartCache cache, Datasets datasets, HttpContext http,
+        CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (q.From is null) errors["from"] = ["required"];
@@ -151,6 +194,8 @@ internal static class DataEndpoints
             _ => null,
         };
         if (split is null) errors["by"] = ["terminal, workflow, archive, file or empty"];
+        if (PersonalProbe(q.ToFilter(), null, await PersonalFor(q.ToFilter(), datasets, http, ct)) is { } personalErrors)
+            foreach ((string k, string[] v) in personalErrors) errors[k] = v;
         int maxSeries = split == HistogramSplit.Workflow ? RowHistogramService.MaxWorkflowSeries : RowHistogramService.MaxSeries;
         if (q.MaxSeries is < 1 || q.MaxSeries > maxSeries) errors["maxSeries"] = [$"1-{maxSeries}"];
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
@@ -166,7 +211,7 @@ internal static class DataEndpoints
     }
 
     private static async Task<Results<Ok<RowSeriesDto>, ValidationProblem, StatusCodeHttpResult>> Series(
-        [AsParameters] RowSeriesQuery q, RowSeriesService series, ChartCache cache, HttpContext http, CancellationToken ct)
+        [AsParameters] RowSeriesQuery q, RowSeriesService series, ChartCache cache, Datasets datasets, HttpContext http, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (q.From is null) errors["from"] = ["required"];
@@ -174,6 +219,8 @@ internal static class DataEndpoints
         if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
         if (q.Attr is null || !RowSeriesService.AttrName().IsMatch(q.Attr)) errors["attr"] = ["1-128 letters, digits, '_', '.', '-'"];
         if (q.Buckets is < 1 or > RowSeriesService.MaxBuckets) errors["buckets"] = [$"1-{RowSeriesService.MaxBuckets}"];
+        if (PersonalProbe(q.ToFilter(), q.Attr, await PersonalFor(q.ToFilter(), datasets, http, ct)) is { } personalErrors)
+            foreach ((string k, string[] v) in personalErrors) errors[k] = v;
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         string etag = cache.ETag(http.Request);
@@ -186,7 +233,7 @@ internal static class DataEndpoints
     }
 
     private static async Task<Results<Ok<IReadOnlyList<RowAttrDto>>, ValidationProblem, StatusCodeHttpResult>> Attrs(
-        [AsParameters] RowAttrsQuery q, RowAttrsService attrs, ChartCache cache, HttpContext http, CancellationToken ct)
+        [AsParameters] RowAttrsQuery q, RowAttrsService attrs, ChartCache cache, Datasets datasets, HttpContext http, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (q.From is null) errors["from"] = ["required"];
@@ -199,12 +246,19 @@ internal static class DataEndpoints
         return TypedResults.Ok(await cache.GetAsync(etag, async () =>
         {
             IReadOnlyList<RowAttr> found = await attrs.ListAsync(q.ToFilter(), ct);
-            return (IReadOnlyList<RowAttrDto>)[.. found.Select(a => new RowAttrDto(a.Attr, a.Count, a.Min, a.Max))];
+            // Personal fields cannot be charted, so they are left out. The answer is cached per request, not per
+            // user, so they are left out for admins too.
+            var personal = new HashSet<string>((await datasets.PersonalAsync(q.ToFilter().WorkflowIds, ct)).Values.SelectMany(p => p), StringComparer.Ordinal);
+            return (IReadOnlyList<RowAttrDto>)[.. found.Where(a => !personal.Contains(a.Attr)).Select(a => new RowAttrDto(a.Attr, a.Count, a.Min, a.Max))];
         }));
     }
 
-    private static async Task<Results<Ok<RowDto>, NotFound>> GetRow(long id, RowSearchService search, CancellationToken ct) =>
-        await search.GetAsync(id, ct) is { } r ? TypedResults.Ok(RowDto.From(r)) : TypedResults.NotFound();
+    private static async Task<Results<Ok<RowDto>, NotFound>> GetRow(long id, RowSearchService search, Datasets datasets, HttpContext http, CancellationToken ct)
+    {
+        if (await search.GetAsync(id, ct) is not { } r) return TypedResults.NotFound();
+        Dictionary<string, HashSet<string>> personal = http.User.IsInRole(Roles.Admin) ? [] : await datasets.PersonalAsync([r.Workflow], ct);
+        return TypedResults.Ok(RowDto.From(r, personal.GetValueOrDefault(r.Workflow)));
+    }
 
     private static async Task<Ok<PageOf<SummaryDto>>> ListSummaries([AsParameters] SummaryQuery q, SummaryQueries summaries, CancellationToken ct)
     {
@@ -222,20 +276,16 @@ internal static class DataEndpoints
             .Select(t => new SummaryTotalDto(t.Workflow, t.Terminal, t.Day, t.Matched, t.Runs, t.FirstTs, t.LastTs)).ToList());
     }
 
-    /// <summary>The top category values of a range, most matches first (the ranking panel).</summary>
-    private static async Task<Results<Ok<IReadOnlyList<CategoryTotalDto>>, ValidationProblem>> Categories(
+    /// <summary>Every category value of a range, most matches first, one page at a time (the ranking panel).</summary>
+    private static async Task<Ok<PageOf<CategoryTotalDto>>> Categories(
         [AsParameters] CategoryQuery q, CategoryQueries categories, CancellationToken ct)
     {
-        if (q.Max is < 1 or > CategoryQueries.MaxTop)
-        {
-            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["max"] = [$"1-{CategoryQueries.MaxTop}"] });
-        }
-        IReadOnlyList<CategoryTotal> totals = await categories.TopAsync(q.ToFilter(), q.Max ?? 20, ct);
-        return TypedResults.Ok<IReadOnlyList<CategoryTotalDto>>(totals
-            .Select(t => new CategoryTotalDto(t.Name, t.Value, t.Matched, t.Runs, t.FirstTs, t.LastTs)).ToList());
+        CategoryPage page = await categories.TopAsync(q.ToFilter(), q.P, q.Size, ct);
+        return TypedResults.Ok(new PageOf<CategoryTotalDto>(
+            [.. page.Items.Select(t => new CategoryTotalDto(t.Name, t.Value, t.Matched, t.Runs, t.FirstTs, t.LastTs))], q.P, q.Size, page.Total));
     }
 
-    /// <summary>Matches per category value per day (or per value), the top series and one "other".</summary>
+    /// <summary>Matches per category value per day (or per value): the chosen values, or the top ones. Nothing is folded into "other".</summary>
     private static async Task<Results<Ok<IReadOnlyList<CategorySeriesDto>>, ValidationProblem>> CategoryTotals(
         [AsParameters] CategoryQuery q, CategoryQueries categories, CancellationToken ct)
     {
@@ -243,6 +293,10 @@ internal static class DataEndpoints
         if (q.MaxSeries is < 1 or > CategoryQueries.MaxSeries)
         {
             errors["maxSeries"] = [$"1-{CategoryQueries.MaxSeries}"];
+        }
+        if (q.Value is { Length: > CategoryQueries.MaxSeries })
+        {
+            errors["value"] = [$"at most {CategoryQueries.MaxSeries} values"];
         }
         if (q.By is not null && q.By != "" && q.By != "day")
         {
@@ -252,9 +306,60 @@ internal static class DataEndpoints
         {
             return TypedResults.ValidationProblem(errors);
         }
-        IReadOnlyList<CategorySeries> totals = await categories.TotalsAsync(q.ToFilter(), q.By == "day", q.MaxSeries ?? 8, ct);
+        IReadOnlyList<CategorySeries> totals = await categories.TotalsAsync(q.ToFilter(), q.By == "day",
+            q.Value is { Length: > 0 } chosen ? chosen.Length : q.MaxSeries ?? 8, ct);
         return TypedResults.Ok<IReadOnlyList<CategorySeriesDto>>(totals
             .Select(t => new CategorySeriesDto(t.Day, t.Name, t.Value, t.Matched, t.Runs)).ToList());
+    }
+
+    /// <summary>
+    /// A measure per value of one dimension, one page at a time (docs/features/measures.md). Every value is listed;
+    /// a personal field is refused.
+    /// </summary>
+    private static async Task<Results<Ok<PageOf<MeasureTotalDto>>, ValidationProblem>> Measures(
+        [AsParameters] MeasureQuery q, MeasureQueries measures, CancellationToken ct)
+    {
+        if (await CheckMeasureAsync(q, measures, ct) is { } problem) return problem;
+        string sort = q.Sort is { Length: > 0 } s ? s : "n";
+        MeasurePage page = await measures.TopAsync(ToFilter(q), sort, q.Desc ?? sort != "value", q.P, q.Size, ct);
+        return TypedResults.Ok(new PageOf<MeasureTotalDto>([.. page.Items.Select(t =>
+            new MeasureTotalDto(t.Value, t.N, t.Invalid, t.Sum, t.Mean, t.Min, t.Max, t.P50, t.P90, t.Runs))], q.P, q.Size, page.Total));
+    }
+
+    /// <summary>The spread of a measure over the rows of one dimension value; 404 when it has none.</summary>
+    private static async Task<Results<Ok<MeasureDistributionDto>, NotFound, ValidationProblem>> MeasureDistribution(
+        [AsParameters] MeasureQuery q, MeasureQueries measures, CancellationToken ct)
+    {
+        if (await CheckMeasureAsync(q, measures, ct) is { } problem) return problem;
+        if (string.IsNullOrEmpty(q.Measure))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["measure"] = ["a measure field; the row count has no spread"] });
+        }
+        if (await measures.DistributionAsync(ToFilter(q), q.Value ?? "", ct) is not { } d) return TypedResults.NotFound();
+        return TypedResults.Ok(new MeasureDistributionDto(d.N, d.Invalid, d.Sum, d.Mean, d.Min, d.Max, d.Exact,
+            d.Quantiles["p10"], d.Quantiles["p25"], d.Quantiles["p50"], d.Quantiles["p75"], d.Quantiles["p90"],
+            [.. d.Points.Select(p => new MeasurePointDto(p.Value, p.Count))]));
+    }
+
+    private static MeasureFilter ToFilter(MeasureQuery q) =>
+        new(q.Workflow!, q.Dimension ?? "", q.Measure ?? "", q.From, q.To, q.Search);
+
+    private static async Task<ValidationProblem?> CheckMeasureAsync(MeasureQuery q, MeasureQueries measures, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrEmpty(q.Workflow) || q.Workflow.Contains(','))
+        {
+            errors["workflow"] = ["one workflow id"];
+        }
+        if (q.Sort is { Length: > 0 } sort && !MeasureQueries.Sorts.Contains(sort))
+        {
+            errors["sort"] = [string.Join(", ", MeasureQueries.Sorts)];
+        }
+        if (errors.Count == 0 && await measures.IsPersonalAsync(ToFilter(q), ct))
+        {
+            errors["dimension"] = ["personal fields are never counted"];
+        }
+        return errors.Count > 0 ? TypedResults.ValidationProblem(errors) : null;
     }
 
     /// <summary>The rules of a workflow (or of all) from the latest revision, plus rules that only have results.</summary>

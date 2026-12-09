@@ -58,6 +58,15 @@ internal enum TileKind
 
     /// <summary>A text note: the <see cref="TileSpec.Note"/>, up to 2000 characters. Reads no data.</summary>
     [JsonStringEnumMemberName("note")] Note,
+
+    /// <summary>
+    /// A dataset measure (or the row count) per value of one dimension, or over every row (docs/features/measures.md).
+    /// No range: every row, with or without a time.
+    /// </summary>
+    [JsonStringEnumMemberName("measures")] Measures,
+
+    /// <summary>How the values of one measure spread, over every row or one dimension value. No range: every row.</summary>
+    [JsonStringEnumMemberName("measureSpread")] MeasureSpread,
 }
 
 /// <summary>
@@ -111,13 +120,20 @@ internal enum TileCompare
     [JsonStringEnumMemberName("previousPeriod")] PreviousPeriod,
 }
 
-/// <summary>Which value of a numeric attribute an attribute tile draws per bucket.</summary>
+/// <summary>
+/// Which value a tile draws: per bucket for attribute (avg, min, max, last), per dimension value for measures (n, sum,
+/// avg, min, max, median, p90).
+/// </summary>
 internal enum TileAgg
 {
     [JsonStringEnumMemberName("avg")] Avg,
     [JsonStringEnumMemberName("min")] Min,
     [JsonStringEnumMemberName("max")] Max,
     [JsonStringEnumMemberName("last")] Last,
+    [JsonStringEnumMemberName("n")] N,
+    [JsonStringEnumMemberName("sum")] Sum,
+    [JsonStringEnumMemberName("median")] Median,
+    [JsonStringEnumMemberName("p90")] P90,
 }
 
 /// <summary>
@@ -167,8 +183,18 @@ internal sealed record TileSpec
     /// <summary>For attribute, required: the numeric attribute.</summary>
     public string? Attr { get; init; }
 
-    /// <summary>For attribute: the value per bucket. Default avg.</summary>
+    /// <summary>For attribute: the value per bucket (avg, min, max, last; default avg). For measures: the value per
+    /// dimension value (n, sum, avg, min, max, median, p90; default avg, or n for the row count).</summary>
     public TileAgg? Agg { get; init; }
+
+    /// <summary>For measures and measureSpread: a measure field of the dataset. Empty for measures: the row count.</summary>
+    public string? Measure { get; init; }
+
+    /// <summary>For measures and measureSpread: a dimension field, or "@source". Empty: every row together.</summary>
+    public string? Dimension { get; init; }
+
+    /// <summary>For measureSpread with <see cref="Dimension"/>, required: the dimension value whose spread is drawn.</summary>
+    public string? Value { get; init; }
 
     /// <summary>For ruleOutcomes and ruleDurations, required with <see cref="Workflow"/>: the rule's name.</summary>
     public string? Rule { get; init; }
@@ -180,7 +206,7 @@ internal sealed record TileSpec
     public TileChart? Chart { get; init; }
 
     /// <summary>
-    /// For terminals and categories: how many to show (1-20, default 10). For timeline: the most series (1-20,
+    /// For terminals, categories and measures: how many to show (1-20, default 10). For timeline: the most series (1-20,
     /// default 8). For attention and runs: the most items (1-20, default 8). For workflows: the most rows (1-20,
     /// default 10).
     /// </summary>
@@ -259,6 +285,7 @@ internal static partial class TileSpecs
             if (hasRange || hasFixed) Error("range", $"{Name(s.Kind)} tiles have no range; leave range, from and to out");
         }
         else if (hasRange && hasFixed) Error("range", "give range, or from and to, not both");
+        else if (!hasRange && !hasFixed && IsMeasureKind(s.Kind)) { } // Every row, with or without a time.
         else if (!hasRange && !hasFixed) Error("range", "required: today, yesterday, last_week, last_Nd or last_Nh; or give from and to");
         else if (hasRange && RangeError(s.Range!) is { } rangeError) Error("range", rangeError);
         else if (hasFixed)
@@ -274,7 +301,33 @@ internal static partial class TileSpecs
         if (s.By is not null && s.Kind != TileKind.Timeline) Error("by", "only for timeline");
         if (s.Text is not null && s.Kind is not (TileKind.Timeline or TileKind.Attribute)) Error("text", "only for timeline and attribute");
         if (s.Terminal is not null && categoryKind) Error("terminal", "categories have no terminal filter; leave it out");
-        if (s.Agg is not null && s.Kind != TileKind.Attribute) Error("agg", "only for attribute");
+        bool measureKind = IsMeasureKind(s.Kind);
+        if (s.Agg is not null && s.Kind is not (TileKind.Attribute or TileKind.Measures)) Error("agg", "only for attribute and measures");
+        if (s.Kind == TileKind.Attribute && s.Agg is not (null or TileAgg.Avg or TileAgg.Min or TileAgg.Max or TileAgg.Last))
+            Error("agg", "for attribute: one of avg, min, max, last");
+        if (s.Kind == TileKind.Measures && s.Agg == TileAgg.Last) Error("agg", "for measures: one of n, sum, avg, min, max, median, p90");
+        if (s.Kind == TileKind.Measures && string.IsNullOrEmpty(s.Measure) && s.Agg is not (null or TileAgg.N))
+            Error("agg", "without a measure the tile counts rows: leave agg out, or give n");
+        if (!measureKind)
+        {
+            if (s.Measure is not null) Error("measure", "only for measures and measureSpread");
+            if (s.Dimension is not null) Error("dimension", "only for measures and measureSpread");
+        }
+        if (s.Value is not null && s.Kind != TileKind.MeasureSpread) Error("value", "only for measureSpread");
+        if (measureKind)
+        {
+            if (string.IsNullOrWhiteSpace(s.Workflow)) Error("workflow", "required: measures belong to one workflow's dataset");
+            if (s.Terminal is not null) Error("terminal", "measures have no terminal filter; use dimension @source");
+            if (s.Measure is { } m && !FieldName().IsMatch(m)) Error("measure", "1-128 characters: a measure field of the dataset");
+            if (s.Dimension is { } d && !FieldName().IsMatch(d)) Error("dimension", "1-128 characters: a dimension field, or @source");
+            if (s.Kind == TileKind.MeasureSpread)
+            {
+                if (string.IsNullOrEmpty(s.Measure)) Error("measure", "required: a measure field of the dataset");
+                if (!string.IsNullOrEmpty(s.Dimension) && s.Value is null) Error("value", "required with dimension: the value whose spread is drawn");
+                if (string.IsNullOrEmpty(s.Dimension) && s.Value is not null) Error("value", "only with dimension");
+                if (s.Value is { Length: > 512 }) Error("value", "at most 512 characters");
+            }
+        }
         if (s.Attr is not null && s.Kind != TileKind.Attribute) Error("attr", "only for attribute");
         if (s.Category is not null && !categoryKind) Error("category", "only for categories and categoryTrend");
         if (categoryKind && string.IsNullOrWhiteSpace(s.Category)) Error("category", "required: the category name from the workflow's categories");
@@ -284,9 +337,10 @@ internal static partial class TileSpecs
         if (s.Rule is not null && !ruleKind) Error("rule", "only for ruleOutcomes and ruleDurations");
         if (ruleKind && !RuleNames.IsValid(s.Rule)) Error("rule", "required: the rule's name from list_rules (lower case letters, digits, '_', '-')");
         if (ruleKind && string.IsNullOrWhiteSpace(s.Workflow)) Error("workflow", "required for rule tiles: the workflow the rule belongs to");
-        if (s.Limit is not null && s.Kind is not (TileKind.Terminals or TileKind.Categories or TileKind.Timeline or TileKind.Attention or TileKind.Runs or TileKind.Workflows))
+        if (s.Limit is not null && s.Kind is not (TileKind.Terminals or TileKind.Categories or TileKind.Timeline or TileKind.Attention
+                or TileKind.Runs or TileKind.Workflows or TileKind.Measures))
         {
-            Error("limit", "only for terminals, categories, timeline, attention, runs and workflows");
+            Error("limit", "only for terminals, categories, timeline, attention, runs, workflows and measures");
         }
         if (s.Limit is < 1 or > MaxLimit) Error("limit", $"1-{MaxLimit}");
         if (s.Chart is not null && status) Error("chart", $"{Name(s.Kind)} tiles have one way to draw; leave chart out");
@@ -294,16 +348,27 @@ internal static partial class TileSpecs
         {
             Error("chart", $"for {Name(s.Kind)}: one of {string.Join(", ", ChartsFor(s.Kind).Select(Name))}");
         }
+        else if (s is { Kind: TileKind.Measures, Chart: TileChart.Pie or TileChart.Donut } && !string.IsNullOrEmpty(s.Measure)
+                 && s.Agg is not (TileAgg.N or TileAgg.Sum))
+        {
+            // Averages, extremes and percentiles do not add up, so they have no share of a whole.
+            Error("chart", "pie and donut need values that add up: the row count, or agg n or sum");
+        }
 
         return s with
         {
             Title = s.Title.Trim(),
             Range = hasRange ? s.Range!.Trim().ToLowerInvariant() : null,
             Workflows = s.Workflows?.Select(w => w?.Trim() ?? "").ToList(),
-            Agg = s.Kind == TileKind.Attribute ? s.Agg ?? TileAgg.Avg : null,
+            Agg = s.Kind switch
+            {
+                TileKind.Attribute => s.Agg ?? TileAgg.Avg,
+                TileKind.Measures => s.Agg ?? (string.IsNullOrEmpty(s.Measure) ? TileAgg.N : TileAgg.Avg),
+                _ => null,
+            },
             Limit = s.Kind switch
             {
-                TileKind.Terminals or TileKind.Categories or TileKind.Workflows => s.Limit ?? 10,
+                TileKind.Terminals or TileKind.Categories or TileKind.Workflows or TileKind.Measures => s.Limit ?? 10,
                 TileKind.Timeline or TileKind.Attention or TileKind.Runs => s.Limit ?? 8,
                 _ => null,
             },
@@ -315,7 +380,11 @@ internal static partial class TileSpecs
 
     /// <summary>Kinds whose category, number or rule belongs to one workflow's config: they take one workflow, never several.</summary>
     public static bool OneWorkflowOnly(TileKind kind) =>
-        kind is TileKind.Categories or TileKind.CategoryTrend or TileKind.Attribute or TileKind.RuleOutcomes or TileKind.RuleDurations;
+        kind is TileKind.Categories or TileKind.CategoryTrend or TileKind.Attribute or TileKind.RuleOutcomes or TileKind.RuleDurations
+            or TileKind.Measures or TileKind.MeasureSpread;
+
+    /// <summary>Kinds that read a dataset's measures: one workflow, an optional range (none: every row).</summary>
+    public static bool IsMeasureKind(TileKind kind) => kind is TileKind.Measures or TileKind.MeasureSpread;
 
     /// <summary>Null when <paramref name="ids"/> is a usable set: 2-20 workflow ids of 1-128 characters, each once.</summary>
     public static string? WorkflowSetError(IReadOnlyList<string?> ids)
@@ -350,6 +419,10 @@ internal static partial class TileSpecs
         TileKind.RuleDurations => [TileChart.Line, TileChart.Area, TileChart.Bar, TileChart.Table],
         // Each row against its own usual: a grid of cells is the only way that reads.
         TileKind.Workflows => [TileChart.Heatmap],
+        // A ranking of dimension values; pie and donut only when the values add up (checked with agg).
+        TileKind.Measures => [TileChart.Bar, TileChart.Table, TileChart.Pie, TileChart.Donut],
+        // One spread: value bands, or its percentiles as a table.
+        TileKind.MeasureSpread => [TileChart.Histogram, TileChart.Table],
         TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Note => [],
         _ => [TileChart.Bar, TileChart.Pie, TileChart.Donut, TileChart.Histogram, TileChart.Table],
     };
@@ -382,10 +455,10 @@ internal static partial class TileSpecs
         _ when e.Message.Contains("could not be mapped", StringComparison.Ordinal) => "unknown field; leave it out",
         _ when e.Message.Contains("missing required properties", StringComparison.Ordinal) => "kind and title are required",
         "" => "not a tile spec: " + e.Message,
-        "kind" => "one of total, timeline, terminals, categories, categoryTrend, attribute, ruleOutcomes, ruleDurations, workflows, attention, runs, agents, note",
+        "kind" => "one of total, timeline, terminals, categories, categoryTrend, attribute, ruleOutcomes, ruleDurations, workflows, measures, measureSpread, attention, runs, agents, note",
         "by" => "one of terminal, workflow, archive, file",
         "compare" => "previousPeriod",
-        "agg" => "one of avg, min, max, last",
+        "agg" => "one of avg, min, max, last (attribute); n, sum, avg, min, max, median, p90 (measures)",
         "chart" => "one of number, bar, line, area, pie, donut, histogram, heatmap, table",
         "from" or "to" => "an ISO 8601 time, for example 2026-11-30T00:00:00Z",
         "limit" => "a whole number",
@@ -397,4 +470,8 @@ internal static partial class TileSpecs
 
     [GeneratedRegex("^[A-Za-z0-9_.-]{1,128}$", RegexOptions.CultureInvariant)]
     private static partial Regex AttrName();
+
+    /// <summary>A dataset field name, or @source; may be empty (every row, or the row count).</summary>
+    [GeneratedRegex("^(@source|[^@\\p{Cc}][^\\p{Cc}]{0,127})?$", RegexOptions.CultureInvariant)]
+    private static partial Regex FieldName();
 }

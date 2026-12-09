@@ -35,7 +35,7 @@ flowchart LR
   wbin["fbmcp-w binary"]
 
   w -- "HTTPS, agent token, outbound only:<br/>config, register, work, leases,<br/>run events, audit" --> agentapi
-  w -- "row segments (binary, zstd),<br/>summaries, categories, rules (JSON)" --> ingest
+  w -- "row segments (binary, zstd),<br/>summaries, categories, measures,<br/>rules, snapshots (JSON)" --> ingest
   daph -- "Keycloak token: JSON + SSE" --> op
   query -- "GET only, exchanged token" --> op
   admin -- "configs, agents, licenses,<br/>exchanged token" --> op
@@ -49,9 +49,13 @@ flowchart LR
   copy in `docs/api/agent-contract.yaml` and a test checks the served API against it. See
   [features/agent-api.md](features/agent-api.md).
 - **Ingest API.** The agent sends the matched rows as compressed segments to `/ingest/segments`, and its summaries,
-  categories and rule rows through fbmdr's `http` reporter. See [features/ingest.md](features/ingest.md).
+  categories and rule rows through fbmdr's `http` reporter. It posts a dataset's measures to `/ingest/measures` itself
+  ([features/measures.md](features/measures.md)). See [features/ingest.md](features/ingest.md).
 - **Operator API.** daph reads and writes everything through `/api/v1/`. Its TypeScript client is generated from
   `docs/api/operator.openapi.json`. See [features/operator-api.md](features/operator-api.md).
+- **Workflow views.** A config's `dataset.views` are the charts its owners chose, as tile specs. fbmcp-c checks them
+  with the dashboards' tile rules when the config is stored; daph shows and edits them. See
+  [features/configs.md](features/configs.md).
 - **AI access.** fbmcp-query reads `/api/v1/` like daph does, with GET calls only. Its `build_report` tool reads
   `/api/v1/reports` ([features/reports.md](features/reports.md)), which daph does not use. fbmcp-admin and fbmcp-assist call
   the same API. All three call as the signed-in user: Keycloak exchanges the user's token for one meant for fbmcp-c,
@@ -102,8 +106,8 @@ sequenceDiagram
 fbmcp-c is the only server in the system with a database. It does four things:
 
 1. It is the **control plane** for agents: workflow configs with revisions, agent registration, work items with leases.
-2. It is the **store** of results: run events and results, matched rows (as segments), summaries, categories and rule
-   rows.
+2. It is the **store** of results: run events and results, matched rows (as segments), summaries, categories, dataset
+   measures and rule rows.
 3. It keeps an **off-machine copy** of each agent's audit trail and checks its hash chain.
 4. It is the **backend of daph and fbmcp-ai**: lists, charts, row search, dashboards, live updates, the sandbox, and
    optionally the portal's static files.

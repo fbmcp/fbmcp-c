@@ -32,8 +32,24 @@ internal static class IngestEndpoints
         g.MapPost("/rows", Rows).WithName("ingestRows").Accepts<JsonObject>("application/json");
         g.MapPost("/summaries", Summaries).WithName("ingestSummaries");
         g.MapPost("/categories", Categories).WithName("ingestCategories");
+        g.MapPost("/measures", Measures).WithName("ingestMeasures");
         g.MapPost("/rules", Rules).WithName("ingestRules");
         g.MapPost("/segments", Segments).WithName("ingestSegments").Accepts<byte[]>(SegmentFormat.MediaType);
+        g.MapPost("/snapshots", EndSnapshot).WithName("ingestSnapshots");
+    }
+
+    /// <summary>A snapshot run's end (docs/features/datasets.md): commit replaces the workflow's earlier runs, abort drops this one.</summary>
+    private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult, ProblemHttpResult>> EndSnapshot(
+        [FromBody] JsonObject body, ClaimsPrincipal user, Fbmcp.Api.Core.Runs.Snapshots snapshots, CancellationToken ct)
+    {
+        IngestResult r = await snapshots.EndAsync(Claims.AgentOf(user), body, ct);
+        return r.Outcome switch
+        {
+            IngestOutcome.Conflict => TypedResults.Problem(r.Error, statusCode: StatusCodes.Status409Conflict),
+            IngestOutcome.Stored or IngestOutcome.Duplicate => TypedResults.NoContent(),
+            IngestOutcome.Forbidden => AgentEndpoints.Forbidden(),
+            _ => TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [r.Error ?? "invalid"] }),
+        };
     }
 
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rows(
@@ -72,6 +88,11 @@ internal static class IngestEndpoints
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Categories(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
         Answer(await ingest.IngestCategoriesAsync(Claims.AgentOf(user), body, ct));
+
+    /// <summary>A dataset's measures per day and dimension value, from fbmcp-w (docs/features/measures.md).</summary>
+    private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Measures(
+        [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
+        Answer(await ingest.IngestMeasuresAsync(Claims.AgentOf(user), body, ct));
 
     /// <summary>Rule summary rows from fbmcp-w's rule summary reporter (docs/features/rules.md).</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rules(

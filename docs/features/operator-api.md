@@ -12,6 +12,7 @@ The operator API is the backend of the portal (daph). It lives under `/api/v1/`,
 | Rows | search, one row, histogram, series, numeric attributes | viewer | [row-queries.md](row-queries.md) |
 | Summaries | list, totals | viewer | [summaries.md](summaries.md) |
 | Categories | top values, totals | viewer | [categories.md](categories.md) |
+| Measures | `GET /measures`: a dataset measure per value of one dimension, paged, sorted and searchable; `GET /measures/distribution`: the spread of one value | viewer | [measures.md](measures.md) |
 | Overview | `GET /overview?at=`: every workflow's baseline days, last 24 hours, terminals and rule numbers in one answer (`OverviewQueries.cs`) | viewer | [summaries.md](summaries.md) |
 | Reports | `GET /reports?workflow=&from=&to=`: a top-down report of whole UTC days against a comparison range: summary, periods, the worst period, issues, worst and best terminals, chart data with facts (`ReportService.cs`) | viewer | [reports.md](reports.md) |
 | Workflow thresholds | `PUT /workflows/{id}/thresholds`: the attention thresholds this workflow overrides (`eventsRatio`, `eventsMinExtra`, `terminalRatio`, `terminalMinExtra`, `failRatio`, `failMin`, `slowRatio`, `slowMin`); `{}` clears them. Returned as `thresholds` by `/overview` and `/workflows` | operator | the portal's overview.md |

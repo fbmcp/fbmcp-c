@@ -35,7 +35,7 @@ public sealed class ConfigsOptions
     public const string Section = "Configs";
 
     /// <summary>The highest workflow schemaVersion fbmcp-c knows; higher ones get a warning.</summary>
-    public int MaxSchemaVersion { get; set; } = 2;
+    public int MaxSchemaVersion { get; set; } = 4;
 
     public int MaxConfigBytes { get; set; } = 1024 * 1024;
 }
@@ -51,6 +51,12 @@ public sealed class RetentionOptions
     public int AuditDays { get; set; }
     public int ReportRowsDays { get; set; }
     public int SummariesDays { get; set; }
+
+    /// <summary>
+    /// A snapshot workflow's run that neither committed nor aborted after this long has its data deleted, once the
+    /// workflow has a committed snapshot (docs/features/datasets.md). 0 never cleans.
+    /// </summary>
+    public int SnapshotStaleHours { get; set; } = 24;
 
     /// <summary>Portal usage events (docs/features/usage.md).</summary>
     public int UsageDays { get; set; } = 365;

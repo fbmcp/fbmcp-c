@@ -148,6 +148,28 @@ public sealed class Run
 
     /// <summary>jsonb: the run.result data.</summary>
     public string? Result { get; set; }
+
+    /// <summary>
+    /// A snapshot workflow's run (docs/features/datasets.md): null until it commits or aborts, then one of
+    /// <see cref="SnapshotStates"/>. Always null for append workflows.
+    /// </summary>
+    public string? Snapshot { get; set; }
+
+    /// <summary>When <see cref="Snapshot"/> last changed.</summary>
+    public DateTimeOffset? SnapshotAt { get; set; }
+}
+
+/// <summary>Where a snapshot run stands (docs/features/datasets.md).</summary>
+public static class SnapshotStates
+{
+    /// <summary>The workflow's current data: it replaced every earlier run.</summary>
+    public const string Committed = "committed";
+
+    /// <summary>A newer run committed; this run's rows, summaries and categories were deleted.</summary>
+    public const string Superseded = "superseded";
+
+    /// <summary>The run failed, was cancelled, or never committed; its data was deleted.</summary>
+    public const string Aborted = "aborted";
 }
 
 public static class RunOrigins
@@ -257,6 +279,31 @@ public sealed class RunCategory
     public DateTimeOffset ReceivedAt { get; set; }
 }
 
+/// <summary>
+/// One measure of one group of a run (docs/features/measures.md): rows of a UTC day ("" without a time) with one value
+/// of one dimension ("" and "" for every row). Measure "" is the row count. fbmcp-w may send a group more than once; the
+/// counts add up and the sketches merge.
+/// </summary>
+public sealed class RunMeasure
+{
+    public string RunId { get; set; } = "";
+    public string Day { get; set; } = "";
+    public string Dimension { get; set; } = "";
+    public string Value { get; set; } = "";
+    public string Measure { get; set; } = "";
+    public string Workflow { get; set; } = "";
+    public long N { get; set; }
+    public long Invalid { get; set; }
+    public double Sum { get; set; }
+    public double? Min { get; set; }
+    public double? Max { get; set; }
+
+    /// <summary>The value sketch as JSON (MeasureSketch), or null for the row count.</summary>
+    public string? Sketch { get; set; }
+
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
 public static class CategorySources
 {
     public const string Result = "result";
@@ -322,6 +369,7 @@ public static class IngestKinds
     public const string Segments = "segments";
     public const string Rules = "rules";
     public const string RuleSegments = "rule_segments";
+    public const string Measures = "measures";
 }
 
 public sealed class AuditEntryCopy

@@ -56,6 +56,9 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
                 DELETE FROM run_categories WHERE ctid IN (SELECT ctid FROM run_categories WHERE received_at < {before} LIMIT {Batch})
                 """, ct));
             await InBatches(() => db.Database.ExecuteSqlAsync($"""
+                DELETE FROM run_measures WHERE ctid IN (SELECT ctid FROM run_measures WHERE received_at < {before} LIMIT {Batch})
+                """, ct));
+            await InBatches(() => db.Database.ExecuteSqlAsync($"""
                 DELETE FROM run_rule_summaries WHERE ctid IN (SELECT ctid FROM run_rule_summaries WHERE received_at < {before} LIMIT {Batch})
                 """, ct));
         }
