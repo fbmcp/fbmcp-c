@@ -34,6 +34,7 @@ internal static class DataEndpoints
 
         api.MapGet("/overview", GetOverview).WithTags("Overview").WithName("getOverview").RequireAuthorization(Policies.Viewer);
         api.MapGet("/reports", GetReport).WithTags("Reports").WithName("getReport").RequireAuthorization(Policies.Viewer);
+        api.MapPost("/query", RunAnalyticalQuery).WithTags("Query").WithName("queryAnalytics").RequireAuthorization(Policies.Viewer);
 
         RouteGroupBuilder summaries = api.MapGroup("/summaries").WithTags("Summaries").RequireAuthorization(Policies.Viewer);
         summaries.MapGet("", ListSummaries).WithName("listSummaries");
@@ -221,16 +222,28 @@ internal static class DataEndpoints
         if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
         if (q.Attr is null || !RowSeriesService.AttrName().IsMatch(q.Attr)) errors["attr"] = ["1-128 letters, digits, '_', '.', '-'"];
         if (q.Buckets is < 1 or > RowSeriesService.MaxBuckets) errors["buckets"] = [$"1-{RowSeriesService.MaxBuckets}"];
+        if (!string.IsNullOrEmpty(q.By) && !RowSeriesService.ByName().IsMatch(q.By)) errors["by"] = ["@source or 1-128 letters, digits, '_', '.', '-'"];
         if (PersonalProbe(q.ToFilter(), q.Attr, await PersonalFor(q.ToFilter(), datasets, http, ct)) is { } personalErrors)
             foreach ((string k, string[] v) in personalErrors) errors[k] = v;
+        if (!string.IsNullOrEmpty(q.By) && q.By != "@source")
+        {
+            Dictionary<string, HashSet<string>> allPersonal = await datasets.PersonalAsync(q.ToFilter().WorkflowIds, ct);
+            if (allPersonal.Values.Any(p => p.Contains(q.By)))
+            {
+                errors["by"] = [$"'{q.By}' is personal data; it cannot be used to split series"];
+            }
+        }
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
 
         string etag = cache.ETag(http.Request);
         if (ChartCache.NotModified(http, etag)) return TypedResults.StatusCode(StatusCodes.Status304NotModified);
         return TypedResults.Ok(await cache.GetAsync(etag, async () =>
         {
-            RowSeries s = await series.ReadAsync(q.ToFilter(), q.Attr!, q.Buckets ?? 400, ct);
-            return new RowSeriesDto(s.Start, s.BucketSeconds, s.Buckets, s.Total, s.Counts, s.Min, s.Max, s.Avg, s.First, s.Last);
+            RowSeries s = await series.ReadAsync(q.ToFilter(), q.Attr!, q.Buckets ?? 400, q.By, ct);
+            IReadOnlyList<NamedRowSeriesDto>? split = s.Series?
+                .Select(ns => new NamedRowSeriesDto(ns.Key, ns.Total, ns.Counts, ns.Min, ns.Max, ns.Avg, ns.Sum, ns.First, ns.Last))
+                .ToList();
+            return new RowSeriesDto(s.Start, s.BucketSeconds, s.Buckets, s.Total, s.Counts, s.Min, s.Max, s.Avg, s.Sum, s.First, s.Last, split);
         }));
     }
 
@@ -385,6 +398,42 @@ internal static class DataEndpoints
         {
             errors["sort"] = ["subject or a column name"];
         }
+        int group = -1;
+        if (q.GroupBy is { Length: > 0 } groupName && (group = columns.FindIndex(c => c.Name == groupName)) < 0 && errors.Count == 0)
+        {
+            errors["groupBy"] = ["a column name"];
+        }
+        else if (group >= 0 && columns[group].Kind != JoinKind.Dimension && errors.Count == 0)
+        {
+            errors["groupBy"] = ["a column of kind dimension"];
+        }
+        int group2 = -1;
+        if (q.GroupBy2 is { Length: > 0 } group2Name && errors.Count == 0)
+        {
+            if (group < 0) errors["groupBy2"] = ["needs groupBy"];
+            else if ((group2 = columns.FindIndex(c => c.Name == group2Name)) < 0) errors["groupBy2"] = ["a column name"];
+            else if (columns[group2].Kind != JoinKind.Dimension) errors["groupBy2"] = ["a column of kind dimension"];
+            else if (group2 == group) errors["groupBy2"] = ["a different column than groupBy"];
+        }
+        if (q.Top is { } topN && errors.Count == 0)
+        {
+            if (topN is < 1 or > 100) errors["top"] = ["1-100"];
+            else if (group < 0) errors["top"] = ["needs groupBy"];
+            else if (sort < 0 || columns[sort].Kind == JoinKind.Dimension) errors["top"] = ["needs sort: a numeric column"];
+        }
+        var where = new List<JoinCondition>();
+        if (q.Where is { Count: > 12 }) errors["where"] = ["at most 12 conditions"];
+        foreach (JoinWhereRequest w in q.Where ?? [])
+        {
+            if (errors.ContainsKey("where")) break;
+            int column = columns.FindIndex(c => c.Name == w.Column);
+            bool hasValues = w.Values is { Count: > 0 };
+            if (column < 0) errors["where"] = ["each condition names a column of the request"];
+            else if (w.Values is { Count: > 200 }) errors["where"] = ["at most 200 values in a condition"];
+            else if (!hasValues && w.Min is null && w.Max is null) errors["where"] = ["each condition needs values, min or max"];
+            else if (w.Min is { } lo && w.Max is { } hi && hi < lo) errors["where"] = ["max must not be below min"];
+            else where.Add(new JoinCondition(w.Column!, w.Values, w.Min, w.Max));
+        }
         int page = q.Page ?? 1, size = q.PageSize ?? 100;
         if (page < 1) errors["page"] = ["1 or more"];
         if (size is < 1 or > 500) errors["pageSize"] = ["1-500"];
@@ -392,17 +441,25 @@ internal static class DataEndpoints
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
         try
         {
-            JoinPage result = await join.JoinAsync(columns, q.From, q.To, sort, q.Desc ?? false, page, size, ct);
+            JoinPage result = await join.JoinAsync(columns, q.From, q.To, sort, q.Desc ?? false, page, size, ct, group, q.Subject, group2, q.Top ?? 0, where);
             return TypedResults.Ok(new JoinDto(result.SubjectField,
                 [.. columns.Select(c => new JoinColumnDto(c.Name, c.Workflow, c.Kind.ToString().ToLowerInvariant(), c.Field))],
                 [.. result.Items.Select(r => new JoinRowDto(r.Subject, columns.Select((c, i) => (c.Name, r.Values[i])).ToDictionary(x => x.Name, x => x.Item2)))],
-                page, size, result.Total, result.Matched, [.. result.Workflows.Select(w => new JoinWorkflowDto(w.Workflow, w.Subjects, w.Missing))]));
+                page, size, result.Total, result.Matched, [.. result.Workflows.Select(w => new JoinWorkflowDto(w.Workflow, w.Subjects, w.Missing))],
+                result.Groups is null ? null : [.. result.Groups.Select(GroupDto)], result.Overall is null ? null : GroupDto(result.Overall),
+                result.Cells is null ? null : [.. result.Cells.Select(c => new JoinCellDto(c.Value, c.Value2, c.Subjects, StatsDto(c.Stats)))],
+                result.Cohort is null ? null : new JoinCohortDto(result.Cohort.Subjects, [.. result.Cohort.Groups.Select(g => new JoinCohortGroupDto(g.Value, g.Subjects))])));
         }
         catch (JoinRefused refused)
         {
             return TypedResults.ValidationProblem(refused.Errors);
         }
     }
+
+    private static JoinGroupDto GroupDto(JoinGroup g) => new(g.Value, g.Subjects, StatsDto(g.Stats));
+
+    private static Dictionary<string, JoinStatsDto?> StatsDto(IReadOnlyDictionary<string, JoinStats?> stats) =>
+        stats.ToDictionary(x => x.Key, x => x.Value is { } v ? new JoinStatsDto(v.N, v.Mean, v.Median, v.Min, v.Max) : null);
 
     private static MeasureFilter ToFilter(MeasureQuery q) =>
         new(q.Workflow!, q.Dimension ?? "", q.Measure ?? "", q.From, q.To, q.Search);
@@ -494,5 +551,26 @@ internal static class DataEndpoints
         if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
         if (q.Buckets is < 1 or > RuleQueries.MaxBuckets) errors["buckets"] = [$"1-{RuleQueries.MaxBuckets}"];
         return errors;
+    }
+
+    private static async Task<Results<Ok<QueryResponseDto>, ValidationProblem>> RunAnalyticalQuery(
+        QueryRequestDto body,
+        Fbmcp.Api.Core.Query.IAnalyticalQueryEngine engine,
+        ChartCache cache,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        byte[] hash = System.Security.Cryptography.SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(body));
+        string cacheKey = $"{cache.ETag(http.Request)}:{Convert.ToHexString(hash)}";
+        try
+        {
+            QueryResponseDto dto = await cache.GetAsync(cacheKey, async () =>
+                QueryResponseDto.From(await engine.ExecuteAsync(body.ToCore(), ct)));
+            return TypedResults.Ok(dto);
+        }
+        catch (Fbmcp.Api.Core.Query.QueryRefusedException ex)
+        {
+            return TypedResults.ValidationProblem(ex.Errors);
+        }
     }
 }

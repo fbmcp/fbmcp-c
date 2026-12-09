@@ -9,6 +9,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Agents;
+using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Core.Runs;
 using Fbmcp.Api.Core.Runtime;
@@ -42,7 +43,7 @@ internal sealed record IngestResult(IngestOutcome Outcome, int Rows = 0, string?
 /// stored whole or not at all, and a repeated request changes nothing.
 /// </summary>
 internal sealed class IngestService(
-    FbmcpDbContext db, TimeProvider time, SegmentCatalog catalog, ExecutionContextGate? gate = null, EntitlementPolicy? entitlements = null)
+    FbmcpDbContext db, TimeProvider time, SegmentCatalog catalog, Datasets datasets, ExecutionContextGate? gate = null, EntitlementPolicy? entitlements = null)
 {
     /// <summary>The run columns on every detail and summary row (fbmcp-w's ReportColumns.Run).</summary>
     private static readonly string[] RunColumns = ["instance", "cycle_id", "backup_dir", "workflow", "workflow_revision", "config_hash", "run_id"];
@@ -109,6 +110,9 @@ internal sealed class IngestService(
         await catalog.EnsureDaysAsync(conn, segments.Select(m => m.EventDay), ct);
         long[] ids = await SegmentStore.NextIdsAsync(conn, segments.Count, ct);
         int rows = segments.Sum(m => m.Rows);
+        Dictionary<(string Subject, string Dimension, string Value), long>? subjectDims = h.Rule.Length == 0
+            ? await ExtractSubjectDimsAsync(h.Workflow, segments, ct)
+            : null;
 
         await catalog.Writers.WaitAsync(ct);
         try
@@ -119,6 +123,10 @@ internal sealed class IngestService(
                 return new IngestResult(IngestOutcome.Duplicate);
             }
             await SegmentStore.CopyAsync(conn, h, segments, ids, sourceKeys, now, ct);
+            if (subjectDims is { Count: > 0 })
+            {
+                await SegmentStore.UpsertSubjectDimsAsync(conn, h.RunId, h.Workflow, subjectDims, now, ct);
+            }
             // A run's row count is its match rows; rule rows are counted by their rule summaries.
             await RunStore.RecordIngestAsync(db, h.RunId, h.Rule.Length > 0 ? 0 : rows, h.Revision, h.ConfigHash, h.CycleId, ct);
             await tx.CommitAsync(ct);
@@ -129,6 +137,68 @@ internal sealed class IngestService(
         }
         catalog.Bump();
         return new IngestResult(IngestOutcome.Stored, rows);
+    }
+
+    private async Task<Dictionary<(string Subject, string Dimension, string Value), long>?> ExtractSubjectDimsAsync(
+        string workflow, List<SegmentMeta> segments, CancellationToken ct)
+    {
+        JsonObject? dataset = (await datasets.OfAsync([workflow], ct)).GetValueOrDefault(workflow);
+        if (dataset?["subject"]?["field"] is not JsonValue sf || !sf.TryGetValue(out string? subjectField) || string.IsNullOrEmpty(subjectField))
+            return null;
+        HashSet<string> personal = Datasets.Personal(dataset);
+        if (personal.Contains(subjectField)) return null;
+
+        var dimNames = new List<string>();
+        if (dataset["fields"] is JsonObject fields)
+        {
+            foreach ((string name, JsonNode? node) in fields)
+            {
+                if (name == subjectField || personal.Contains(name)) continue;
+                if (Datasets.FieldRoleOf(node) == "dimension") dimNames.Add(name);
+            }
+        }
+        if (dimNames.Count == 0) return null;
+
+        var counts = new Dictionary<(string Subject, string Dimension, string Value), long>();
+        foreach (SegmentMeta m in segments)
+        {
+            int subjIdx = Array.IndexOf(m.Attrs, subjectField);
+            if (subjIdx < 0) continue;
+            var need = new List<int> { subjIdx };
+            var dimIndices = new List<(int AttrIdx, string Name)>();
+            foreach (string dn in dimNames)
+            {
+                int di = Array.IndexOf(m.Attrs, dn);
+                if (di >= 0)
+                {
+                    need.Add(di);
+                    dimIndices.Add((di, dn));
+                }
+            }
+            if (dimIndices.Count == 0) continue;
+
+            SegmentData d = SegmentData.DecodeProjected(
+                m.Data, m.RawLength, m.Attrs,
+                needTime: false, needMeta: false, needRaw: false,
+                needAttrs: need.ToArray(), decodeTextForNumeric: true);
+            for (int r = 0; r < d.Count; r++)
+            {
+                if (d.AttrTag(subjIdx, r) == SegmentFormat.TagNull) continue;
+                string subj = Encoding.UTF8.GetString(d.AttrBytes(subjIdx, r));
+                if (subj.Length == 0) continue;
+                if (subj.Length > 512) subj = subj[..512];
+                foreach ((int di, string dName) in dimIndices)
+                {
+                    if (d.AttrTag(di, r) == SegmentFormat.TagNull) continue;
+                    string val = Encoding.UTF8.GetString(d.AttrBytes(di, r));
+                    if (val.Length == 0) continue;
+                    if (val.Length > 512) val = val[..512];
+                    var key = (subj, dName, val);
+                    counts[key] = counts.GetValueOrDefault(key) + 1;
+                }
+            }
+        }
+        return counts.Count == 0 ? null : counts;
     }
 
     /// <summary>

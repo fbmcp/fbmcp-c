@@ -88,6 +88,25 @@ public class ConfigEnvelopeTests
     }
 
     [Fact]
+    public void Schema_version_5_with_derive_array_is_accepted_without_warning()
+    {
+        EnvelopeResult ok = ConfigEnvelope.Check(
+            "driver-logs",
+            JsonNode.Parse("""{"schemaVersion":5,"derive":[{"name":"sym","fromFile":"^([A-Z]+)-"}]}"""),
+            maxSchemaVersion: 5,
+            maxBytes: 1024 * 1024);
+        Assert.True(ok.Ok);
+        Assert.DoesNotContain(ok.Warnings, w => w.Contains("schemaVersion 5", StringComparison.Ordinal) || w.Contains("\"derive\"", StringComparison.Ordinal));
+
+        EnvelopeResult bad = ConfigEnvelope.Check(
+            "driver-logs",
+            JsonNode.Parse("""{"schemaVersion":5,"derive":{}}"""),
+            maxSchemaVersion: 5,
+            maxBytes: 1024 * 1024);
+        Assert.Contains("derive must be an array", bad.Errors);
+    }
+
+    [Fact]
     public void Ingest_reporters_silence_their_warnings()
     {
         EnvelopeResult r = Check("""

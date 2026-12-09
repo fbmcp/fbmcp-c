@@ -181,7 +181,8 @@ internal sealed class Snapshots(FbmcpDbContext db, SegmentCatalog catalog, Datas
               AND (EXISTS (SELECT 1 FROM row_segments s WHERE s.run_id = r.run_id)
                 OR EXISTS (SELECT 1 FROM run_summaries m WHERE m.run_id = r.run_id)
                 OR EXISTS (SELECT 1 FROM run_categories k WHERE k.run_id = r.run_id)
-                OR EXISTS (SELECT 1 FROM run_measures e WHERE e.run_id = r.run_id))
+                OR EXISTS (SELECT 1 FROM run_measures e WHERE e.run_id = r.run_id)
+                OR EXISTS (SELECT 1 FROM run_subject_dims d WHERE d.run_id = r.run_id))
             """).ToListAsync(ct);
         if (stale.Count == 0 && late.Count == 0) return 0;
         DateTimeOffset now = time.GetUtcNow();
@@ -211,7 +212,8 @@ internal sealed class Snapshots(FbmcpDbContext db, SegmentCatalog catalog, Datas
                  u AS (DELETE FROM rule_rollup_1m WHERE run_id = ANY(CAST({runIds} AS bpchar[]))),
                  m AS (DELETE FROM run_summaries WHERE run_id = ANY(CAST({runIds} AS bpchar[]))),
                  k AS (DELETE FROM run_categories WHERE run_id = ANY(CAST({runIds} AS bpchar[]))),
-                 e AS (DELETE FROM run_measures WHERE run_id = ANY(CAST({runIds} AS bpchar[])))
+                 e AS (DELETE FROM run_measures WHERE run_id = ANY(CAST({runIds} AS bpchar[]))),
+                 sd AS (DELETE FROM run_subject_dims WHERE run_id = ANY(CAST({runIds} AS bpchar[])))
             DELETE FROM run_rule_summaries WHERE run_id = ANY(CAST({runIds} AS bpchar[]))
             """, ct);
     }

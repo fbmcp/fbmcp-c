@@ -929,6 +929,55 @@ namespace Fbmcp.Api.Data.Migrations
                     b.ToTable("run_rule_summaries");
                 });
 
+            modelBuilder.Entity("Fbmcp.Api.Data.RunSubjectDim", b =>
+                {
+                    b.Property<string>("RunId")
+                        .HasMaxLength(26)
+                        .HasColumnType("character(26)")
+                        .HasColumnName("run_id")
+                        .IsFixedLength();
+
+                    b.Property<string>("Subject")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("subject");
+
+                    b.Property<string>("Dimension")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("dimension");
+
+                    b.Property<string>("Value")
+                        .HasMaxLength(512)
+                        .HasColumnType("character varying(512)")
+                        .HasColumnName("value");
+
+                    b.Property<long>("N")
+                        .HasColumnType("bigint")
+                        .HasColumnName("n");
+
+                    b.Property<DateTimeOffset>("ReceivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("received_at");
+
+                    b.Property<string>("Workflow")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("workflow");
+
+                    b.HasKey("RunId", "Subject", "Dimension", "Value")
+                        .HasName("pk_run_subject_dims");
+
+                    b.HasIndex("ReceivedAt")
+                        .HasDatabaseName("ix_run_subject_dims_received_at");
+
+                    b.HasIndex("Workflow", "Dimension", "Subject")
+                        .HasDatabaseName("ix_run_subject_dims_workflow_dimension_subject");
+
+                    b.ToTable("run_subject_dims", (string)null);
+                });
+
             modelBuilder.Entity("Fbmcp.Api.Data.RunSummary", b =>
                 {
                     b.Property<string>("RunId")
@@ -1015,6 +1064,33 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_run_summaries_workflow_terminal_first_ts");
 
                     b.ToTable("run_summaries");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.SavedFilterList", b =>
+                {
+                    b.Property<string>("OwnerId")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("owner_id");
+
+                    b.Property<string>("Filters")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("filters");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("OwnerId")
+                        .HasName("pk_saved_filters");
+
+                    b.ToTable("saved_filters", (string)null);
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.SnapshotDigest", b =>
@@ -1575,6 +1651,16 @@ namespace Fbmcp.Api.Data.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_run_rule_summaries_run_id");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.RunSubjectDim", b =>
+                {
+                    b.HasOne("Fbmcp.Api.Data.Run", null)
+                        .WithMany()
+                        .HasForeignKey("RunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_run_subject_dims_run_id");
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.RunSummary", b =>

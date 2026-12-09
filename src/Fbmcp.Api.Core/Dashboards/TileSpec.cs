@@ -67,6 +67,9 @@ internal enum TileKind
 
     /// <summary>How the values of one measure spread, over every row or one dimension value. No range: every row.</summary>
     [JsonStringEnumMemberName("measureSpread")] MeasureSpread,
+
+    /// <summary>An arbitrary multi-dimensional analytical query (COUNT/SUM/AVG/MIN/MAX/P10/P50/P90/FIRST/LAST) with filters and 0-2 groupBy dimensions.</summary>
+    [JsonStringEnumMemberName("query")] Query,
 }
 
 /// <summary>
@@ -139,6 +142,17 @@ internal enum TileAgg
     [JsonStringEnumMemberName("p90")] P90,
 }
 
+internal sealed record TileFilterSpec
+{
+    public required string Field { get; init; }
+    public required string Op { get; init; }
+    public string? Value { get; init; }
+    public IReadOnlyList<string>? Values { get; init; }
+    public double? Min { get; init; }
+    public double? Max { get; init; }
+    public string? Workflow { get; init; }
+}
+
 /// <summary>
 /// A tile of a dashboard: what to ask fbmcp-c and how to draw it. It holds no data; the portal reads the numbers
 /// with the user's own token when it draws the tile. Give <see cref="Range"/>, or <see cref="From"/> and <see cref="To"/>.
@@ -196,6 +210,32 @@ internal sealed record TileSpec
     /// <summary>For measures and measureSpread: a dimension field, or "@source". Empty: every row together.</summary>
     public string? Dimension { get; init; }
 
+    /// <summary>
+    /// For measures: a second workflow whose <see cref="Dimension"/> groups this workflow's measure, linked by the
+    /// subject field both datasets share (docs/features/measures.md, "Group by"). Each subject's average of the measure is
+    /// grouped by the subject's value of the dimension, and <see cref="Agg"/> (avg, median, min, max or n) is taken over the
+    /// subjects of each value. For example the average grade per school, when grades have no school field.
+    /// </summary>
+    public string? DimensionWorkflow { get; init; }
+
+    /// <summary>
+    /// For measures, a two-factor view: a second dimension field. Each cell of a grid is the <see cref="Agg"/> (avg, median,
+    /// min, max or n) over the subjects that have one value of <see cref="Dimension"/> and one of this, for example the average
+    /// grade by study time (rows) and the mother's education (columns). Needs <see cref="Dimension"/> and <see cref="Measure"/>;
+    /// drawn as a heatmap or a table.
+    /// </summary>
+    public string? Dimension2 { get; init; }
+
+    /// <summary>
+    /// For measures, "who are the best": the 1-100 subjects with the highest average of <see cref="Measure"/> (each subject's
+    /// own average), and how many of them have each value of <see cref="Dimension"/>, next to the share of all subjects.
+    /// Needs <see cref="Measure"/> and <see cref="Dimension"/> (also from <see cref="DimensionWorkflow"/>); leave <see cref="Agg"/> out.
+    /// </summary>
+    public int? Top { get; init; }
+
+    /// <summary>For measures with <see cref="Dimension2"/>: the workflow that has it, when it is not the tile's own (linked by the subject both share).</summary>
+    public string? Dimension2Workflow { get; init; }
+
     /// <summary>For measureSpread with <see cref="Dimension"/>, required: the dimension value whose spread is drawn.</summary>
     public string? Value { get; init; }
 
@@ -214,6 +254,15 @@ internal sealed record TileSpec
     /// default 10).
     /// </summary>
     public int? Limit { get; init; }
+
+    /// <summary>Optional row/dimension filters for timeline, attribute, measures, measureSpread and query tiles (at most 10).</summary>
+    public IReadOnlyList<TileFilterSpec>? Filters { get; init; }
+
+    /// <summary>For attribute tiles: split the numeric series by a dimension attribute or <c>@source</c> (top 12 series).</summary>
+    public string? SeriesBy { get; init; }
+
+    /// <summary>For query tiles: 0-2 dimensions to group by (field names, <c>@source</c>, or <c>@time</c>).</summary>
+    public IReadOnlyList<string>? GroupBy { get; init; }
 }
 
 /// <summary>Reads and checks tile specs. The portal, fbmcp-assist and the dashboards API all use these rules.</summary>
@@ -288,7 +337,7 @@ internal static partial class TileSpecs
             if (hasRange || hasFixed) Error("range", $"{Name(s.Kind)} tiles have no range; leave range, from and to out");
         }
         else if (hasRange && hasFixed) Error("range", "give range, or from and to, not both");
-        else if (!hasRange && !hasFixed && IsMeasureKind(s.Kind)) { } // Every row, with or without a time.
+        else if (!hasRange && !hasFixed && (IsMeasureKind(s.Kind) || s.Kind == TileKind.Query)) { } // Every row, with or without a time.
         else if (!hasRange && !hasFixed) Error("range", "required: today, yesterday, last_week, last_Nd or last_Nh; or give from and to");
         else if (hasRange && RangeError(s.Range!) is { } rangeError) Error("range", rangeError);
         else if (hasFixed)
@@ -305,24 +354,137 @@ internal static partial class TileSpecs
         if (s.Text is not null && s.Kind is not (TileKind.Timeline or TileKind.Attribute)) Error("text", "only for timeline and attribute");
         if (s.Terminal is not null && categoryKind) Error("terminal", "categories have no terminal filter; leave it out");
         bool measureKind = IsMeasureKind(s.Kind);
-        if (s.Agg is not null && s.Kind is not (TileKind.Attribute or TileKind.Measures)) Error("agg", "only for attribute and measures");
-        if (s.Kind == TileKind.Attribute && s.Agg is not (null or TileAgg.Avg or TileAgg.Min or TileAgg.Max or TileAgg.Last))
-            Error("agg", "for attribute: one of avg, min, max, last");
+        bool queryKind = s.Kind == TileKind.Query;
+        bool analyticsKind = measureKind || queryKind;
+        if (s.Agg is not null && s.Kind is not (TileKind.Attribute or TileKind.Measures or TileKind.Query))
+            Error("agg", "only for attribute, measures and query");
+        if (s.Kind == TileKind.Attribute && s.Agg is not (null or TileAgg.Avg or TileAgg.Sum or TileAgg.Min or TileAgg.Max or TileAgg.Last))
+            Error("agg", "for attribute: one of avg, sum, min, max, last");
         if (s.Kind == TileKind.Measures && s.Agg == TileAgg.Last) Error("agg", "for measures: one of n, sum, avg, min, max, median, p90");
-        if (s.Kind == TileKind.Measures && string.IsNullOrEmpty(s.Measure) && s.Agg is not (null or TileAgg.N))
+        if (s.Kind is TileKind.Measures or TileKind.Query && string.IsNullOrEmpty(s.Measure) && s.Agg is not (null or TileAgg.N))
             Error("agg", "without a measure the tile counts rows: leave agg out, or give n");
-        if (!measureKind)
+        if (!analyticsKind)
         {
-            if (s.Measure is not null) Error("measure", "only for measures and measureSpread");
-            if (s.Dimension is not null) Error("dimension", "only for measures and measureSpread");
+            if (s.Measure is not null) Error("measure", "only for measures, measureSpread and query");
+            if (s.Dimension is not null) Error("dimension", "only for measures, measureSpread and query");
         }
         if (s.Value is not null && s.Kind != TileKind.MeasureSpread) Error("value", "only for measureSpread");
-        if (measureKind)
+        if (s.SeriesBy is not null)
         {
-            if (string.IsNullOrWhiteSpace(s.Workflow)) Error("workflow", "required: measures belong to one workflow's dataset");
-            if (s.Terminal is not null) Error("terminal", "measures have no terminal filter; use dimension @source");
+            if (s.Kind != TileKind.Attribute) Error("seriesBy", "only for attribute");
+            else if (!SeriesByName().IsMatch(s.SeriesBy)) Error("seriesBy", "@source or 1-128 letters, digits, '_', '.', '-'");
+        }
+        if (s.GroupBy is not null)
+        {
+            if (!queryKind) Error("groupBy", "only for query");
+            else if (s.GroupBy.Count > 2) Error("groupBy", "at most 2 dimensions");
+            else
+            {
+                for (int i = 0; i < s.GroupBy.Count; i++)
+                {
+                    string g = s.GroupBy[i];
+                    if (string.IsNullOrWhiteSpace(g) || !GroupFieldName().IsMatch(g))
+                    {
+                        Error($"groupBy[{i}]", "1-128 characters: a field name, @source or @time");
+                    }
+                }
+            }
+        }
+        if (s.Filters is not null)
+        {
+            if (s.Kind is not (TileKind.Attribute or TileKind.Timeline or TileKind.Measures or TileKind.MeasureSpread or TileKind.Query))
+            {
+                Error("filters", "only for timeline, attribute, measures, measureSpread and query");
+            }
+            else if (s.Filters.Count > 10)
+            {
+                Error("filters", "at most 10 filters");
+            }
+            else
+            {
+                for (int i = 0; i < s.Filters.Count; i++)
+                {
+                    TileFilterSpec f = s.Filters[i];
+                    string fp = $"filters[{i}].";
+                    if (string.IsNullOrWhiteSpace(f.Field) || !GroupFieldName().IsMatch(f.Field))
+                        Error(fp + "field", "1-128 characters: a field name, @source or @time");
+                    if (f.Workflow is not null && !AttrName().IsMatch(f.Workflow))
+                        Error(fp + "workflow", "one workflow id");
+                    switch (f.Op)
+                    {
+                        case "eq" or "neq" or "contains":
+                            if (f.Value is null) Error(fp + "value", $"'{f.Op}' requires value");
+                            break;
+                        case "in":
+                            if (f.Values is null || f.Values.Count is 0 or > 256) Error(fp + "values", "'in' requires 1-256 values");
+                            break;
+                        case "range":
+                            if (f.Min is null && f.Max is null) Error($"filters[{i}]", "'range' requires min, max or both");
+                            else if (f.Min is { } lo && f.Max is { } hi && lo > hi) Error($"filters[{i}]", "min must not exceed max");
+                            break;
+                        case "isNull" or "notNull":
+                            break;
+                        default:
+                            Error(fp + "op", "one of eq, neq, in, contains, range, isNull, notNull");
+                            break;
+                    }
+                }
+            }
+        }
+        if (s.DimensionWorkflow is not null)
+        {
+            if (s.Kind is not (TileKind.Measures or TileKind.Query)) Error("dimensionWorkflow", "only for measures and query");
+            else
+            {
+                if (!AttrName().IsMatch(s.DimensionWorkflow)) Error("dimensionWorkflow", "one workflow id");
+                if (string.IsNullOrEmpty(s.Workflow)) Error("workflow", "required with dimensionWorkflow");
+                else if (string.Equals(s.DimensionWorkflow, s.Workflow, StringComparison.Ordinal)) Error("dimensionWorkflow", "leave it out to group by this workflow's own dimension");
+                if (string.IsNullOrEmpty(s.Measure)) Error("measure", "required with dimensionWorkflow: the measure whose per-subject average is grouped");
+                if (string.IsNullOrEmpty(s.Dimension) || s.Dimension == "@source") Error("dimension", "required with dimensionWorkflow: a dimension field of that workflow");
+                if (s.Agg is not (null or TileAgg.Avg or TileAgg.Median or TileAgg.Min or TileAgg.Max or TileAgg.N))
+                    Error("agg", "with dimensionWorkflow: one of avg, median, min, max, n (the subjects)");
+                if (s.Chart is TileChart.Spread) Error("chart", "with dimensionWorkflow: bar, table, or pie and donut for agg n");
+                if (s.Chart is TileChart.Pie or TileChart.Donut && s.Agg != TileAgg.N) Error("chart", "with dimensionWorkflow, pie and donut need agg n");
+            }
+        }
+        if (s.Dimension2 is not null || s.Dimension2Workflow is not null)
+        {
+            if (s.Kind is not (TileKind.Measures or TileKind.Query)) Error("dimension2", "only for measures and query");
+            else
+            {
+                if (string.IsNullOrEmpty(s.Dimension2) || s.Dimension2 == "@source" || !FieldName().IsMatch(s.Dimension2)) Error("dimension2", "a dimension field of the dataset (not @source), for the grid's columns");
+                if (string.IsNullOrEmpty(s.Measure)) Error("measure", "required with dimension2: the measure whose per-subject average fills the grid");
+                if (string.IsNullOrEmpty(s.Dimension) || s.Dimension == "@source") Error("dimension", "required with dimension2: a dimension field, for the grid's rows");
+                if (s.Dimension2Workflow is not null && !AttrName().IsMatch(s.Dimension2Workflow)) Error("dimension2Workflow", "one workflow id");
+                if (string.Equals(s.Dimension2Workflow, s.Workflow, StringComparison.Ordinal)) Error("dimension2Workflow", "leave it out for this workflow's own dimension");
+                if (string.Equals(s.Dimension2, s.Dimension, StringComparison.Ordinal)
+                    && string.Equals(s.Dimension2Workflow ?? s.Workflow, s.DimensionWorkflow ?? s.Workflow, StringComparison.Ordinal))
+                    Error("dimension2", "a different field than dimension");
+                if (s.Agg is not (null or TileAgg.Avg or TileAgg.Median or TileAgg.Min or TileAgg.Max or TileAgg.N))
+                    Error("agg", "with dimension2: one of avg, median, min, max, n (the subjects)");
+                if (s.Chart is not (null or TileChart.Heatmap or TileChart.Table)) Error("chart", "with dimension2: heatmap or table");
+            }
+        }
+        if (s.Top is not null)
+        {
+            if (s.Kind is not (TileKind.Measures or TileKind.Query)) Error("top", "only for measures and query");
+            else
+            {
+                if (s.Top is < 1 or > 100) Error("top", "1-100");
+                if (string.IsNullOrEmpty(s.Measure)) Error("measure", "required with top: the measure whose per-subject average ranks the subjects");
+                if (string.IsNullOrEmpty(s.Dimension) || s.Dimension == "@source") Error("dimension", "required with top: the dimension to compare the top subjects by");
+                if (s.Agg is not null) Error("agg", "with top: leave agg out");
+                if (s.Dimension2 is not null) Error("top", "not with dimension2: a cohort is shown by one dimension");
+                if (s.Chart is not (null or TileChart.Bar or TileChart.Table)) Error("chart", "with top: bar or table");
+            }
+        }
+        if (analyticsKind)
+        {
+            if (measureKind && string.IsNullOrWhiteSpace(s.Workflow)) Error("workflow", "required: measures belong to one workflow's dataset");
+            if (queryKind && string.IsNullOrWhiteSpace(s.Workflow) && (s.Workflows is null || s.Workflows.Count == 0)) Error("workflow", "required: query needs workflow or workflows");
+            if (s.Terminal is not null) Error("terminal", $"{Name(s.Kind)} tiles have no terminal filter; use dimension @source or filters");
             if (s.Measure is { } m && !FieldName().IsMatch(m)) Error("measure", "1-128 characters: a measure field of the dataset");
-            if (s.Dimension is { } d && !FieldName().IsMatch(d)) Error("dimension", "1-128 characters: a dimension field, or @source");
+            if (s.Dimension is { } d && !GroupFieldName().IsMatch(d)) Error("dimension", "1-128 characters: a dimension field, @source or @time");
             if (s.Kind == TileKind.MeasureSpread)
             {
                 if (string.IsNullOrEmpty(s.Measure)) Error("measure", "required: a measure field of the dataset");
@@ -341,15 +503,19 @@ internal static partial class TileSpecs
         if (ruleKind && !RuleNames.IsValid(s.Rule)) Error("rule", "required: the rule's name from list_rules (lower case letters, digits, '_', '-')");
         if (ruleKind && string.IsNullOrWhiteSpace(s.Workflow)) Error("workflow", "required for rule tiles: the workflow the rule belongs to");
         if (s.Limit is not null && s.Kind is not (TileKind.Terminals or TileKind.Categories or TileKind.Timeline or TileKind.Attention
-                or TileKind.Runs or TileKind.Workflows or TileKind.Measures))
+                or TileKind.Runs or TileKind.Workflows or TileKind.Measures or TileKind.Query))
         {
-            Error("limit", "only for terminals, categories, timeline, attention, runs, workflows and measures");
+            Error("limit", "only for terminals, categories, timeline, attention, runs, workflows, measures and query");
         }
         if (s.Limit is < 1 or > MaxLimit) Error("limit", $"1-{MaxLimit}");
         if (s.Chart is not null && status) Error("chart", $"{Name(s.Kind)} tiles have one way to draw; leave chart out");
         else if (s.Chart is { } chart && !ChartsFor(s.Kind).Contains(chart))
         {
             Error("chart", $"for {Name(s.Kind)}: one of {string.Join(", ", ChartsFor(s.Kind).Select(Name))}");
+        }
+        else if (s is { Kind: TileKind.Measures, Chart: TileChart.Heatmap, Dimension2: null })
+        {
+            Error("chart", "heatmap needs dimension2: a grid of two dimensions");
         }
         else if (s is { Kind: TileKind.Measures, Chart: TileChart.Pie or TileChart.Donut } && !string.IsNullOrEmpty(s.Measure)
                  && s.Agg is not (TileAgg.N or TileAgg.Sum))
@@ -372,12 +538,12 @@ internal static partial class TileSpecs
             Agg = s.Kind switch
             {
                 TileKind.Attribute => s.Agg ?? TileAgg.Avg,
-                TileKind.Measures => s.Agg ?? (string.IsNullOrEmpty(s.Measure) ? TileAgg.N : TileAgg.Avg),
+                TileKind.Measures or TileKind.Query => s.Agg ?? (string.IsNullOrEmpty(s.Measure) ? TileAgg.N : TileAgg.Avg),
                 _ => null,
             },
             Limit = s.Kind switch
             {
-                TileKind.Terminals or TileKind.Categories or TileKind.Workflows or TileKind.Measures => s.Limit ?? 10,
+                TileKind.Terminals or TileKind.Categories or TileKind.Workflows or TileKind.Measures or TileKind.Query => s.Limit ?? 10,
                 TileKind.Timeline or TileKind.Attention or TileKind.Runs => s.Limit ?? 8,
                 _ => null,
             },
@@ -428,10 +594,11 @@ internal static partial class TileSpecs
         TileKind.RuleDurations => [TileChart.Line, TileChart.Area, TileChart.Bar, TileChart.Table],
         // Each row against its own usual: a grid of cells is the only way that reads.
         TileKind.Workflows => [TileChart.Heatmap],
-        // A ranking of dimension values; pie and donut only when the values add up (checked with agg).
-        TileKind.Measures => [TileChart.Bar, TileChart.Spread, TileChart.Table, TileChart.Pie, TileChart.Donut],
+        // A ranking of dimension values; pie and donut only when the values add up (checked with agg); a heatmap only with dimension2.
+        TileKind.Measures => [TileChart.Bar, TileChart.Spread, TileChart.Table, TileChart.Pie, TileChart.Donut, TileChart.Heatmap],
         // One spread: value bands, or its percentiles as a table.
         TileKind.MeasureSpread => [TileChart.Histogram, TileChart.Table],
+        TileKind.Query => [TileChart.Number, TileChart.Bar, TileChart.Line, TileChart.Area, TileChart.Pie, TileChart.Donut, TileChart.Spread, TileChart.Histogram, TileChart.Heatmap, TileChart.Table],
         TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Note => [],
         _ => [TileChart.Bar, TileChart.Pie, TileChart.Donut, TileChart.Histogram, TileChart.Table],
     };
@@ -464,10 +631,10 @@ internal static partial class TileSpecs
         _ when e.Message.Contains("could not be mapped", StringComparison.Ordinal) => "unknown field; leave it out",
         _ when e.Message.Contains("missing required properties", StringComparison.Ordinal) => "kind and title are required",
         "" => "not a tile spec: " + e.Message,
-        "kind" => "one of total, timeline, terminals, categories, categoryTrend, attribute, ruleOutcomes, ruleDurations, workflows, measures, measureSpread, attention, runs, agents, note",
+        "kind" => "one of total, timeline, terminals, categories, categoryTrend, attribute, ruleOutcomes, ruleDurations, workflows, measures, measureSpread, query, attention, runs, agents, note",
         "by" => "one of terminal, workflow, archive, file",
         "compare" => "previousPeriod",
-        "agg" => "one of avg, min, max, last (attribute); n, sum, avg, min, max, median, p90 (measures)",
+        "agg" => "one of avg, sum, min, max, last (attribute); n, sum, avg, min, max, median, p90 (measures/query)",
         "chart" => "one of number, bar, line, area, pie, donut, histogram, heatmap, table",
         "from" or "to" => "an ISO 8601 time, for example 2026-11-30T00:00:00Z",
         "limit" => "a whole number",
@@ -483,4 +650,10 @@ internal static partial class TileSpecs
     /// <summary>A dataset field name, or @source; may be empty (every row, or the row count).</summary>
     [GeneratedRegex("^(@source|[^@\\p{Cc}][^\\p{Cc}]{0,127})?$", RegexOptions.CultureInvariant)]
     private static partial Regex FieldName();
+
+    [GeneratedRegex("^(@source|@time|[^@\\p{Cc}][^\\p{Cc}]{0,127})$", RegexOptions.CultureInvariant)]
+    private static partial Regex GroupFieldName();
+
+    [GeneratedRegex("^(@source|[A-Za-z0-9_.-]{1,128})$", RegexOptions.CultureInvariant)]
+    private static partial Regex SeriesByName();
 }

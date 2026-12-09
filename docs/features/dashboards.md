@@ -33,6 +33,10 @@ Both use the same rules, so a spec that the check accepts can always be saved.
 | `measure` | measures, measureSpread (required) | A `measure` field of the workflow's dataset ([measures.md](measures.md)). Left out of `measures`: the row count |
 | `dimension` | measures, measureSpread | A `dimension` field, the dataset's `subject.field`, or `@source`. Left out: every row together |
 | `value` | measureSpread, required with `dimension` | The dimension value whose spread is drawn |
+| `dimensionWorkflow` | measures | A second workflow, linked to `workflow` by the same subject field. `dimension` is then a dimension of that workflow, and `measure` is required: each subject's average of the measure is grouped by the subject's value of the dimension, and `agg` (`avg` default, `median`, `min`, `max`, or `n` for the subjects) is taken over the subjects of each value. The average grade per school when grades have no school field. Not in a workflow view. Chart `bar` or `table` (`pie` and `donut` with `n`) |
+| `dimension2` | measures | A two-factor view: a second `dimension` field for the columns of a grid (`dimension` gives its rows). Needs `measure` and `dimension`; each cell is the `agg` (`avg` default, `median`, `min`, `max`, `n`) over the subjects with that pair of values, from `POST /measures/join` with `groupBy` and `groupBy2`. Chart `heatmap` (default) or `table` |
+| `dimension2Workflow` | measures, with `dimension2` | The workflow that has `dimension2`, when it is not `workflow` or `dimensionWorkflow`'s own (linked by the same subject field) |
+| `top` | measures | "Who are the best": the 1-100 subjects with the highest average of `measure` (each subject's own average), and how many of them have each value of `dimension` (also a linked workflow's, with `dimensionWorkflow`), next to the share of all subjects. Needs `measure` and `dimension`; leave `agg` out; chart `bar` (default) or `table`. From `POST /measures/join` with `groupBy`, `sort` and `top` |
 | `text` | timeline, attribute | Text the raw line contains |
 | `chart` | all but status kinds | How to draw the data; leave it out for the kind's usual chart. See "Charts" |
 
@@ -61,7 +65,7 @@ Give `range`, or `from` and `to`, except for the **status kinds** (`attention`, 
 | `runs` | The newest runs and their status: `GET /work` |
 | `agents` | The agents, online or not: `GET /agents` |
 | `note` | Nothing: the tile shows `note` |
-| `measures` | `GET /measures` (the dimension values by the tile's value; percentiles rank the largest groups) |
+| `measures` | `GET /measures` (the dimension values by the tile's value; percentiles rank the largest groups); with `dimensionWorkflow`, `POST /measures/join` with `groupBy` ([measures.md](measures.md)) |
 | `measureSpread` | `GET /measures/distribution` |
 
 ## Folders
@@ -106,7 +110,7 @@ A chart that does not fit the kind is a 400 that names the charts that do.
 | `GET /api/v1/dashboards/{id}/shares` | The users it is shared with: `[{userId, name, access}]`. Owner only: 403 for others who can read it, 404 otherwise |
 | `PUT /api/v1/dashboards/{id}/shares` | Replaces them: `{shares: [{userId, access}]}`, `access` is `view` or `edit`, at most 50. Owner only. 400 for a user who never signed in, the owner, a duplicate or another access |
 | `GET /api/v1/users?q=` | Users who have signed in to the portal, whose name contains `q`: `[{userId, name}]`, 20 at most, never the caller |
-| `POST /api/v1/tiles/check` | Checks one spec. 200 with the spec and its defaults, or 400 with the wrong fields |
+| `POST /api/v1/tiles/check` | Checks one spec. 200 with the spec and its defaults, or 400 with the wrong fields. A `measures` or `measureSpread` tile also has its `measure` and `dimension` checked against the workflow's dataset (`TileFields`): a field of another workflow is refused with the workflow that has it ("set dimensionWorkflow to school-students"), so no tile is saved that would draw "no rows" |
 
 - A tile is `{id, width, spec}`: `id` is 1-64 letters, digits, `_` or `-`, unique in the dashboard; `width` is 1-12 columns of a 12-column grid (3 = a quarter, 4 = a third, 6 = a half, 12 = the whole row); `height` is 4-24 rows of 40 px, or null for as tall as the tile's content. At most 24 tiles. Widths saved before the 12-column grid were multiplied by 4 (migration `DashboardGrid12`). Saved `coverage` tiles were deleted when that kind was dropped (migration `RemoveCoverageTiles`).
 - Another user's private dashboard is a 404, never a 403.

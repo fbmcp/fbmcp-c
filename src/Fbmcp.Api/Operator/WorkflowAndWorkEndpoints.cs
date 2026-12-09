@@ -6,12 +6,19 @@ using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Configs;
+using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.Work;
 using Fbmcp.Api.Data;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.Net.Http.Headers;
 
 namespace Fbmcp.Api.Operator;
 
@@ -29,6 +36,22 @@ internal static class WorkflowAndWorkEndpoints
         wf.MapPut("/{workflowId}/config", Store).WithName("storeWorkflowConfig").Produces(StatusCodes.Status412PreconditionFailed).RequireAuthorization(Policies.Operator);
 
         wf.MapPut("/{workflowId}/thresholds", StoreThresholds).WithName("storeWorkflowThresholds").RequireAuthorization(Policies.Operator);
+        wf.MapPost("/{workflowId}/ingest", UploadWorkflowFiles)
+            .WithName("uploadWorkflowFiles")
+            .DisableAntiforgery()
+            .Accepts<IFormFileCollection>("multipart/form-data")
+            .WithMetadata(new RequestSizeLimitAttribute(536_870_912))
+            .Produces<PortalUploadResponseDto>(StatusCodes.Status202Accepted)
+            .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
+            .Produces(StatusCodes.Status404NotFound)
+            .Produces<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)
+            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)
+            .RequireAuthorization(Policies.Operator);
+
+        api.MapGet("/ingest/upload-status", UploadStatus)
+            .WithTags("Ingest")
+            .WithName("getPortalUploadStatus")
+            .RequireAuthorization(Policies.Viewer);
 
         RouteGroupBuilder work = api.MapGroup("/work").WithTags("Work");
         work.MapPost("", CreateWork).WithName("createWork").RequireAuthorization(Policies.Operator);
@@ -222,6 +245,161 @@ internal static class WorkflowAndWorkEndpoints
         }
         await log.RecordAsync(user, "work.retried", "work", item.WorkId, new JsonObject { ["retryOf"] = workId }, ct);
         return TypedResults.Created($"/api/v1/work/{Uri.EscapeDataString(item.WorkId)}", WorkItemDto.From(item));
+    }
+
+    private static Ok<PortalUploadStatusDto> UploadStatus(PortalIngestService ingest)
+    {
+        string? why = ingest.Unavailable();
+        return TypedResults.Ok(new PortalUploadStatusDto(why is null, why, ingest.MaxUploadBytes, ingest.MaxFiles));
+    }
+
+    private static async Task<IResult> UploadWorkflowFiles(
+        string workflowId,
+        ClaimsPrincipal principal,
+        PortalIngestService ingest,
+        IOptions<PortalIngestOptions> options,
+        IServer server,
+        PortalActionLog log,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        if (!Ids.IsWorkflowId(workflowId))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["workflowId"] = ["must be a valid workflow id"] });
+        }
+        if (ingest.Unavailable() is { } why)
+        {
+            return TypedResults.Problem(detail: why, statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        if (string.IsNullOrEmpty(http.Request.ContentType)
+            || !MediaTypeHeaderValue.TryParse(http.Request.ContentType, out MediaTypeHeaderValue? contentType)
+            || !contentType.MediaType.Equals("multipart/form-data", StringComparison.OrdinalIgnoreCase)
+            || !HeaderUtilities.RemoveQuotes(contentType.Boundary).HasValue)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["contentType"] = ["expected multipart/form-data request"] });
+        }
+
+        if (http.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } bodyLimit)
+        {
+            bodyLimit.MaxRequestBodySize = ingest.MaxUploadBytes;
+        }
+
+        string boundary = HeaderUtilities.RemoveQuotes(contentType.Boundary).Value!;
+        var reader = new MultipartReader(boundary, http.Request.Body);
+
+        string runDir = ingest.AllocateRunDir(out string runId);
+        var inputPaths = new List<string>();
+        var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        long totalBytes = 0;
+        string? terminalOverride = null;
+
+        try
+        {
+            while (await reader.ReadNextSectionAsync(ct) is { } section)
+            {
+                if (!ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out ContentDispositionHeaderValue? cd))
+                    continue;
+
+                string? name = HeaderUtilities.RemoveQuotes(cd.Name).Value;
+                string? fileName = HeaderUtilities.RemoveQuotes(cd.FileNameStar).Value
+                    ?? HeaderUtilities.RemoveQuotes(cd.FileName).Value;
+
+                if (!string.IsNullOrEmpty(fileName))
+                {
+                    if (inputPaths.Count >= ingest.MaxFiles)
+                    {
+                        PortalIngestService.CleanupRunDir(runDir);
+                        return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                        {
+                            ["files"] = [$"at most {ingest.MaxFiles} files may be uploaded at once"],
+                        });
+                    }
+                    string safeName = PortalIngestService.SafeUploadName(fileName, usedNames);
+                    string targetPath = Path.Combine(runDir, "input", safeName);
+                    await using (var fs = new FileStream(targetPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                    {
+                        byte[] buf = new byte[81920];
+                        int n;
+                        while ((n = await section.Body.ReadAsync(buf, ct)) > 0)
+                        {
+                            totalBytes += n;
+                            if (totalBytes > ingest.MaxUploadBytes)
+                            {
+                                PortalIngestService.CleanupRunDir(runDir);
+                                return TypedResults.Problem(
+                                    detail: $"upload exceeds maximum of {ingest.MaxUploadBytes / (1024 * 1024)} MB",
+                                    statusCode: StatusCodes.Status413PayloadTooLarge);
+                            }
+                            await fs.WriteAsync(buf.AsMemory(0, n), ct);
+                        }
+                    }
+                    inputPaths.Add(targetPath);
+                }
+                else if (string.Equals(name, "terminal", StringComparison.OrdinalIgnoreCase))
+                {
+                    using var sr = new StreamReader(section.Body, leaveOpen: true);
+                    string rawVal = await sr.ReadToEndAsync(ct);
+                    if (rawVal.Length <= 256)
+                    {
+                        string trimmed = rawVal.Trim();
+                        if (trimmed.Length > 0) terminalOverride = trimmed;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            PortalIngestService.CleanupRunDir(runDir);
+            throw;
+        }
+
+        string baseUrl = ResolveSelfBaseUrl(options.Value.SelfBaseUrl, server, http.Request);
+        PortalUser user = KeycloakSetup.User(principal);
+        PortalUploadOutcome outcome = await ingest.StartRunAsync(
+            workflowId, runId, runDir, inputPaths, totalBytes, terminalOverride, baseUrl, user.Name, ct);
+
+        if (!outcome.Accepted || outcome.Started is not { } started)
+        {
+            return outcome.StatusCode switch
+            {
+                404 => TypedResults.NotFound(),
+                400 => TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["upload"] = [outcome.Error ?? "invalid request"] }),
+                _ => TypedResults.Problem(detail: outcome.Error, statusCode: outcome.StatusCode),
+            };
+        }
+
+        await log.RecordAsync(user, "workflow.ingest.uploaded", "workflow", workflowId,
+            new JsonObject
+            {
+                ["runId"] = started.RunId,
+                ["files"] = started.FileCount,
+                ["bytes"] = started.TotalBytes,
+            }, ct);
+
+        return TypedResults.Accepted(
+            $"/api/v1/runs/{Uri.EscapeDataString(started.RunId)}",
+            new PortalUploadResponseDto(started.RunId, started.WorkflowId, started.FileCount, started.TotalBytes));
+    }
+
+    private static string ResolveSelfBaseUrl(string? configured, IServer server, HttpRequest req)
+    {
+        if (!string.IsNullOrWhiteSpace(configured)) return configured.TrimEnd('/');
+        if (server.Features.Get<IServerAddressesFeature>()?.Addresses is { Count: > 0 } addrs)
+        {
+            foreach (string raw in addrs)
+            {
+                string candidate = raw
+                    .Replace("://0.0.0.0:", "://127.0.0.1:", StringComparison.Ordinal)
+                    .Replace("://[::]:", "://127.0.0.1:", StringComparison.Ordinal)
+                    .Replace("://+:", "://127.0.0.1:", StringComparison.Ordinal)
+                    .Replace("://*:", "://127.0.0.1:", StringComparison.Ordinal);
+                if (Uri.TryCreate(candidate, UriKind.Absolute, out Uri? u))
+                {
+                    return $"{u.Scheme}://{u.Authority}";
+                }
+            }
+        }
+        return $"{req.Scheme}://{req.Host}";
     }
 }
 

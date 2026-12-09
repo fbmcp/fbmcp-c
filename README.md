@@ -53,7 +53,7 @@ dotnet run --project src/Fbmcp.Api
   [retention](docs/features/retention.md),
   [operator API](docs/features/operator-api.md),
   [dashboards](docs/features/dashboards.md),
-  [workflow groups](docs/features/workflow-groups.md),
+  [workflow groups](docs/features/workflow-groups.md), [saved filters](docs/features/saved-filters.md),
   [rules](docs/features/rules.md),
   [reports](docs/features/reports.md),
   [sandbox](docs/features/sandbox.md),

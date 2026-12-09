@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -22,7 +23,12 @@ internal static class SegmentFormat
     /// <summary>A value set larger than this is not kept: the attribute is "open" and never skips a segment.</summary>
     public const int MaxValueSet = 32;
 
+    /// <summary>Maximum distinct strings kept in a dictionary-encoded FC2 column.</summary>
+    public const int MaxDictEntries = 512;
+
     public static ReadOnlySpan<byte> Magic => "FBS1"u8;
+
+    public static ReadOnlySpan<byte> Fc2Magic => "FC2\0"u8;
 
     public const string MediaType = "application/vnd.fbmcp.segments";
 
@@ -30,6 +36,11 @@ internal static class SegmentFormat
     public const byte TagSlice = 1;
     public const byte TagString = 2;
     public const byte TagJson = 3;
+
+    public const byte ColStandard = 0;
+    public const byte ColDictString = 1;
+    public const byte ColFloat64 = 2;
+    public const byte ColFloat64WithText = 3;
 
     public const long NsPerMinute = 60_000_000_000L;
     public const long NsPerDay = 86_400_000_000_000L;
@@ -43,8 +54,8 @@ internal static class SegmentFormat
     public static DateOnly DateOf(long dayNumber) => DateOnly.FromDayNumber((int)(dayNumber + DateOnly.FromDateTime(DateTime.UnixEpoch).DayNumber));
 
     /// <summary>
-    /// The numbers the series endpoint reads: optional whitespace, an optional minus, digits, optional
-    /// decimals and exponent (the same rule the row table's SQL used).
+    /// Parses numeric attributes: optional whitespace, sign (+/-), currency ($/£/€/¥),
+    /// strict thousands separators (1,234.56), decimals, exponent, or trailing %.
     /// </summary>
     public static bool TryNumber(ReadOnlySpan<byte> s, out double value)
     {
@@ -52,27 +63,127 @@ internal static class SegmentFormat
         int i = 0, n = s.Length;
         while (i < n && IsSpace(s[i])) i++;
         while (n > i && IsSpace(s[n - 1])) n--;
-        int start = i;
-        if (i < n && s[i] == '-') i++;
-        int digits = i;
-        while (i < n && s[i] is >= (byte)'0' and <= (byte)'9') i++;
-        if (i == digits) return false;
-        if (i < n && s[i] == '.')
+        if (i >= n) return false;
+
+        bool neg = false, seenSign = false, seenCurrency = false, seenPercent = false;
+        if (s[i] is (byte)'-' or (byte)'+')
         {
-            int f = ++i;
-            while (i < n && s[i] is >= (byte)'0' and <= (byte)'9') i++;
-            if (i == f) return false;
-        }
-        if (i < n && (s[i] == 'e' || s[i] == 'E'))
-        {
+            seenSign = true;
+            neg = s[i] == (byte)'-';
             i++;
-            if (i < n && (s[i] == '+' || s[i] == '-')) i++;
-            int e = i;
-            while (i < n && s[i] is >= (byte)'0' and <= (byte)'9') i++;
-            if (i == e) return false;
         }
-        if (i != n) return false;
-        return double.TryParse(s[start..n], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value);
+        if (TrySkipCurrency(s, ref i))
+        {
+            seenCurrency = true;
+            if (!seenSign && i < n && s[i] is (byte)'-' or (byte)'+')
+            {
+                seenSign = true;
+                neg = s[i] == (byte)'-';
+                i++;
+            }
+            while (i < n && s[i] == (byte)' ') i++;
+        }
+        if (!seenCurrency && n > i && s[n - 1] == (byte)'%')
+        {
+            seenPercent = true;
+            n--;
+        }
+        if (i >= n) return false;
+
+        ReadOnlySpan<byte> core = s[i..n];
+        if (core.Contains((byte)','))
+        {
+            int p = 0;
+            int lead = 0;
+            while (p < core.Length && core[p] is >= (byte)'0' and <= (byte)'9') { p++; lead++; }
+            if (lead is < 1 or > 3 || p >= core.Length || core[p] != (byte)',') return false;
+            int groups = 0;
+            while (p < core.Length && core[p] == (byte)',')
+            {
+                p++;
+                for (int d = 0; d < 3; d++)
+                {
+                    if (p >= core.Length || core[p] is < (byte)'0' or > (byte)'9') return false;
+                    p++;
+                }
+                groups++;
+            }
+            if (groups == 0) return false;
+            if (p < core.Length)
+            {
+                if (core[p] != (byte)'.') return false;
+                p++;
+                int frac = 0;
+                while (p < core.Length && core[p] is >= (byte)'0' and <= (byte)'9') { p++; frac++; }
+                if (frac == 0) return false;
+            }
+            if (p != core.Length || core.Length > 64) return false;
+
+            Span<byte> buf = stackalloc byte[65];
+            int w = 0;
+            if (neg) buf[w++] = (byte)'-';
+            for (int k = 0; k < core.Length; k++)
+            {
+                if (core[k] != (byte)',') buf[w++] = core[k];
+            }
+            if (!double.TryParse(buf[..w], NumberStyles.Float, CultureInfo.InvariantCulture, out value) || !double.IsFinite(value))
+                return false;
+            if (value == 0) value = 0;
+            return true;
+        }
+
+        int q = 0;
+        int digitsBefore = 0;
+        while (q < core.Length && core[q] is >= (byte)'0' and <= (byte)'9') { q++; digitsBefore++; }
+        int digitsAfter = 0;
+        if (q < core.Length && core[q] == (byte)'.')
+        {
+            q++;
+            while (q < core.Length && core[q] is >= (byte)'0' and <= (byte)'9') { q++; digitsAfter++; }
+            if (digitsBefore == 0 && digitsAfter == 0) return false;
+            if (digitsBefore > 0 && digitsAfter == 0) return false;
+        }
+        else if (digitsBefore == 0)
+        {
+            return false;
+        }
+        if (q < core.Length && (core[q] == (byte)'e' || core[q] == (byte)'E'))
+        {
+            q++;
+            if (q < core.Length && core[q] is (byte)'+' or (byte)'-') q++;
+            int expDigits = 0;
+            while (q < core.Length && core[q] is >= (byte)'0' and <= (byte)'9') { q++; expDigits++; }
+            if (expDigits == 0) return false;
+        }
+        if (q != core.Length) return false;
+
+        if (!seenSign && !seenCurrency && !seenPercent)
+        {
+            if (!double.TryParse(core, NumberStyles.Float, CultureInfo.InvariantCulture, out value) || !double.IsFinite(value))
+                return false;
+        }
+        else
+        {
+            if (core.Length > 64) return false;
+            Span<byte> buf = stackalloc byte[65];
+            int w = 0;
+            if (neg) buf[w++] = (byte)'-';
+            core.CopyTo(buf[w..]);
+            w += core.Length;
+            if (!double.TryParse(buf[..w], NumberStyles.Float, CultureInfo.InvariantCulture, out value) || !double.IsFinite(value))
+                return false;
+        }
+        if (value == 0) value = 0;
+        return true;
+    }
+
+    private static bool TrySkipCurrency(ReadOnlySpan<byte> s, ref int i)
+    {
+        if (i >= s.Length) return false;
+        if (s[i] == (byte)'$') { i++; return true; }
+        if (i + 1 < s.Length && s[i] == 0xC2 && (s[i + 1] == 0xA3 || s[i + 1] == 0xA5)) { i += 2; return true; }
+        if (i + 2 < s.Length && s[i] == 0xE2 && s[i + 1] == 0x82 && s[i + 2] == 0xAC) { i += 3; return true; }
+        return false;
     }
 
     private static bool IsSpace(byte b) => b is (byte)' ' or (byte)'\t' or (byte)'\n' or (byte)'\r' or (byte)'\f' or (byte)'\v';

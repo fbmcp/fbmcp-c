@@ -21,7 +21,7 @@ internal static class ConfigEnvelope
     /// <summary>The sections fbmcp-w's workflow schema has; each must be an object when present.</summary>
     public static readonly IReadOnlyList<string> Sections = ["extract", "parse", "report", "bridge", "terminal", "summary", "audit", "categories", "rules", "dataset"];
 
-    private static readonly HashSet<string> Known = new(["schemaVersion", "id", "description", .. Sections], StringComparer.Ordinal);
+    private static readonly HashSet<string> Known = new(["schemaVersion", "id", "description", "derive", .. Sections], StringComparer.Ordinal);
 
     public static EnvelopeResult Check(string workflowId, JsonNode? node, int maxSchemaVersion, int maxBytes)
     {
@@ -83,6 +83,10 @@ internal static class ConfigEnvelope
             {
                 errors.Add($"{section} must be an object");
             }
+        }
+        if (config.TryGetPropertyValue("derive", out JsonNode? deriveNode) && deriveNode is not null && deriveNode is not JsonArray)
+        {
+            errors.Add("derive must be an array");
         }
 
         WorkflowViews.Check(workflowId, config, errors);

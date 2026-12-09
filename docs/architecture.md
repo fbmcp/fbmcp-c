@@ -170,6 +170,7 @@ flowchart LR
 | `Search/` | Row pages, histograms, value series, attributes, summary, category and overview totals ([features/row-queries.md](features/row-queries.md), [features/summaries.md](features/summaries.md), [features/categories.md](features/categories.md)). |
 | `Reports/` | Date-range reports from summaries, categories and rule summaries: periods, issues, terminals, chart facts ([features/reports.md](features/reports.md)). |
 | `Dashboards/` | Dashboards, shares, folders, and the tile spec check ([features/dashboards.md](features/dashboards.md)). |
+| `SavedFilters/` | Each user's saved filters for the portal's top bar ([features/saved-filters.md](features/saved-filters.md)). |
 | `WorkflowGroups/` | Each user's named workflow groups ([features/workflow-groups.md](features/workflow-groups.md)). |
 | `Audit/` | The audit chain check ([features/audit.md](features/audit.md)). |
 | `Portal/` | The append-only log of what portal users changed, and usage events ([features/usage.md](features/usage.md)). |

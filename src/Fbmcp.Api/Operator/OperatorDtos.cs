@@ -257,6 +257,8 @@ internal sealed record RowSeriesQuery
     /// <summary>The most buckets wanted (1-4000, default 400), usually about one per pixel.</summary>
     public int? Buckets { get; init; }
 
+    /// <summary>Optional dimension/attribute (or <c>@source</c>) to split the series by (top 12 series returned).</summary>
+    public string? By { get; init; }
 
     /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
     public string? Rule { get; init; }
@@ -268,6 +270,11 @@ internal sealed record RowSeriesQuery
     };
 }
 
+internal sealed record NamedRowSeriesDto(
+    string? Key, long Total, IReadOnlyList<long> Counts,
+    IReadOnlyList<double?> Min, IReadOnlyList<double?> Max, IReadOnlyList<double?> Avg,
+    IReadOnlyList<double?> Sum, IReadOnlyList<double?> First, IReadOnlyList<double?> Last);
+
 /// <summary>
 /// A numeric value per bucket: bucket i covers [start + i × bucketSeconds, start + (i + 1) × bucketSeconds).
 /// Empty buckets have a count of 0 and null values.
@@ -275,7 +282,8 @@ internal sealed record RowSeriesQuery
 internal sealed record RowSeriesDto(
     DateTimeOffset Start, long BucketSeconds, int Buckets, long Total, IReadOnlyList<long> Counts,
     IReadOnlyList<double?> Min, IReadOnlyList<double?> Max, IReadOnlyList<double?> Avg,
-    IReadOnlyList<double?> First, IReadOnlyList<double?> Last);
+    IReadOnlyList<double?> Sum, IReadOnlyList<double?> First, IReadOnlyList<double?> Last,
+    IReadOnlyList<NamedRowSeriesDto>? Series = null);
 
 /// <summary>The row filters and a time range (required); the numeric attributes the matching rows have.</summary>
 internal sealed record RowAttrsQuery
@@ -401,10 +409,29 @@ internal sealed record JoinColumnRequest
     public string? Field { get; init; }
 }
 
+/// <summary>A cohort condition on a column of the join: one of <c>values</c> and/or a number from <c>min</c> to <c>max</c> (included).</summary>
+internal sealed record JoinWhereRequest
+{
+    /// <summary>The name of a column of the request.</summary>
+    public string? Column { get; init; }
+
+    public IReadOnlyList<string>? Values { get; init; }
+
+    public double? Min { get; init; }
+
+    public double? Max { get; init; }
+}
+
 /// <summary>Columns of workflows to put side by side by subject, a day range, a sort and a page.</summary>
 internal sealed record JoinRequest
 {
     public IReadOnlyList<JoinColumnRequest>? Columns { get; init; }
+
+    /// <summary>
+    /// Keeps only the subjects that pass every condition (at most 12). Items, totals, groups and overall then cover only
+    /// them. A subject with no value in a condition's column does not pass.
+    /// </summary>
+    public IReadOnlyList<JoinWhereRequest>? Where { get; init; }
 
     /// <summary>First UTC day. With From or To, rows without a time are left out.</summary>
     public DateOnly? From { get; init; }
@@ -423,6 +450,18 @@ internal sealed record JoinRequest
 
     /// <summary>1-500 (default 100).</summary>
     public int? PageSize { get; init; }
+
+    /// <summary>The name of a dimension column: the answer then has the stats of every numeric column per value of it (<c>groups</c>) and over all subjects (<c>overall</c>).</summary>
+    public string? GroupBy { get; init; }
+
+    /// <summary>With <see cref="GroupBy"/>: a second dimension column. The answer then also has <c>cells</c>, the stats per pair of values, for a two-factor view.</summary>
+    public string? GroupBy2 { get; init; }
+
+    /// <summary>With <see cref="GroupBy"/> and a numeric <see cref="Sort"/> column: 1-100. The answer then has <c>cohort</c>, how the first this-many subjects of the sort (highest first, or lowest with desc false) spread over the groupBy values, to compare with all subjects.</summary>
+    public int? Top { get; init; }
+
+    /// <summary>Only subjects whose id contains this text, case ignored. The stats still cover every subject.</summary>
+    public string? Subject { get; init; }
 }
 
 /// <summary>One subject; <see cref="Values"/> has every column by name, null when the subject has no value there.</summary>
@@ -436,7 +475,23 @@ internal sealed record JoinWorkflowDto(string Workflow, long Subjects, long Miss
 /// <summary>Subjects of all columns' workflows, one row each. <see cref="Matched"/> subjects are in every workflow.</summary>
 internal sealed record JoinDto(
     string SubjectField, IReadOnlyList<JoinColumnDto> Columns, IReadOnlyList<JoinRowDto> Items, int Page, int PageSize, int Total,
-    long Matched, IReadOnlyList<JoinWorkflowDto> Workflows);
+    long Matched, IReadOnlyList<JoinWorkflowDto> Workflows, IReadOnlyList<JoinGroupDto>? Groups = null, JoinGroupDto? Overall = null,
+    IReadOnlyList<JoinCellDto>? Cells = null, JoinCohortDto? Cohort = null);
+
+/// <summary>The spread of one numeric column over a group's subjects.</summary>
+internal sealed record JoinStatsDto(long N, double Mean, double Median, double Min, double Max);
+
+/// <summary>Subjects that share a dimension value (null: those without one), and the stats of each numeric column.</summary>
+internal sealed record JoinGroupDto(string? Value, long Subjects, IReadOnlyDictionary<string, JoinStatsDto?> Stats);
+
+/// <summary>How many of the top subjects have each group-by value (null: none).</summary>
+internal sealed record JoinCohortGroupDto(string? Value, long Subjects);
+
+/// <summary>The first <c>top</c> subjects of the sort, and how they spread over the groupBy values.</summary>
+internal sealed record JoinCohortDto(long Subjects, IReadOnlyList<JoinCohortGroupDto> Groups);
+
+/// <summary>Subjects that have <see cref="Value"/> in the first group-by dimension and <see cref="Value2"/> in the second (null: none), and the stats of each numeric column.</summary>
+internal sealed record JoinCellDto(string? Value, string? Value2, long Subjects, IReadOnlyDictionary<string, JoinStatsDto?> Stats);
 
 /// <summary>The spread of a measure: exact values while there are at most 64 distinct ones, else 1% buckets.</summary>
 internal sealed record MeasureDistributionDto(
@@ -655,6 +710,12 @@ internal sealed record WorkflowGroupsDto(IReadOnlyList<Fbmcp.Api.Core.WorkflowGr
 /// </summary>
 internal sealed record SaveWorkflowGroupsRequest(IReadOnlyList<Fbmcp.Api.Core.WorkflowGroups.WorkflowGroup>? Groups);
 
+/// <summary>The user's saved filters, in order, and the ETag to send back as If-Match.</summary>
+internal sealed record SavedFiltersDto(IReadOnlyList<Fbmcp.Api.Core.SavedFilters.SavedFilter> Filters, string ETag);
+
+/// <summary>All of the user's saved filters, replacing the stored ones (empty: none). At most 50, each with a unique name of 1-40 characters.</summary>
+internal sealed record SaveSavedFiltersRequest(IReadOnlyList<Fbmcp.Api.Core.SavedFilters.SavedFilter>? Filters);
+
 internal sealed record OverviewDayDto(DateOnly Day, long Matched);
 
 internal sealed record OverviewTerminalDto(string Terminal, long Count);
@@ -681,3 +742,106 @@ internal sealed record OverviewWorkflowDto(
 
 /// <summary>Every workflow's numbers for the Overview: the last 24 hours before <c>at</c> against the baseline days.</summary>
 internal sealed record OverviewDto(DateTimeOffset At, int BaselineDays, IReadOnlyList<OverviewWorkflowDto> Workflows);
+
+internal sealed record QueryFilterDto(
+    string Field,
+    string Op,
+    string? Value = null,
+    IReadOnlyList<string>? Values = null,
+    double? Min = null,
+    double? Max = null,
+    string? Workflow = null)
+{
+    public Fbmcp.Api.Core.Query.QueryFilter ToCore() => new(Field, Op, Value, Values, Min, Max, Workflow);
+}
+
+internal sealed record QueryGroupByDto(string Field, string? Bucket = null, string? Workflow = null)
+{
+    public Fbmcp.Api.Core.Query.QueryGroupBy ToCore() => new(Field, Workflow, Bucket);
+}
+
+internal sealed record QueryMetricDto(string Agg, string? Field = null, string? Alias = null)
+{
+    public Fbmcp.Api.Core.Query.QueryMetric ToCore() => new(Field, Agg, Alias);
+}
+
+internal sealed record QueryTimeDto(DateTimeOffset? From = null, DateTimeOffset? To = null, string? Bucket = null)
+{
+    public Fbmcp.Api.Core.Query.QueryTime ToCore() => new(From, To, Bucket);
+}
+
+internal sealed record QueryTopDto(int Limit, string Metric, bool Desc = true)
+{
+    public Fbmcp.Api.Core.Query.QueryTop ToCore() => new(Limit, Metric, Desc);
+}
+
+/// <summary>Unified multi-dimensional analytical query request against a workflow's segments and rollups.</summary>
+internal sealed record QueryRequestDto(
+    string Workflow,
+    IReadOnlyList<string>? Workflows = null,
+    QueryTimeDto? Time = null,
+    IReadOnlyList<QueryFilterDto>? Filters = null,
+    IReadOnlyList<QueryGroupByDto>? GroupBy = null,
+    IReadOnlyList<QueryMetricDto>? Metrics = null,
+    string? SortBy = null,
+    bool Desc = true,
+    int Page = 1,
+    int PageSize = 50,
+    QueryTopDto? Top = null)
+{
+    public Fbmcp.Api.Core.Query.QueryRequest ToCore() => new(
+        Workflow,
+        Workflows,
+        Time?.ToCore(),
+        Filters?.Select(f => f.ToCore()).ToArray(),
+        GroupBy?.Select(g => g.ToCore()).ToArray(),
+        Metrics?.Select(m => m.ToCore()).ToArray(),
+        SortBy,
+        Desc,
+        Page,
+        PageSize,
+        Top?.ToCore());
+}
+
+internal sealed record QueryResultRowDto(
+    IReadOnlyList<string?> Keys,
+    IReadOnlyDictionary<string, double?> Values,
+    long Count);
+
+internal sealed record QueryCohortGroupDto(string? Value, long Count);
+
+internal sealed record QueryCohortResultDto(long Entities, IReadOnlyList<QueryCohortGroupDto> Groups);
+
+/// <summary>Grouped multi-dimensional query response with overall aggregates and execution metadata.</summary>
+internal sealed record QueryResponseDto(
+    IReadOnlyList<string> GroupColumns,
+    IReadOnlyList<string> MetricColumns,
+    IReadOnlyList<QueryResultRowDto> Rows,
+    IReadOnlyDictionary<string, double?> Overall,
+    long TotalRows,
+    int TotalGroups,
+    int Page,
+    int PageSize,
+    string Engine,
+    long ElapsedMs,
+    QueryCohortResultDto? Cohort = null)
+{
+    public static QueryResponseDto From(Fbmcp.Api.Core.Query.QueryResponse r) => new(
+        r.GroupColumns,
+        r.MetricColumns,
+        [.. r.Rows.Select(x => new QueryResultRowDto(x.Keys, x.Values, x.Count))],
+        r.Overall,
+        r.TotalRows,
+        r.TotalGroups,
+        r.Page,
+        r.PageSize,
+        r.Engine,
+        r.ElapsedMs,
+        r.Cohort is { } c
+            ? new QueryCohortResultDto(c.Entities, [.. c.Groups.Select(g => new QueryCohortGroupDto(g.Value, g.Count))])
+            : null);
+}
+
+internal sealed record PortalUploadStatusDto(bool Available, string? Reason, long MaxUploadBytes, int MaxFiles);
+
+internal sealed record PortalUploadResponseDto(string RunId, string WorkflowId, int FileCount, long TotalBytes);

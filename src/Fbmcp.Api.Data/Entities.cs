@@ -304,6 +304,18 @@ public sealed class RunMeasure
     public DateTimeOffset ReceivedAt { get; set; }
 }
 
+/// <summary>Materialized subject-to-dimension mapping per run, eliminating segment scans during cross-workflow joins.</summary>
+public sealed class RunSubjectDim
+{
+    public string RunId { get; set; } = "";
+    public string Workflow { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public string Dimension { get; set; } = "";
+    public string Value { get; set; } = "";
+    public long N { get; set; }
+    public DateTimeOffset ReceivedAt { get; set; }
+}
+
 /// <summary>
 /// What the last export of a snapshot workflow held, kept when a newer export replaced it (docs/features/datasets.md):
 /// per dimension value and measure, the rows and the sum, over every day. Dimension, value and measure "" is every row.
@@ -571,6 +583,21 @@ public sealed class WorkflowGroupList
 
     /// <summary>jsonb: the groups in order, each with its name and workflow ids.</summary>
     public string Groups { get; set; } = "[]";
+
+    /// <summary>Goes up by one on each save; the ETag is made from it.</summary>
+    public int Version { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>A user's saved filters for the portal's top filter bar: one row per user, read and replaced whole.</summary>
+public sealed class SavedFilterList
+{
+    /// <summary>The Keycloak sub of the owner.</summary>
+    public string OwnerId { get; set; } = "";
+
+    /// <summary>jsonb: the filters in order, each with its name, time, workflows, source and conditions.</summary>
+    public string Filters { get; set; } = "[]";
 
     /// <summary>Goes up by one on each save; the ETag is made from it.</summary>
     public int Version { get; set; }

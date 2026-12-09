@@ -355,7 +355,25 @@ internal sealed class SegmentQuery(
     /// <paramref name="body"/> asked to stop.
     /// </summary>
     public async Task ScanAsync(
-        CompiledFilter f, string? extra, Func<SegRow, bool> needsDecode, Func<SegRow, SegmentData?, bool> body, CancellationToken ct)
+        CompiledFilter f, string? extra, Func<SegRow, bool> needsDecode, Func<SegRow, SegmentData?, bool> body, CancellationToken ct) =>
+        await ScanProjectedAsync(f, extra, needsDecode, static s =>
+        {
+            var all = new int[s.Attrs.Length];
+            for (int i = 0; i < all.Length; i++) all[i] = i;
+            return all;
+        }, needTime: true, needMeta: true, needRaw: true, decodeTextForNumeric: true, body, ct);
+
+    /// <summary>
+    /// Projected segment scan: decompresses ONLY the requested sections (<paramref name="needAttrs"/>,
+    /// <paramref name="needTime"/>, <paramref name="needMeta"/>, <paramref name="needRaw"/>) on FC2\0 segments.
+    /// Optional <paramref name="decodeFilter"/> is evaluated after reading <see cref="SegRow.Data"/> and before
+    /// Zstd decompression so callers can inspect un-decompressed headers/zone maps.
+    /// </summary>
+    public async Task ScanProjectedAsync(
+        CompiledFilter f, string? extra, Func<SegRow, bool> needsDecode, Func<SegRow, int[]> needAttrs,
+        bool needTime, bool needMeta, bool needRaw, bool decodeTextForNumeric,
+        Func<SegRow, SegmentData?, bool> body, CancellationToken ct,
+        Func<SegRow, bool>? decodeFilter = null)
     {
         if (f.Nothing) return;
         NpgsqlConnection conn = await ConnectionAsync(ct);
@@ -366,12 +384,12 @@ internal sealed class SegmentQuery(
             await foreach (SegRow s in channel.Reader.ReadAllAsync(stop.Token))
             {
                 SegmentData? d = null;
-                if (s.Data is not null)
+                if (s.Data is not null && (decodeFilter is null || decodeFilter(s)))
                 {
                     await DecodePool.WaitAsync(stop.Token);
                     try
                     {
-                        d = s.Decode();
+                        d = SegmentData.DecodeProjected(s.Data, s.RawLength, s.Attrs, needTime, needMeta, needRaw, needAttrs(s), decodeTextForNumeric);
                     }
                     finally
                     {
@@ -391,7 +409,6 @@ internal sealed class SegmentQuery(
             await using var cmd = new NpgsqlCommand { Connection = conn };
             string where = f.Where(cmd) + (extra is null ? "" : " AND " + extra);
 #pragma warning disable CA2100
-            // data is read only for the segments that need it: a CASE keeps the others' bytes in the table.
             cmd.CommandText = $"SELECT {Columns}, s.data FROM row_segments s WHERE {where}";
 #pragma warning restore CA2100
             await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, stop.Token);

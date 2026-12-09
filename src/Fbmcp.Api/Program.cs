@@ -60,11 +60,19 @@ s.Configure<WorkOptions>(builder.Configuration.GetSection(WorkOptions.Section));
 s.Configure<ConfigsOptions>(builder.Configuration.GetSection(ConfigsOptions.Section));
 s.Configure<RetentionOptions>(builder.Configuration.GetSection(RetentionOptions.Section));
 s.Configure<IngestOptions>(builder.Configuration.GetSection(IngestOptions.Section));
+s.Configure<PortalIngestOptions>(builder.Configuration.GetSection(PortalIngestOptions.Section));
 s.Configure<LicenseOptions>(builder.Configuration.GetSection(LicenseOptions.Section));
 s.Configure<Fbmcp.Api.Core.Sandbox.SandboxOptions>(builder.Configuration.GetSection(Fbmcp.Api.Core.Sandbox.SandboxOptions.Section));
 s.AddSingleton(sp => new Fbmcp.Api.Core.Sandbox.SandboxService(
     sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Fbmcp.Api.Core.Sandbox.SandboxOptions>>(),
     sp.GetRequiredService<ILogger<Fbmcp.Api.Core.Sandbox.SandboxService>>(),
+    sp.GetRequiredService<TimeProvider>(),
+    builder.Environment.ContentRootPath));
+s.AddSingleton(sp => new PortalIngestService(
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<PortalIngestOptions>>(),
+    sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<Fbmcp.Api.Core.Sandbox.SandboxOptions>>(),
+    sp.GetRequiredService<IServiceScopeFactory>(),
+    sp.GetRequiredService<ILogger<PortalIngestService>>(),
     sp.GetRequiredService<TimeProvider>(),
     builder.Environment.ContentRootPath));
 
@@ -95,6 +103,7 @@ s.AddScoped<Fbmcp.Api.Core.Rules.RuleQueries>();
 s.AddScoped<RowHistogramService>();
 s.AddScoped<RowSeriesService>();
 s.AddScoped<RowAttrsService>();
+s.AddScoped<Fbmcp.Api.Core.Query.IAnalyticalQueryEngine, Fbmcp.Api.Core.Query.PostgresFc2QueryEngine>();
 s.AddScoped<PartitionService>();
 s.AddScoped<RetentionService>();
 s.AddScoped<Fbmcp.Api.Core.Runs.Snapshots>();
@@ -102,6 +111,7 @@ s.AddScoped<PortalActionLog>();
 s.AddScoped<UsageService>();
 s.AddScoped<Fbmcp.Api.Core.Dashboards.DashboardService>();
 s.AddScoped<Fbmcp.Api.Core.WorkflowGroups.WorkflowGroupService>();
+s.AddScoped<Fbmcp.Api.Core.SavedFilters.SavedFilterService>();
 s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
 s.AddSingleton(LicenseKeys.Production);
@@ -190,6 +200,7 @@ StreamEndpoints.Map(api);
 LicenseEndpoints.Map(api);
 DashboardEndpoints.Map(api);
 WorkflowGroupEndpoints.Map(api);
+SavedFilterEndpoints.Map(api);
 UsageEndpoints.Map(api);
 SandboxEndpoints.Map(api);
 EntitlementEndpoints.Map(api);
@@ -202,6 +213,7 @@ if (portalFiles is not null)
 
 // Run folders a crash left behind (docs/features/sandbox.md).
 app.Services.GetRequiredService<Fbmcp.Api.Core.Sandbox.SandboxService>().Sweep();
+app.Services.GetRequiredService<PortalIngestService>().Sweep();
 
 await app.RunAsync();
 

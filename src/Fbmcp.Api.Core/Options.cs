@@ -35,7 +35,7 @@ public sealed class ConfigsOptions
     public const string Section = "Configs";
 
     /// <summary>The highest workflow schemaVersion fbmcp-c knows; higher ones get a warning.</summary>
-    public int MaxSchemaVersion { get; set; } = 4;
+    public int MaxSchemaVersion { get; set; } = 6;
 
     public int MaxConfigBytes { get; set; } = 1024 * 1024;
 }
@@ -74,4 +74,37 @@ public sealed class IngestOptions
     /// mostly add contention; requests beyond this wait.
     /// </summary>
     public int Writers { get; set; } = 4;
+}
+
+/// <summary>Settings for universal streaming file/archive upload and execution from the portal.</summary>
+public sealed class PortalIngestOptions
+{
+    public const string Section = "PortalIngest";
+
+    /// <summary>True when portal users may upload raw files/archives directly for bundled fbmcp-w ingestion.</summary>
+    public bool Enabled { get; set; }
+
+    /// <summary>Override executable path; falls back to Sandbox:FbmcpWPath when empty.</summary>
+    public string? FbmcpWPath { get; set; }
+
+    /// <summary>Override fbmcp.json path; falls back to Sandbox:InstanceConfig when empty.</summary>
+    public string? InstanceConfig { get; set; }
+
+    /// <summary>Parent folder for isolated portal-ingest work directories. Empty uses system temp.</summary>
+    public string? TempDir { get; set; }
+
+    /// <summary>Loopback/base URL fbmcp-w uses to POST /ingest/rows back to this fbmcp-c instance.</summary>
+    public string? SelfBaseUrl { get; set; }
+
+    /// <summary>Maximum total bytes accepted per multipart upload (default 512 MB).</summary>
+    public long MaxUploadBytes { get; set; } = 536_870_912;
+
+    /// <summary>Maximum files per upload request.</summary>
+    public int MaxFiles { get; set; } = 32;
+
+    /// <summary>Maximum child fbmcp-w execution duration in seconds.</summary>
+    public int TimeoutSeconds { get; set; } = 600;
+
+    /// <summary>Maximum concurrent background portal ingestion runs.</summary>
+    public int MaxConcurrent { get; set; } = 2;
 }

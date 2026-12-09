@@ -69,13 +69,20 @@ internal sealed class Datasets(FbmcpDbContext db)
     internal static bool IsSnapshot(JsonObject? dataset) =>
         dataset?["mode"] is JsonValue v && v.TryGetValue(out string? mode) && mode == "snapshot";
 
+    internal static string? FieldRoleOf(JsonNode? node)
+    {
+        if (node is JsonValue v && v.TryGetValue(out string? s)) return s;
+        if (node is JsonObject o && o["role"] is JsonValue rv && rv.TryGetValue(out string? rs)) return rs;
+        return null;
+    }
+
     internal static HashSet<string> Personal(JsonObject? dataset)
     {
         var fields = new HashSet<string>(StringComparer.Ordinal);
         if (dataset?["fields"] is not JsonObject roles) return fields;
         foreach ((string field, JsonNode? role) in roles)
         {
-            if (role is JsonValue v && v.TryGetValue(out string? s) && s == PersonalRole) fields.Add(field);
+            if (FieldRoleOf(role) == PersonalRole) fields.Add(field);
         }
         return fields;
     }

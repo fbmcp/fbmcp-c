@@ -18,6 +18,15 @@ public class ViewTests
     }
 
     [Fact]
+    public void A_measures_tile_can_group_by_a_dimension_of_a_linked_workflow()
+    {
+        (TileSpec? s, Dictionary<string, string[]> errors) = Tile("""{"kind":"measures","title":"Grade per school","workflow":"g","measure":"grade","dimension":"school","dimensionWorkflow":"s"}""");
+        Assert.Empty(errors);
+        Assert.Equal(("s", TileAgg.Avg), (s!.DimensionWorkflow, s.Agg));
+        Assert.Empty(Tile("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","dimension":"school","dimensionWorkflow":"s","agg":"n","chart":"donut"}""").Errors);
+    }
+
+    [Fact]
     public void A_measures_tile_needs_no_range_and_fills_its_defaults()
     {
         (TileSpec? s, Dictionary<string, string[]> errors) = Tile("""{"kind":"measures","title":"Grades","workflow":"g","measure":"grade","dimension":"subject"}""");
@@ -36,6 +45,12 @@ public class ViewTests
     [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","agg":"sum","chart":"spread"}""", "chart")]
     [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","agg":"last"}""", "agg")]
     [InlineData("""{"kind":"measures","title":"t","workflow":"g","terminal":"T1"}""", "terminal")]
+    [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","dimension":"school","dimensionWorkflow":"g"}""", "dimensionWorkflow")]
+    [InlineData("""{"kind":"measures","title":"t","workflow":"g","dimension":"school","dimensionWorkflow":"s"}""", "measure")]
+    [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","dimensionWorkflow":"s"}""", "dimension")]
+    [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","dimension":"school","dimensionWorkflow":"s","agg":"sum"}""", "agg")]
+    [InlineData("""{"kind":"measures","title":"t","workflow":"g","measure":"grade","dimension":"school","dimensionWorkflow":"s","chart":"spread"}""", "chart")]
+    [InlineData("""{"kind":"measureSpread","title":"t","workflow":"g","measure":"grade","dimensionWorkflow":"s"}""", "dimensionWorkflow")]
     [InlineData("""{"kind":"measures","title":"t","workflows":["a","b"]}""", "workflows")]
     [InlineData("""{"kind":"measureSpread","title":"t","workflow":"g"}""", "measure")]
     [InlineData("""{"kind":"measureSpread","title":"t","workflow":"g","measure":"grade","dimension":"subject"}""", "value")]

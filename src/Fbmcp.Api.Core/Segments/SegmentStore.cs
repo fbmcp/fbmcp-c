@@ -124,7 +124,7 @@ internal static class SegmentStore
     private static async Task CopyRuleStatsAsync(
         NpgsqlConnection conn, SegmentRequestHeader h, IReadOnlyList<SegmentMeta> segments, int[] sourceKeys, CancellationToken ct)
     {
-        await using NpgsqlBinaryImporter w = await conn.BeginBinaryImportAsync("""
+        await using NpgsqlBinaryImporter w2 = await conn.BeginBinaryImportAsync("""
             COPY rule_rollup_1m (run_id, workflow, rule, outcome, source_key, minute, n, dur_n, dur_sum, dur_min, dur_max, sketch)
             FROM STDIN (FORMAT BINARY)
             """, ct);
@@ -132,30 +132,67 @@ internal static class SegmentStore
         {
             foreach (RuleStat r in segments[s].RuleStats)
             {
-                w.StartRow();
-                w.Write(h.RunId, NpgsqlDbType.Char);
-                w.Write(h.Workflow, NpgsqlDbType.Varchar);
-                w.Write(h.Rule, NpgsqlDbType.Varchar);
-                w.Write(r.Outcome, NpgsqlDbType.Varchar);
-                w.Write(sourceKeys[s], NpgsqlDbType.Integer);
-                w.Write(r.Minute, NpgsqlDbType.Bigint);
-                w.Write(r.Count, NpgsqlDbType.Integer);
-                w.Write(r.DurCount, NpgsqlDbType.Integer);
-                w.Write(r.DurSum, NpgsqlDbType.Bigint);
-                w.Write(r.DurMin, NpgsqlDbType.Bigint);
-                w.Write(r.DurMax, NpgsqlDbType.Bigint);
+                w2.StartRow();
+                w2.Write(h.RunId, NpgsqlDbType.Char);
+                w2.Write(h.Workflow, NpgsqlDbType.Varchar);
+                w2.Write(h.Rule, NpgsqlDbType.Varchar);
+                w2.Write(r.Outcome, NpgsqlDbType.Varchar);
+                w2.Write(sourceKeys[s], NpgsqlDbType.Integer);
+                w2.Write(r.Minute, NpgsqlDbType.Bigint);
+                w2.Write(r.Count, NpgsqlDbType.Integer);
+                w2.Write(r.DurCount, NpgsqlDbType.Integer);
+                w2.Write(r.DurSum, NpgsqlDbType.Bigint);
+                w2.Write(r.DurMin, NpgsqlDbType.Bigint);
+                w2.Write(r.DurMax, NpgsqlDbType.Bigint);
                 if (r.DurCount == 0)
                 {
-                    w.WriteNull();
+                    w2.WriteNull();
                 }
                 else
                 {
                     var sketch = new Rules.RuleSketch();
                     foreach ((int bucket, long count) in r.Buckets) sketch.Add(bucket, count);
-                    w.Write(sketch.ToJson(), NpgsqlDbType.Jsonb);
+                    w2.Write(sketch.ToJson(), NpgsqlDbType.Jsonb);
                 }
             }
         }
-        await w.CompleteAsync(ct);
+        await w2.CompleteAsync(ct);
+    }
+
+    public static async Task UpsertSubjectDimsAsync(
+        NpgsqlConnection conn, string runId, string workflow,
+        IReadOnlyDictionary<(string Subject, string Dimension, string Value), long> counts,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        if (counts.Count == 0) return;
+        int n = counts.Count;
+        var subjects = new string[n];
+        var dims = new string[n];
+        var vals = new string[n];
+        var ns = new long[n];
+        int k = 0;
+        foreach (((string s, string d, string v), long cnt) in counts)
+        {
+            subjects[k] = s;
+            dims[k] = d;
+            vals[k] = v;
+            ns[k] = cnt;
+            k++;
+        }
+        await using var cmd = new NpgsqlCommand("""
+            INSERT INTO run_subject_dims (run_id, workflow, subject, dimension, value, n, received_at)
+            SELECT $1, $2, s, d, v, cnt, $7
+            FROM UNNEST($3::text[], $4::text[], $5::text[], $6::bigint[]) AS t(s, d, v, cnt)
+            ON CONFLICT (run_id, subject, dimension, value) DO UPDATE
+                SET n = run_subject_dims.n + EXCLUDED.n
+            """, conn);
+        cmd.Parameters.Add(new NpgsqlParameter { Value = runId, NpgsqlDbType = NpgsqlDbType.Char });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = workflow, NpgsqlDbType = NpgsqlDbType.Varchar });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = subjects, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = dims, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = vals, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Text });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = ns, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Bigint });
+        cmd.Parameters.Add(new NpgsqlParameter { Value = now, NpgsqlDbType = NpgsqlDbType.TimestampTz });
+        await cmd.ExecuteNonQueryAsync(ct);
     }
 }

@@ -23,6 +23,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<RunSummary> RunSummaries => Set<RunSummary>();
     public DbSet<RunCategory> RunCategories => Set<RunCategory>();
     public DbSet<RunMeasure> RunMeasures => Set<RunMeasure>();
+    public DbSet<RunSubjectDim> RunSubjectDims => Set<RunSubjectDim>();
     public DbSet<SnapshotDigest> SnapshotDigests => Set<SnapshotDigest>();
     public DbSet<RunRuleSummary> RunRuleSummaries => Set<RunRuleSummary>();
     public DbSet<IngestRequest> IngestRequests => Set<IngestRequest>();
@@ -36,6 +37,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<DashboardShare> DashboardShares => Set<DashboardShare>();
     public DbSet<PortalUserRecord> PortalUsers => Set<PortalUserRecord>();
     public DbSet<WorkflowGroupList> WorkflowGroups => Set<WorkflowGroupList>();
+    public DbSet<SavedFilterList> SavedFilters => Set<SavedFilterList>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -183,6 +185,20 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Sketch).HasColumnType("jsonb");
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.Workflow, x.Dimension, x.Measure, x.Value });
+        });
+
+        modelBuilder.Entity<RunSubjectDim>(e =>
+        {
+            e.ToTable("run_subject_dims");
+            e.HasKey(x => new { x.RunId, x.Subject, x.Dimension, x.Value });
+            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Workflow).HasMaxLength(64);
+            e.Property(x => x.Subject).HasMaxLength(512);
+            e.Property(x => x.Dimension).HasMaxLength(128);
+            e.Property(x => x.Value).HasMaxLength(512);
+            e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.Workflow, x.Dimension, x.Subject });
+            e.HasIndex(x => x.ReceivedAt);
         });
 
         modelBuilder.Entity<SnapshotDigest>(e =>
@@ -350,6 +366,15 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.HasKey(x => x.OwnerId);
             e.Property(x => x.OwnerId).HasMaxLength(64);
             e.Property(x => x.Groups).HasColumnType("jsonb");
+            e.Property(x => x.Version).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<SavedFilterList>(e =>
+        {
+            e.ToTable("saved_filters");
+            e.HasKey(x => x.OwnerId);
+            e.Property(x => x.OwnerId).HasMaxLength(64);
+            e.Property(x => x.Filters).HasColumnType("jsonb");
             e.Property(x => x.Version).IsConcurrencyToken();
         });
 

@@ -254,4 +254,17 @@ public class TileSpecTests
         Assert.Contains("chart", Run("""{"kind":"workflows","title":"w","range":"today","chart":"bar"}""").Errors.Keys);
         Assert.Contains("range", Run("""{"kind":"workflows","title":"w"}""").Errors.Keys);
     }
+
+    [Fact]
+    public void Query_tiles_filters_seriesBy_and_attribute_sum_are_checked()
+    {
+        Assert.Empty(Run("""{"kind":"attribute","title":"Revenue","range":"last_7d","attr":"amount","agg":"sum","seriesBy":"region","filters":[{"field":"status","op":"eq","value":"ok"}]}""").Errors);
+        Assert.Empty(Run("""{"kind":"query","title":"Revenue by region","workflow":"sales","measure":"amount","agg":"sum","groupBy":["region"],"chart":"bar","filters":[{"field":"amount","op":"range","min":10}]}""").Errors);
+        Assert.Empty(Run("""{"kind":"query","title":"Cross","workflows":["sales","refunds"],"agg":"n","groupBy":["@time","@source"]}""").Errors);
+
+        Assert.Contains("seriesBy", Run("""{"kind":"total","title":"t","range":"today","seriesBy":"region"}""").Errors.Keys);
+        Assert.Contains("filters", Run("""{"kind":"total","title":"t","range":"today","filters":[{"field":"region","op":"eq","value":"x"}]}""").Errors.Keys);
+        Assert.Contains("filters[0].op", Run("""{"kind":"query","title":"q","workflow":"sales","filters":[{"field":"region","op":"like","value":"x"}]}""").Errors.Keys);
+        Assert.Contains("groupBy", Run("""{"kind":"query","title":"q","workflow":"sales","groupBy":["a","b","c"]}""").Errors.Keys);
+    }
 }

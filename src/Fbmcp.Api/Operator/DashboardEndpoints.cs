@@ -4,6 +4,7 @@
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Dashboards;
 using Fbmcp.Api.Core.Portal;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -155,7 +156,7 @@ internal static class DashboardEndpoints
     /// so fbmcp-assist can give it back to the model to fix. Nothing is stored.
     /// </summary>
     /// <remarks>The body is read here, not bound, so a wrong field becomes a field error and not a bare 400.</remarks>
-    private static async Task<Results<Ok<TileSpec>, ValidationProblem>> CheckTile(HttpContext http, CancellationToken ct)
+    private static async Task<Results<Ok<TileSpec>, ValidationProblem>> CheckTile(HttpContext http, Datasets datasets, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         JsonNode? body;
@@ -169,6 +170,11 @@ internal static class DashboardEndpoints
         }
         TileSpec? spec = TileSpecs.Parse(body, "", errors);
         TileSpec? result = spec is null ? null : TileSpecs.Check(spec, "", errors);
+        // A measures tile must read fields its workflow has, or it would draw "no rows": say where the field is.
+        if (result is not null && errors.Count == 0 && TileSpecs.IsMeasureKind(result.Kind))
+        {
+            TileFields.Check(result, await datasets.OfAsync(null, ct), errors);
+        }
         return errors.Count > 0 ? TypedResults.ValidationProblem(errors) : TypedResults.Ok(result!);
     }
 

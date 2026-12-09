@@ -255,6 +255,35 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
         new() { ["name"] = name, ["workflow"] = wf, ["kind"] = kind, ["field"] = field };
 
     [Fact]
+    public async Task A_join_where_keeps_only_the_subjects_that_pass_and_refuses_a_bad_condition()
+    {
+        const string grades = "wf-where-grades";
+        await StoreSubject(grades);
+        using HttpClient g = await api.IngestClient("where-g", grades);
+        string run = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, await Send(g, 1,
+            Row("where-g", grades, run, "2026-12-01", "student_id", "S1", "grade", 1, 18, 18, 18, Sketch(18)),
+            Row("where-g", grades, run, "2026-12-01", "student_id", "S2", "grade", 1, 8, 8, 8, Sketch(8)),
+            Row("where-g", grades, run, "2026-12-01", "student_id", "S3", "grade", 1, 12, 12, 12, Sketch(12))));
+
+        var body = new JsonObject
+        {
+            ["columns"] = new JsonArray(Col("mean", grades, "mean", "grade")),
+            ["where"] = new JsonArray(new JsonObject { ["column"] = "mean", ["min"] = 10 }),
+        };
+        using HttpResponseMessage ok = await Join(body);
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
+        JsonObject r = (await ok.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal(2, r["total"]!.GetValue<int>());
+        Assert.Equal(["S1", "S3"], r["items"]!.AsArray().Select(i => i!["subject"]!.GetValue<string>()).Order());
+
+        body["where"] = new JsonArray(new JsonObject { ["column"] = "nope", ["values"] = new JsonArray("x") });
+        Assert.Equal(HttpStatusCode.BadRequest, (await Join(body)).StatusCode);
+        body["where"] = new JsonArray(new JsonObject { ["column"] = "mean" });
+        Assert.Equal(HttpStatusCode.BadRequest, (await Join(body)).StatusCode);
+    }
+
+    [Fact]
     public async Task Workflows_are_joined_by_subject_with_missing_subjects_counted()
     {
         const string grades = "wf-join-grades", incidents = "wf-join-incidents", students = "wf-join-students";
@@ -314,6 +343,51 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Null(items[3]!["values"]!["mean"]);
         Assert.Null(items[3]!["values"]!["sex"]);
         Assert.DoesNotContain("Secret", r.ToJsonString(), StringComparison.Ordinal);
+
+        // Grouped by sex: the stats of each numeric column per value, and over every subject; a subject filter keeps them.
+        body["groupBy"] = "sex";
+        body["subject"] = "s3";
+        using HttpResponseMessage grouped = await Join(body);
+        Assert.Equal(HttpStatusCode.OK, grouped.StatusCode);
+        JsonObject gr = (await grouped.Content.ReadFromJsonAsync<JsonObject>())!;
+        Assert.Equal(["S3"], gr["items"]!.AsArray().Select(x => x!["subject"]!.GetValue<string>()));
+        Assert.Equal(1, gr["total"]!.GetValue<int>());
+        JsonArray groups = gr["groups"]!.AsArray();
+        Assert.Equal(["F", "M", null], groups.Select(x => x!["value"]?.GetValue<string>()));
+        JsonNode f = groups[0]!;
+        Assert.Equal(2, f["subjects"]!.GetValue<long>());
+        Assert.Equal(8.5, f["stats"]!["mean"]!["mean"]!.GetValue<double>(), 6); // S1 12 and S3 5
+        Assert.Equal(5.0, f["stats"]!["mean"]!["min"]!.GetValue<double>());
+        Assert.Null(groups[2]!["stats"]!["mean"]); // S4 has no grade
+        Assert.Equal(4, gr["overall"]!["subjects"]!.GetValue<long>());
+        Assert.Equal(3, gr["overall"]!["stats"]!["mean"]!["n"]!.GetValue<long>());
+        Assert.Equal(12.0, gr["overall"]!["stats"]!["mean"]!["median"]!.GetValue<double>(), 6);
+        // A second dimension needs groupBy, a dimension column and a different one.
+        body["groupBy2"] = "sex";
+        Assert.Equal(HttpStatusCode.BadRequest, (await Join(body)).StatusCode); // the same as groupBy
+        body["groupBy"] = "mean";
+        Assert.Equal(HttpStatusCode.BadRequest, (await Join(body)).StatusCode);
+        body["groupBy"] = "sex";
+        body["groupBy2"] = "mean";
+        Assert.Equal(HttpStatusCode.BadRequest, (await Join(body)).StatusCode); // not a dimension
+        body.Remove("groupBy2");
+        // A cohort needs groupBy and a numeric sort column; sorted by mean (the body's sort), S2 and S1 are the top two.
+        body["groupBy"] = "sex";
+        body["top"] = 2;
+        using HttpResponseMessage cohortOk = await Join(body);
+        Assert.Equal(HttpStatusCode.OK, cohortOk.StatusCode);
+        JsonNode cohort = (await cohortOk.Content.ReadFromJsonAsync<JsonObject>())!["cohort"]!;
+        Assert.Equal(2, cohort["subjects"]!.GetValue<long>());
+        body["sort"] = "sex";
+        Assert.Equal(HttpStatusCode.BadRequest, (await Join(body)).StatusCode); // not numeric
+        body["sort"] = "mean";
+        body["top"] = 101;
+        Assert.Equal(HttpStatusCode.BadRequest, (await Join(body)).StatusCode);
+        body.Remove("top");
+        body["groupBy"] = "mean";
+        Assert.Equal(HttpStatusCode.BadRequest, (await Join(body)).StatusCode);
+        body.Remove("groupBy");
+        body.Remove("subject");
 
         JsonArray wfs = r["workflows"]!.AsArray();
         JsonNode W(string id) => wfs.Single(w => w!["workflow"]!.GetValue<string>() == id)!;
