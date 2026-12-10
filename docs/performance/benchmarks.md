@@ -4,7 +4,7 @@
 
 ## What it measures
 
-1. **Load.** One agent, three workflows (`atm-errors`, `network-timeouts`, `printer-faults`, weighted 45/40/15), 200 terminals with a skewed distribution, more rows by day than by night, one run per workflow and day. Each row has `level`, `msg` and a numeric `duration_ms` attribute. The rows are stored as segments the way `/ingest/rows` stores them: one `SegmentBuilder` per workflow and terminal, cut at 1,000 rows and at each UTC day, then `SegmentStore.CopyAsync`, which also writes the per-minute rollups (`bench/Fbmcp.Api.Bench/Program.cs:98`). Summaries per terminal and day are derived from the per-minute rollup (`row_rollup_1m`), so their first and last times are to the minute; then `VACUUM ANALYZE`.
+1. **Load.** One agent, three workflows, 200 terminals with a skewed distribution, more rows by day than by night, one run per workflow and day. Each row has `level`, `msg` and a numeric `duration_ms` attribute. The rows are stored as segments, cut at 1,000 rows and at each UTC day, then summaries per terminal and day are derived from the per-minute rollup; then `VACUUM ANALYZE`.
 2. **Queries**, each run once to warm the cache, then `--runs` times:
 
 | Level | Query |
@@ -18,7 +18,7 @@
 
 ## Output
 
-A Markdown table on stdout: level, query, rows covered (the answer's total), median ms, max ms. The first line names the PostgreSQL version, the row count, rows per day, summary rows and the size of the `row_segments` partitions. Median shows the usual latency of a warm query; max shows the worst of the runs.
+A Markdown table on stdout: level, query, rows covered, median ms, max ms. The first line names the PostgreSQL version, the row count, rows per day, summary rows and the size of the `row_segments` partitions. Median shows the usual latency of a warm query; max shows the worst of the runs.
 
 ## Running it
 

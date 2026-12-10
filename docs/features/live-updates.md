@@ -1,6 +1,6 @@
 # Live updates
 
-The portal follows runs and work items as they change, through Server-Sent Events. Code: `src/Fbmcp.Api/Operator/StreamEndpoints.cs`. Role: `viewer`.
+The portal follows runs and work items as they change, through Server-Sent Events. Role: `viewer`.
 
 | Stream | Sends | Event id | Ends |
 |---|---|---|---|
@@ -9,7 +9,7 @@ The portal follows runs and work items as they change, through Server-Sent Event
 
 ## How it works
 
-- Each stream reads the database: up to 500 new rows at a time, then waits one second when there was nothing new (`StreamEndpoints.cs:42`).
+- Each stream reads the database: up to 500 new rows at a time, then waits one second when there was nothing new.
 - On reconnect, the client sends `Last-Event-ID`. The run stream starts after that seq; the work stream after that time. So a reconnect loses nothing.
 - Without `Last-Event-ID`, the run stream starts at the first event and the work stream at "now".
 - Because the database is the only shared state, the streams work with one fbmcp-c instance or several.

@@ -1,8 +1,6 @@
 # Segment format
 
-Matched rows are stored as **segments**. A segment holds up to 1,000 rows of one run, one source (terminal, archive, inner archive, file) and one UTC day, as compressed columns in one row of `row_segments`. fbmcp-w encodes segments itself and fbmcp-c stores them without decompressing. Rows that arrive as JSON on `/ingest/rows` are turned into the same segments by fbmcp-c (`src/Fbmcp.Api.Core/Ingest/IngestService.cs:123`).
-
-The code is `src/Fbmcp.Api.Core/Segments/Segment.cs` (format and request), `SegmentBuilder.cs` (encoder) and `SegmentData.cs` (decoder). fbmcp-w has its own encoder (`fbmcp-w/src/Fbmcp.Pipeline/Segments/SegmentEncoder.cs`); no code is shared.
+Matched rows are stored as **segments**. A segment holds up to 1,000 rows of one run, one source (terminal, archive, inner archive, file) and one UTC day, as compressed columns in one row of `row_segments`. Agents encode segments themselves; fbmcp-c stores them without decompressing. Rows that arrive as JSON on `/ingest/rows` are turned into the same segments by fbmcp-c.
 
 Encoding words: little-endian; **varint** is unsigned LEB128; **zig** is a zigzag varint (signed); **str** is a varint length and UTF-8 bytes.
 
@@ -17,7 +15,7 @@ Content type `application/vnd.fbmcp.segments`.
 | segments | u32 count (1 to 4096), then each segment |
 | crc | u32 CRC-32C of every byte before it |
 
-A request is refused (400) when the magic, the CRC, the header or any length is wrong (`Segment.cs:269`).
+A request is refused (400) when the magic, the CRC, the header or any length is wrong.
 
 ## Segment
 
@@ -38,20 +36,18 @@ The metadata is not compressed, so fbmcp-c can index a segment without decoding 
 
 ## Rule segments
 
-A request whose header has `rule` holds **rule rows** of that rule: one row per rule instance, the instance's first line, with the rule row columns as attributes (`outcome`, `failed_step`, `end_ts`, `duration_ms`, the step columns and the captures; [features/rules.md](features/rules.md)). The name follows fbmcp-w's rule: lower-case letters, digits, `_` and `-`, at most 64, starting with a letter. A request holds one rule.
+A request whose header has `rule` holds that rule's rows: one row per instance, the instance's first line, with the rule row columns as attributes (`outcome`, `failed_step`, `end_ts`, `duration_ms`, the step columns and the captures; [features/rules.md](features/rules.md)). The name is lower-case letters, digits, `_` and `-`, at most 64, starting with a letter. A request holds one rule.
 
-The metadata of each rule segment ends with the rule section:
+The metadata of each rule segment ends with:
 
-- varint count of entries (at most 4 × 1441); per entry: zig minute of the first step, str outcome (`completed`, `failed`, `timeout`, `abandoned`), varint instances, varint instances with a duration, zig duration sum, zig duration min, zig duration max (whole ms; 0 when none has a duration), varint bucket count, and per bucket zig sketch bucket (-1 to 2000) and varint count.
+- varint count of entries (at most 4 × 1441); per entry: zig minute of the first step, str outcome (`completed`, `failed`, `timeout`, `abandoned`), varint instances, varint instances with a duration, zig duration sum, zig duration min, zig duration max, varint bucket count, and per bucket zig sketch bucket (-1 to 2000) and varint count.
 
-A segment is refused when an outcome is unknown, the bucket counts do not add up to the instances with a duration, min is above max, or the entries count more instances than the segment has rows (`Segment.cs:270`). The columns are the same as for match rows.
+A segment is refused when an outcome is unknown, the bucket counts do not add up to the instances with a duration, min is above max, or the entries count more instances than the segment has rows.
 
 ## Columns (inside `data`)
 
-In this order:
-
 1. varint n.
-2. A bitmap of which rows have a time (bit i of byte i/8).
+2. A bitmap of which rows have a time.
 3. For each timed row: zig of its time minus the previous timed row's time.
 4. For each row: zig of its line number minus the previous line number.
 5. n flag bytes.
@@ -62,20 +58,20 @@ In this order:
    - `2` str text,
    - `3` str JSON.
 
-The slice tag is why attributes are cheap: an attribute whose text appears in the raw line (`level`, `msg`) costs two small varints instead of a copy (`SegmentBuilder.cs:80`).
+The slice tag keeps attributes cheap: a value that appears in the raw line costs two small varints instead of a copy.
 
 ## Row ids
 
-A row's id is `seg_id × 1024 + position` (`SegmentFormat.IdShift = 10`, `Segment.cs:20`). The id finds the segment by primary key and the row inside it, so `GET /api/v1/rows/{id}` decodes one segment.
+A row's id is `seg_id × 1024 + position`. The id finds the segment by primary key and the row inside it, so `GET /api/v1/rows/{id}` decodes one segment.
 
 ## Value sets and tags
 
-For each attribute with at most 32 distinct text values, the segment lists them. fbmcp-c stores them as `tags`: `attr` + U+001F + value, or `attr` + U+001E for a missing value (`Segment.cs:128`). A GIN index on `tags` lets a filter such as `{"level":"ERROR"}` skip every segment whose set lacks `ERROR`. Attributes with too many values are listed in `open_attrs` and never skip a segment.
+For each attribute with at most 32 distinct text values, the segment lists them. fbmcp-c stores them as `tags`: `attr` + U+001F + value, or `attr` + U+001E for a missing value. A GIN index on `tags` lets a filter such as `{"level":"ERROR"}` skip every segment whose set lacks `ERROR`. Attributes with too many values are listed in `open_attrs` and never skip a segment.
 
 ## Rollups written with each segment
 
-The per-minute counts and numeric entries in the metadata become rows of `row_rollup_1m` and `row_rollup_num_1m` in the same transaction (`SegmentStore.cs:63`), with the segment's `rule` ('' for match rows). The rule section becomes rows of `rule_rollup_1m` (`SegmentStore.cs:124`). Charts read these instead of rows. See [performance/chart-rollups.md](performance/chart-rollups.md).
+The per-minute counts and numeric entries in the metadata become rows of `row_rollup_1m` and `row_rollup_num_1m` in the same transaction, with the segment's `rule`. The rule section becomes rows of `rule_rollup_1m`. Charts read these instead of rows ([performance/chart-rollups.md](performance/chart-rollups.md)).
 
-A number is any text that matches optional spaces, optional minus, digits, optional decimals and exponent (`SegmentFormat.TryNumber`, `Segment.cs:49`).
+A number is any text that matches optional spaces, optional minus, digits, optional decimals and exponent.
 
-See [features/ingest.md](features/ingest.md) for how requests are accepted and [performance/segment-storage.md](performance/segment-storage.md) for why rows are stored this way.
+See [features/ingest.md](features/ingest.md) for how requests are accepted and [performance/segment-storage.md](performance/segment-storage.md) for the storage design.

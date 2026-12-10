@@ -1,6 +1,6 @@
 # Installing on Windows
 
-fbmcp-c runs as a Windows service on Kestrel (no IIS), so long-polls and SSE streams stay under its own timeouts. The CI job `windows` (`.github/workflows/ci.yml`) installs PostgreSQL 17, runs every test, and installs and starts the published API as a service; it runs only on release tags `vX.Y.Z`.
+fbmcp-c runs as a Windows service on Kestrel (no IIS), so long-polls and SSE streams stay under its own timeouts.
 
 ## 1. PostgreSQL
 
@@ -19,9 +19,9 @@ sc.exe create fbmcp-c binPath= "C:\fbmcp-c\Fbmcp.Api.exe" start= auto
 sc.exe failure fbmcp-c reset= 86400 actions= restart/5000/restart/5000/restart/60000
 ```
 
-Run it as a dedicated account that can read `C:\fbmcp-c`. The service reads its settings next to the program. It also needs `libzstd` (`zstd.dll` or `libzstd.dll`) where the loader finds it (`src/Fbmcp.Api.Core/Segments/Zstd.cs:23`).
+Run it as a dedicated account that can read `C:\fbmcp-c`. The service reads its settings next to the program. It also needs `libzstd` (`zstd.dll` or `libzstd.dll`) where the loader finds it.
 
-## 3. Settings (`C:\fbmcp-c\appsettings.Local.json`)
+## 3. Settings
 
 ```json
 {
@@ -37,7 +37,7 @@ Run it as a dedicated account that can read `C:\fbmcp-c`. The service reads its 
 
 - Keep the file readable by the service account only: it holds the database password.
 - `Portal:Path` is the folder of the built portal, to serve it from the same origin; then `Cors:Origins` can stay empty.
-- Every other setting and its default is in `src/Fbmcp.Api/appsettings.json`.
+- Every other setting and its default is in the shipped settings.
 
 ## 4. Migrations
 
@@ -52,13 +52,10 @@ Or set `Database:MigrateOnStartup` to `true`. `/health/ready` answers 503 while 
 
 ## 5. Keycloak
 
-fbmcp-a is the Keycloak integration; see fbmcp-a's `docs/architecture.md` for the realm it needs. In the realm (for
-example `fbmcp`):
+fbmcp-a is the Keycloak integration; see fbmcp-a's documentation for the realm it needs. In the realm (for example `fbmcp`):
 
-1. Client `fbmcp-a`: confidential, standard flow off, a service account, and the client roles `viewer`, `operator`
-   and `admin`. Give the service account `view-users` and `manage-users` of `realm-management`.
-2. Client `fbmcp-portal`: public, standard flow with PKCE, the portal's redirect URIs, and an "Audience" mapper that
-   puts `fbmcp-c` into the access token's `aud`. The token must carry `resource_access.fbmcp-a.roles`.
+1. Client `fbmcp-a`: confidential, standard flow off, a service account, and the client roles `viewer`, `operator` and `admin`. Give the service account `view-users` and `manage-users` of `realm-management`.
+2. Client `fbmcp-portal`: public, standard flow with PKCE, the portal's redirect URIs, and an "Audience" mapper that puts `fbmcp-c` into the access token's `aud`. The token must carry `resource_access.fbmcp-a.roles`.
 3. Give users the `fbmcp-a` client roles ([features/auth.md](features/auth.md)).
 
 fbmcp-c only needs `Auth:ServiceUrl` and `Auth:ServiceSecret`; it never talks to Keycloak.
@@ -66,5 +63,5 @@ fbmcp-c only needs `Auth:ServiceUrl` and `Auth:ServiceSecret`; it never talks to
 ## 6. Connecting an agent
 
 1. In the portal, create the agent with the instance's `instanceId`, and a token for it. The token is shown once.
-2. On the agent's machine, set `FBMCP_API_TOKEN` to the token, and in `fbmcp.json` set `remote.enabled`, `remote.baseUrl` (`https://localhost:5443` when both run on one machine) and `remote.workflows`.
-3. Give each workflow the two ingest reporters ([features/ingest.md](features/ingest.md)).
+2. On the agent's machine, set `FBMCP_API_TOKEN` to the token, and in the agent's config set `remote.enabled`, `remote.baseUrl` (`https://localhost:5443` when both run on one machine) and `remote.workflows`.
+3. Give each workflow the ingest reporters ([features/ingest.md](features/ingest.md)).
