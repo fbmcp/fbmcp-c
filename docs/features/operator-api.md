@@ -1,6 +1,6 @@
 # Operator API and portal hosting
 
-The operator API is the backend of the portal (daph). It lives under `/api/v1/`, takes Keycloak access tokens ([auth.md](auth.md)), and speaks JSON. Errors are RFC 7807 problem details.
+The operator API is the backend of the portal (daph). It lives under `/api/v1/`, takes Keycloak access tokens, checked by fbmcp-a ([auth.md](auth.md)), and speaks JSON. Errors are RFC 7807 problem details.
 
 ## Calls
 

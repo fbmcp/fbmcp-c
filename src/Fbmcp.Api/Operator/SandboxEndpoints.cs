@@ -52,7 +52,7 @@ internal static class SandboxEndpoints
     private static async Task<Results<Ok<SandboxRunResponse>, ValidationProblem, ProblemHttpResult>> Run(
         [FromForm] SandboxRunForm form, ClaimsPrincipal principal, SandboxService sandbox, PortalActionLog log, CancellationToken ct)
     {
-        PortalUser user = KeycloakSetup.User(principal);
+        PortalUser user = PortalUserClaims.Of(principal);
         JsonObject? workflow;
         try
         {

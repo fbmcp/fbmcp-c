@@ -4,6 +4,7 @@
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Auth;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Audit;
@@ -21,8 +22,6 @@ internal static class AdminEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        api.MapGet("/me", Me).WithName("getMe").WithTags("Me").RequireAuthorization(Policies.Viewer).WithMetadata(new AllowUnlicensed());
-
         RouteGroupBuilder agents = api.MapGroup("/agents").WithTags("Agents");
         agents.MapGet("", ListAgents).WithName("listAgents").RequireAuthorization(Policies.Viewer);
         agents.MapGet("/{agentId}", GetAgent).WithName("getAgent").RequireAuthorization(Policies.Viewer);
@@ -42,14 +41,6 @@ internal static class AdminEndpoints
         audit.MapPost("/{agentId}/resolve", Resolve).WithName("resolveAuditChain").RequireAuthorization(Policies.Admin);
 
         api.MapGet("/activity", Activity).WithName("listActivity").WithTags("Activity").RequireAuthorization(Policies.Viewer);
-    }
-
-    private static async Task<Ok<MeDto>> Me(ClaimsPrincipal p, Fbmcp.Api.Core.Dashboards.DashboardService dashboards, CancellationToken ct)
-    {
-        var user = KeycloakSetup.User(p);
-        // The portal calls this at sign-in: remember the user, so others can share a dashboard with them by name.
-        await dashboards.SeeUserAsync(user.Id, user.Name, ct);
-        return TypedResults.Ok(new MeDto(user.Id, user.Name, p.FindAll(Claims.Role).Select(c => c.Value).Distinct().ToList()));
     }
 
     private static AgentDto ToDto(Agent a, AgentRegistry registry) => new(
@@ -73,7 +64,7 @@ internal static class AdminEndpoints
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["id"] = ["1-128 letters, digits, '.', '_', '-' (the agent's instanceId)"] });
         }
-        PortalUser user = KeycloakSetup.User(p);
+        PortalUser user = PortalUserClaims.Of(p);
         if (await registry.CreateAsync(body.Id, body.DisplayName, user.Name, ct) is not { } agent)
         {
             return TypedResults.Conflict();
@@ -89,7 +80,7 @@ internal static class AdminEndpoints
         {
             return TypedResults.NotFound();
         }
-        await log.RecordAsync(KeycloakSetup.User(p), disabled ? "agent.disabled" : "agent.enabled", "agent", agentId, null, ct);
+        await log.RecordAsync(PortalUserClaims.Of(p), disabled ? "agent.disabled" : "agent.enabled", "agent", agentId, null, ct);
         return TypedResults.NoContent();
     }
 
@@ -114,7 +105,7 @@ internal static class AdminEndpoints
                 ["expiresAt"] = [$"must be in the future and at most {CredentialService.MaxLifetime.TotalDays:0} days away"],
             });
         }
-        PortalUser user = KeycloakSetup.User(p);
+        PortalUser user = PortalUserClaims.Of(p);
         if (await credentials.CreateAsync(agentId, body.Name, expiresAt, user.Name, ct) is not { } created)
         {
             return TypedResults.NotFound();
@@ -132,7 +123,7 @@ internal static class AdminEndpoints
         {
             return TypedResults.NotFound();
         }
-        await log.RecordAsync(KeycloakSetup.User(p), "credential.revoked", "credential", credentialId.ToString(), null, ct);
+        await log.RecordAsync(PortalUserClaims.Of(p), "credential.revoked", "credential", credentialId.ToString(), null, ct);
         return TypedResults.NoContent();
     }
 
@@ -160,7 +151,7 @@ internal static class AdminEndpoints
         {
             return TypedResults.NotFound();
         }
-        await log.RecordAsync(KeycloakSetup.User(p), "audit.chain.resolved", "agent", agentId,
+        await log.RecordAsync(PortalUserClaims.Of(p), "audit.chain.resolved", "agent", agentId,
             new JsonObject { ["brokenAtSeq"] = before.BrokenAtSeq, ["reason"] = before.BrokenReason }, ct);
         return TypedResults.NoContent();
     }

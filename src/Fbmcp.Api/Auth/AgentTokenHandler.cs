@@ -42,34 +42,25 @@ internal sealed class AgentTokenHandler(
             return AuthenticateResult.Fail("unknown, revoked or expired token");
         }
         var identity = new ClaimsIdentity(
-            [new Claim(Claims.AgentId, agent.AgentId), new Claim(Claims.AgentDisabled, agent.Disabled ? "true" : "false")], SchemeName);
+            [new Claim(AgentClaims.AgentId, agent.AgentId), new Claim(AgentClaims.AgentDisabled, agent.Disabled ? "true" : "false")], SchemeName);
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
     }
 }
 
-internal static class Claims
+/// <summary>The claims of an agent's token.</summary>
+internal static class AgentClaims
 {
     public const string AgentId = "agent_id";
     public const string AgentDisabled = "agent_disabled";
-    public const string Role = "role";
-    public const string Subject = "sub";
-    public const string UserName = "preferred_username";
 
     public static string AgentOf(ClaimsPrincipal user) => user.FindFirstValue(AgentId) ?? "";
 }
 
-/// <summary>Roles of portal users, as client roles of the fbmcp-c client in Keycloak.</summary>
-internal static class Roles
-{
-    public const string Viewer = "viewer";
-    public const string Operator = "operator";
-    public const string Admin = "admin";
-}
-
+/// <summary>The policies of the API. The portal's three come from fbmcp-a's client (Fbmcp.Auth); the agent one is local.</summary>
 internal static class Policies
 {
     public const string Agent = "agent";
-    public const string Viewer = "viewer";
-    public const string Operator = "operator";
-    public const string Admin = "admin";
+    public const string Viewer = Fbmcp.Auth.AuthPolicies.Viewer;
+    public const string Operator = Fbmcp.Auth.AuthPolicies.Operator;
+    public const string Admin = Fbmcp.Auth.AuthPolicies.Admin;
 }

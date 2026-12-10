@@ -7,6 +7,7 @@ using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Dashboards;
 using Fbmcp.Api.Core.Portal;
+using Fbmcp.Auth;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,7 +28,6 @@ internal static class DashboardEndpoints
 
         d.MapGet("/{dashboardId:guid}/shares", GetShares).WithName("listDashboardShares").Produces(StatusCodes.Status403Forbidden);
         d.MapPut("/{dashboardId:guid}/shares", SetShares).WithName("storeDashboardShares").Produces(StatusCodes.Status403Forbidden);
-        api.MapGet("/users", Users).WithName("listPortalUsers").WithTags("Dashboards").RequireAuthorization(Policies.Viewer);
 
         api.MapPost("/tiles/check", CheckTile).WithName("checkTile").WithTags("Dashboards").RequireAuthorization(Policies.Viewer)
             .Accepts<TileSpec>("application/json");
@@ -54,14 +54,26 @@ internal static class DashboardEndpoints
     /// "view" or "edit". Someone's edit access lets them change the title, tiles and filters, not share or delete.
     /// </summary>
     private static async Task<Results<Ok<IReadOnlyList<DashboardShareDto>>, NotFound, ValidationProblem, StatusCodeHttpResult>> SetShares(
-        Guid dashboardId, [FromBody] SaveSharesRequest body, ClaimsPrincipal p, DashboardService dashboards, PortalActionLog log, CancellationToken ct)
+        Guid dashboardId, [FromBody] SaveSharesRequest body, ClaimsPrincipal p, DashboardService dashboards,
+        AuthApiClient auth, PortalActionLog log, CancellationToken ct)
     {
+        DashboardShareEntry[] entries = [.. (body.Shares ?? []).Select(s => new DashboardShareEntry(s.UserId ?? "", s.Access ?? ""))];
+        Dictionary<string, string> known;
+        try
+        {
+            IReadOnlyList<AuthUserName> users = await auth.UserNamesAsync([.. entries.Select(e => e.UserId)], ct);
+            known = users.ToDictionary(u => u.UserId, u => u.UserName, StringComparer.Ordinal);
+        }
+        catch (AuthServiceException)
+        {
+            return TypedResults.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
         (SaveOutcome outcome, IReadOnlyList<DashboardShareEntry> shares, string? error) = await dashboards.SetSharesAsync(
-            dashboardId, Owner(p), [.. (body.Shares ?? []).Select(s => new DashboardShareEntry(s.UserId ?? "", s.Access ?? ""))], ct);
+            dashboardId, Owner(p), entries, known, ct);
         switch (outcome)
         {
             case SaveOutcome.Saved:
-                await log.RecordAsync(KeycloakSetup.User(p), "dashboard.shared", "dashboard", dashboardId.ToString(),
+                await log.RecordAsync(PortalUserClaims.Of(p), "dashboard.shared", "dashboard", dashboardId.ToString(),
                     new JsonObject { ["shares"] = new JsonArray([.. shares.Select(s => (JsonNode)new JsonObject { ["userId"] = s.UserId, ["access"] = s.Access })]) }, ct);
                 return TypedResults.Ok<IReadOnlyList<DashboardShareDto>>([.. shares.Select(s => new DashboardShareDto(s.UserId, s.Access, s.Name))]);
             case SaveOutcome.Forbidden:
@@ -72,10 +84,6 @@ internal static class DashboardEndpoints
                 return TypedResults.NotFound();
         }
     }
-
-    /// <summary>Users who have signed in to the portal, for the share dialog: those whose name contains <c>q</c>, at most 20, not yourself.</summary>
-    private static async Task<Ok<IReadOnlyList<PortalUserDto>>> Users(string? q, ClaimsPrincipal p, DashboardService dashboards, CancellationToken ct) =>
-        TypedResults.Ok<IReadOnlyList<PortalUserDto>>([.. (await dashboards.UsersAsync(q, Owner(p), 20, ct)).Select(u => new PortalUserDto(u.UserId, u.Name))]);
 
     private static async Task<Results<Ok<DashboardDto>, NotFound>> Get(Guid dashboardId, ClaimsPrincipal p, DashboardService dashboards, HttpContext http, CancellationToken ct)
     {
@@ -178,11 +186,11 @@ internal static class DashboardEndpoints
         return errors.Count > 0 ? TypedResults.ValidationProblem(errors) : TypedResults.Ok(result!);
     }
 
-    private static string Owner(ClaimsPrincipal p) => KeycloakSetup.User(p).Id;
+    private static string Owner(ClaimsPrincipal p) => PortalUserClaims.Of(p).Id;
 
     private static string OwnerName(ClaimsPrincipal p)
     {
-        string name = KeycloakSetup.User(p).Name;
+        string name = PortalUserClaims.Of(p).Name;
         return name.Length > 256 ? name[..256] : name;
     }
 }

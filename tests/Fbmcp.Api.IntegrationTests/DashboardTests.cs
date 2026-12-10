@@ -244,8 +244,6 @@ public class DashboardTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.NotNull(errors["tiles[0].height"]);
     }
 
-    private static async Task SignIn(HttpClient c) => Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/v1/me")).StatusCode);
-
     private static HttpRequestMessage Put(string url, object body, string? ifMatch = null)
     {
         var r = new HttpRequestMessage(HttpMethod.Put, url) { Content = JsonContent.Create(body) };
@@ -260,13 +258,6 @@ public class DashboardTests(ApiFactory api) : IClassFixture<ApiFactory>
         using HttpClient viewer = User("vic");
         using HttpClient editor = User("edda");
         using HttpClient outsider = User("otto");
-        foreach (HttpClient c in new[] { owner, viewer, editor, outsider }) await SignIn(c);
-
-        // The share dialog finds users who have signed in, by name, and never lists the searcher.
-        JsonArray found = (await owner.GetFromJsonAsync<JsonArray>("/api/v1/users?q=ED"))!;
-        Assert.Equal(["user-edda"], found.Select(u => u!["userId"].S()));
-        Assert.DoesNotContain((await owner.GetFromJsonAsync<JsonArray>("/api/v1/users"))!, u => u!["userId"].S() == "user-nora");
-
         using HttpResponseMessage created = await owner.PostAsJsonAsync("/api/v1/dashboards", new { title = "Ops board", tiles = new[] { Tile("t1") } });
         string id = (await created.Content.ReadFromJsonAsync<JsonObject>())!["id"].S();
         string shares = $"/api/v1/dashboards/{id}/shares";

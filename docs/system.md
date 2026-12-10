@@ -28,6 +28,7 @@ flowchart LR
   end
   pg[("PostgreSQL 17+")]
   kc["Keycloak"]
+  a["fbmcp-a"]
   daph["daph (browser)"]
   query["fbmcp-query"]
   admin["fbmcp-admin"]
@@ -36,12 +37,13 @@ flowchart LR
 
   w -- "HTTPS, agent token, outbound only:<br/>config, register, work, leases,<br/>run events, audit" --> agentapi
   w -- "row segments (binary, zstd),<br/>summaries, categories, measures,<br/>rules, snapshots (JSON)" --> ingest
-  daph -- "Keycloak token: JSON + SSE" --> op
+  daph -- "user token: JSON + SSE" --> op
   query -- "GET only, exchanged token" --> op
   admin -- "configs, agents, licenses,<br/>exchanged token" --> op
   assist -- "POST tiles/check,<br/>exchanged token" --> op
   c --> pg
-  op -. "validates JWTs" .-> kc
+  op -. "checks tokens and roles" .-> a["fbmcp-a"]
+  a -. "JWKS, token exchange, users" .-> kc
   sbx -- "child process" --> wbin
 ```
 
@@ -58,13 +60,15 @@ flowchart LR
   [features/configs.md](features/configs.md).
 - **AI access.** fbmcp-query reads `/api/v1/` like daph does, with GET calls only. Its `build_report` tool reads
   `/api/v1/reports` ([features/reports.md](features/reports.md)), which daph does not use. fbmcp-admin and fbmcp-assist call
-  the same API. All three call as the signed-in user: Keycloak exchanges the user's token for one meant for fbmcp-c,
+  the same API. All three call as the signed-in user: fbmcp-a exchanges the user's token for one meant for fbmcp-c,
   so the user's roles decide what they may read or change. fbmcp-c needs no code for them.
 - **Event streams.** daph follows runs and work items live through Server-Sent Events. See
   [features/live-updates.md](features/live-updates.md).
-- **Identity.** Keycloak signs people in. Agents use their own tokens, issued by fbmcp-c (90 days by default, a year
-  at most). Each user may send `RateLimit:ApiPerMinute` requests a minute to `/api/v1`, and every refused request is
-  logged to `Fbmcp.Security`. See [features/auth.md](features/auth.md).
+- **Identity.** Keycloak signs people in. fbmcp-a checks every portal token, reads the user's roles and the realm's
+  users, and exchanges tokens between services; fbmcp-c asks it and keeps only the user's id and name. Agents use
+  their own tokens, issued by fbmcp-c (90 days by default, a year at most). Each user may send
+  `RateLimit:ApiPerMinute` requests a minute to `/api/v1`, and every refused request is logged to `Fbmcp.Security`.
+  See [features/auth.md](features/auth.md).
 - **Configs.** Workflow configs are written only through `/api/v1/` by operators; agents only pull them. See
   [features/configs.md](features/configs.md).
 - **Sandbox.** When an fbmcp-w binary and its licenses are installed next to fbmcp-c, operators can run a config on a

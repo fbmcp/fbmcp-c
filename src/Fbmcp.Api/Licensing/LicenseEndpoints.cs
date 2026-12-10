@@ -97,7 +97,7 @@ internal static class LicenseEndpoints
                 extensions: new Dictionary<string, object?> { ["state"] = r.State.ToString() });
         }
 
-        PortalUser user = KeycloakSetup.User(p);
+        PortalUser user = PortalUserClaims.Of(p);
         StoredLicense? row = await db.Licenses.FirstOrDefaultAsync(l => l.Product == product, ct);
         if (row is null)
         {

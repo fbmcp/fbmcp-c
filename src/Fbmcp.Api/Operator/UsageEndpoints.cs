@@ -36,7 +36,7 @@ internal static class UsageEndpoints
         {
             return TypedResults.ValidationProblem(errors);
         }
-        await usage.RecordAsync(KeycloakSetup.User(p), body!.SessionId, body.Events, ct);
+        await usage.RecordAsync(PortalUserClaims.Of(p), body!.SessionId, body.Events, ct);
         return TypedResults.NoContent();
     }
 

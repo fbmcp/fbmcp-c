@@ -22,7 +22,7 @@ The checks run at start and every `License:RefreshSeconds` (60), and right after
 | daph | works | 402 | works |
 
 - The check runs after authorization (`src/Fbmcp.Api/Program.cs:133`). An anonymous caller gets 401, never the license state.
-- `GET /api/v1/me` and everything under `/api/v1/licenses` work without licenses, so the portal can sign in and show its license page.
+- Everything under `/api/v1/licenses` works without licenses, so the portal can show its license page.
 - The refusal is a problem document with `product` and `state` (`src/Fbmcp.Api/Licensing/LicenseEnforcement.cs:22`).
 - In the warning windows (`ExpiringSoon`, `GracePeriod`) everything works. `/health/ready` reports Degraded, which still answers 200.
 

@@ -57,18 +57,18 @@ public class SecurityTests(LimitedApiFactory api) : IClassFixture<LimitedApiFact
         bob.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.PortalToken(["viewer"], "bob"));
         for (int i = 0; i < 3; i++)
         {
-            using HttpResponseMessage ok = await bob.GetAsync("/api/v1/me");
+            using HttpResponseMessage ok = await bob.GetAsync("/api/v1/licenses");
             Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
         }
-        using HttpResponseMessage over = await bob.GetAsync("/api/v1/me");
+        using HttpResponseMessage over = await bob.GetAsync("/api/v1/licenses");
         Assert.Equal(HttpStatusCode.TooManyRequests, over.StatusCode);
         Assert.Equal("60", over.Headers.GetValues("Retry-After").Single());
-        Assert.Contains(api.Logs, l => l.StartsWith("Fbmcp.Security security rate-limited GET /api/v1/me user=user-bob", StringComparison.Ordinal));
+        Assert.Contains(api.Logs, l => l.StartsWith("Fbmcp.Security security rate-limited GET /api/v1/licenses user=user-bob", StringComparison.Ordinal));
 
         // Another user has a limit of their own.
         using HttpClient carol = api.CreateClient();
         carol.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.PortalToken(["viewer"], "carol"));
-        using HttpResponseMessage other = await carol.GetAsync("/api/v1/me");
+        using HttpResponseMessage other = await carol.GetAsync("/api/v1/licenses");
         Assert.Equal(HttpStatusCode.OK, other.StatusCode);
     }
 

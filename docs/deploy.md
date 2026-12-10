@@ -29,7 +29,7 @@ Run it as a dedicated account that can read `C:\fbmcp-c`. The service reads its 
   "Kestrel": { "Endpoints": { "Https": {
     "Url": "https://0.0.0.0:5443",
     "Certificate": { "Subject": "fbmcp.example.local", "Store": "My", "Location": "LocalMachine" } } } },
-  "Keycloak": { "Authority": "https://keycloak.example.local/realms/fbmcp", "Audience": "fbmcp-c", "ClientId": "fbmcp-c" },
+  "Auth": { "ServiceUrl": "https://auth.example.local", "ServiceSecret": "...", "Audience": "fbmcp-c" },
   "Cors": { "Origins": ["https://portal.example.local"] },
   "Portal": { "Path": "" }
 }
@@ -52,11 +52,16 @@ Or set `Database:MigrateOnStartup` to `true`. `/health/ready` answers 503 while 
 
 ## 5. Keycloak
 
-In the realm (for example `fbmcp`):
+fbmcp-a is the Keycloak integration; see fbmcp-a's `docs/architecture.md` for the realm it needs. In the realm (for
+example `fbmcp`):
 
-1. Client `fbmcp-c` (the API) with the client roles `viewer`, `operator` and `admin`.
-2. Client `fbmcp-portal`: public, standard flow with PKCE, the portal's redirect URIs, and an "Audience" mapper that puts `fbmcp-c` into the access token's `aud`. The token must carry `resource_access`.
-3. Give users the `fbmcp-c` client roles ([features/auth.md](features/auth.md)).
+1. Client `fbmcp-a`: confidential, standard flow off, a service account, and the client roles `viewer`, `operator`
+   and `admin`. Give the service account `view-users` and `manage-users` of `realm-management`.
+2. Client `fbmcp-portal`: public, standard flow with PKCE, the portal's redirect URIs, and an "Audience" mapper that
+   puts `fbmcp-c` into the access token's `aud`. The token must carry `resource_access.fbmcp-a.roles`.
+3. Give users the `fbmcp-a` client roles ([features/auth.md](features/auth.md)).
+
+fbmcp-c only needs `Auth:ServiceUrl` and `Auth:ServiceSecret`; it never talks to Keycloak.
 
 ## 6. Connecting an agent
 

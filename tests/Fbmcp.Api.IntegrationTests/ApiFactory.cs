@@ -7,16 +7,15 @@ using System.Text;
 using System.Text.Json;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Agents;
+using Fbmcp.Auth;
 using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
-using Microsoft.IdentityModel.Protocols.OpenIdConnect;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 
@@ -57,8 +56,9 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseEnvironment("Testing");
         builder.UseSetting("ConnectionStrings:Database", ConnectionString);
         builder.UseSetting("Database:MigrateOnStartup", "true");
-        builder.UseSetting("Keycloak:Authority", "");
-        builder.UseSetting("Keycloak:RequireHttpsMetadata", "false");
+        builder.UseSetting("Auth:ServiceUrl", "http://fbmcp-a.test");
+        builder.UseSetting("Auth:ServiceSecret", TestAuthApiClient.Secret);
+        builder.UseSetting("Auth:Audience", "fbmcp-c");
         builder.UseSetting("Work:ExpiryCheckSeconds", "3600");
         builder.UseSetting("Work:PollCheckMilliseconds", "100");
         // Licenses from a fresh folder, never ./licenses. TestLicenses clears FBMCP_C_LICENSE / DAPH_LICENSE at start.
@@ -74,14 +74,9 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         {
             s.RemoveAll<TimeProvider>();
             s.AddSingleton<TimeProvider>(Time);
-            s.PostConfigure<JwtBearerOptions>(KeycloakSetup.Scheme, o =>
-            {
-                o.Authority = null;
-                o.Configuration = new OpenIdConnectConfiguration { Issuer = Issuer };
-                o.TokenValidationParameters.ValidIssuer = Issuer;
-                o.TokenValidationParameters.IssuerSigningKey = SigningKey;
-                o.TokenValidationParameters.ValidAudience = "fbmcp-c";
-            });
+            // fbmcp-a, in memory: the portal tokens the tests sign are the ones it would check.
+            s.RemoveAll<AuthApiClient>();
+            s.AddSingleton<AuthApiClient, TestAuthApiClient>();
         });
     }
 

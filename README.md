@@ -2,7 +2,7 @@
 
 fbmcp-c is the remote API of [fbmcp-w](../fbmcp-w) agents and the backend of the fbmcp portal ([daph](../daph)). It syncs workflow configs, hands out work with leases, stores run events and results, the matched rows (as compressed segments), summaries and category counts, and keeps an off-machine copy of every agent's audit trail with its hash chain checked.
 
-ASP.NET Core on .NET 10, EF Core, PostgreSQL 17+, Keycloak (OIDC) for portal users. Runs as a Windows service.
+ASP.NET Core on .NET 10, EF Core, PostgreSQL 17+. Portal users' tokens and roles come from [fbmcp-a](../fbmcp-a). Runs as a Windows service.
 
 **In the system:** the only server; fbmcp-w agents call it, daph reads and writes through it ([docs/system.md](docs/system.md)).
 
@@ -14,6 +14,8 @@ dotnet test tests/Fbmcp.Api.Tests tests/Fbmcp.Api.IntegrationTests tests/Fbmcp.A
 dotnet run --project src/Fbmcp.Api
 ```
 
+- The build needs fbmcp-a's source next to this repository (`../fbmcp-a`), for its client library (`Auth/`). CI
+  checks it out from `.github/dependencies.env` (`FBMCP_A_REF`).
 - The tests need PostgreSQL. They create and drop their own databases on `FBMCPC_TEST_POSTGRES` (an Npgsql connection string, default `Host=localhost`).
 - `FBMCPC_UPDATE_OPENAPI=1 dotnet test` rewrites `docs/api/*.openapi.json` after an intended API change.
 - The host needs the system's `libzstd`.

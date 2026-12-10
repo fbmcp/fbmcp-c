@@ -19,6 +19,10 @@
     <FbmcpBuildEpoch Condition="'$(FbmcpBuildEpoch)' == ''">$([System.DateTimeOffset]::UtcNow.ToUnixTimeSeconds())</FbmcpBuildEpoch>
     <FbmcpIntegrityEnforce Condition="'$(FbmcpIntegrityEnforce)' == ''">false</FbmcpIntegrityEnforce>
   </PropertyGroup>
+  <PropertyGroup>
+    <!-- Where the fbmcp-a checkout is. Sibling by default (dev and Docker); CI sets FbmcpARoot. -->
+    <FbmcpARoot Condition="'$(FbmcpARoot)' == ''">$(MSBuildThisFileDirectory)../fbmcp-a</FbmcpARoot>
+  </PropertyGroup>
   <ItemGroup>
     <CompilerVisibleProperty Include="FbmcpBuildEpoch" />
     <CompilerVisibleProperty Include="FbmcpIntegrityKeyId" />

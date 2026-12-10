@@ -22,7 +22,7 @@ internal static class WorkflowGroupEndpoints
     /// <summary>The user's groups, in their order. None before the first save.</summary>
     private static async Task<Ok<WorkflowGroupsDto>> Get(ClaimsPrincipal p, WorkflowGroupService groups, HttpContext http, CancellationToken ct)
     {
-        WorkflowGroupsDocument doc = await groups.GetAsync(KeycloakSetup.User(p).Id, ct);
+        WorkflowGroupsDocument doc = await groups.GetAsync(PortalUserClaims.Of(p).Id, ct);
         http.Response.Headers.ETag = doc.ETag;
         return TypedResults.Ok(new WorkflowGroupsDto(doc.Groups, doc.ETag));
     }
@@ -41,7 +41,7 @@ internal static class WorkflowGroupEndpoints
         {
             return TypedResults.ValidationProblem(errors);
         }
-        if (await groups.SaveAsync(KeycloakSetup.User(p).Id, ifMatch, checkedGroups, ct) is not { } doc)
+        if (await groups.SaveAsync(PortalUserClaims.Of(p).Id, ifMatch, checkedGroups, ct) is not { } doc)
         {
             return TypedResults.StatusCode(StatusCodes.Status412PreconditionFailed);
         }

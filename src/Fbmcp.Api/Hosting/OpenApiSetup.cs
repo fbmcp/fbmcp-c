@@ -20,16 +20,15 @@ internal static class OpenApiSetup
 
     public static readonly IReadOnlyList<string> Documents = [AgentEndpoints.Group, IngestEndpoints.Group, OperatorGroup];
 
-    public static void Add(IServiceCollection services, IConfiguration config)
+    public static void Add(IServiceCollection services)
     {
-        string keycloak = config[$"{KeycloakOptions.Section}:Authority"] ?? "";
         Add(services, AgentEndpoints.Group, "fbmcp-c agent API",
             "The calls fbmcp-w agents make (docs/api/agent-contract.yaml). Agent token as bearer or X-Api-Key.", AgentSchemes);
         Add(services, IngestEndpoints.Group, "fbmcp-c ingest API",
             "Filtered rows and summaries from fbmdr's http reporter, with the agent's token.", AgentSchemes);
         Add(services, OperatorGroup, "fbmcp-c operator API",
-            "The API of the fbmcp portal. Keycloak access tokens (OIDC, authorization code with PKCE).",
-            (doc, _) => OperatorScheme(doc, keycloak));
+            "The API of the fbmcp portal. A Keycloak access token, checked by fbmcp-a (OIDC, authorization code with PKCE).",
+            OperatorScheme);
     }
 
     private static void Add(IServiceCollection services, string name, string title, string description, Action<OpenApiDocument, string> security) =>
@@ -58,22 +57,14 @@ internal static class OpenApiSetup
         ];
     }
 
-    private static void OperatorScheme(OpenApiDocument doc, string authority)
+    private static void OperatorScheme(OpenApiDocument doc, string name)
     {
-        string realm = string.IsNullOrEmpty(authority) ? "https://keycloak.example/realms/fbmcp" : authority.TrimEnd('/');
-        doc.AddComponent<IOpenApiSecurityScheme>("keycloak", new OpenApiSecurityScheme
+        doc.AddComponent<IOpenApiSecurityScheme>("bearer", new OpenApiSecurityScheme
         {
-            Type = SecuritySchemeType.OAuth2,
-            Flows = new OpenApiOAuthFlows
-            {
-                AuthorizationCode = new OpenApiOAuthFlow
-                {
-                    AuthorizationUrl = new Uri(realm + "/protocol/openid-connect/auth"),
-                    TokenUrl = new Uri(realm + "/protocol/openid-connect/token"),
-                    Scopes = new Dictionary<string, string> { ["openid"] = "OpenID Connect" },
-                },
-            },
+            Type = SecuritySchemeType.Http,
+            Scheme = "bearer",
+            Description = "A Keycloak access token for fbmcp-c; fbmcp-a checks it and its roles.",
         });
-        doc.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("keycloak", doc)] = ["openid"] }];
+        doc.Security = [new OpenApiSecurityRequirement { [new OpenApiSecuritySchemeReference("bearer", doc)] = [] }];
     }
 }

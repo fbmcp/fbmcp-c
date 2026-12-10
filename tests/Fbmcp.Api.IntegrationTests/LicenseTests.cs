@@ -180,7 +180,7 @@ public class UnlicensedApiTests
             Assert.Equal("Missing", problem["state"]!.GetValue<string>());
 
             // The portal can still sign in and show the license page.
-            Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/v1/me")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await viewer.GetAsync("/api/v1/licenses")).StatusCode);
             JsonObject status = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/licenses"))!;
             Assert.False(status["fbmcpC"]!["usable"]!.GetValue<bool>());
             Assert.Equal("none", status["daph"]!["source"]!.GetValue<string>());

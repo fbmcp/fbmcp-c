@@ -5,9 +5,9 @@ fbmcp-c has two kinds of callers, each with its own scheme. Neither scheme is ac
 | Caller | Paths | Scheme |
 |---|---|---|
 | fbmcp-w agents | agent API, `/ingest/*` | Agent token (policy `agent`) |
-| Portal users | `/api/v1/*` | Keycloak JWT (policies `viewer`, `operator`, `admin`) |
+| Portal users | `/api/v1/*` | Keycloak token, checked by fbmcp-a (policies `viewer`, `operator`, `admin`) |
 | Anyone | `/health/*` | None |
-| Any portal user (viewer or more) | `/openapi/*` | Keycloak JWT |
+| Any portal user (viewer or more) | `/openapi/*` | Keycloak token, checked by fbmcp-a |
 
 ## Agent tokens
 
@@ -30,14 +30,19 @@ fbmcp-c has two kinds of callers, each with its own scheme. Neither scheme is ac
 - The list is what the agent registers. A stolen token can register other workflows and then read their configs or
   write their data, but it can never change a config: agents cannot store configs.
 
-## Portal users (Keycloak)
+## Portal users (Keycloak, through fbmcp-a)
 
-- JWT bearer with `Keycloak:Authority` as the realm and `Keycloak:Audience` (`fbmcp-c`) as the audience.
-- Roles are client roles of `Keycloak:ClientId`, read from `resource_access.<client>.roles` (`src/Fbmcp.Api/Auth/KeycloakSetup.cs:57`):
-  - `viewer` reads everything;
-  - `operator` also creates and cancels work and stores configs;
-  - `admin` also manages agents, tokens and audit chains.
-- `GET /api/v1/me` returns the user's name and roles for the portal's menus.
+- fbmcp-c never validates a token itself. The `Auth` scheme sends the bearer token to fbmcp-a
+  (`/internal/v1/introspect`, audience `fbmcp-c`) and gets back the user and the roles it proves
+  (`src/Fbmcp.Api/Auth/PortalUserClaims.cs`). fbmcp-a is the only service that reads Keycloak beyond the sign-in page.
+- The answer is cached in fbmcp-c for `Auth:CacheTtl` (60 seconds), so fbmcp-a is asked about a token once a minute at
+  most. If fbmcp-a cannot be reached, a token it checked earlier keeps working; one it never saw is refused.
+- Roles are client roles of fbmcp-a's `fbmcp-a` client: `viewer` reads everything; `operator` also creates and
+  cancels work and stores configs; `admin` also manages agents, tokens, audit chains, users and roles. While an
+  installation moves from the old layout, the roles of the old `fbmcp-c` client are read too
+  (`Keycloak:LegacyRolesClient` in fbmcp-a). Which role each endpoint needs is decided here.
+- The portal's own reads live in fbmcp-a now: `GET /v1/me` returns the user's name and roles, `GET /v1/users`
+  searches the realm's users for the share dialog. `/api/v1/me` and `/api/v1/users` are gone.
 - Every change a user makes is recorded in `portal_actions` (append-only), never with token or `sets` values.
 - Each user may send at most `RateLimit:ApiPerMinute` requests a minute to `/api/v1` (default 600), counted per `sub`.
   More get 429 with `Retry-After: 60` (`src/Fbmcp.Api/Hosting/ApiRateLimit.cs`). The agent and ingest APIs have no

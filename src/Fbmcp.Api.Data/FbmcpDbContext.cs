@@ -35,7 +35,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<LicenseClock> LicenseClock => Set<LicenseClock>();
     public DbSet<Dashboard> Dashboards => Set<Dashboard>();
     public DbSet<DashboardShare> DashboardShares => Set<DashboardShare>();
-    public DbSet<PortalUserRecord> PortalUsers => Set<PortalUserRecord>();
     public DbSet<WorkflowGroupList> WorkflowGroups => Set<WorkflowGroupList>();
     public DbSet<SavedFilterList> SavedFilters => Set<SavedFilterList>();
 
@@ -347,17 +346,10 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.ToTable("dashboard_shares");
             e.HasKey(x => new { x.DashboardId, x.UserId });
             e.Property(x => x.UserId).HasMaxLength(64);
+            e.Property(x => x.UserName).HasMaxLength(256);
             e.Property(x => x.Access).HasMaxLength(8);
             e.HasIndex(x => x.UserId);
             e.HasOne<Dashboard>().WithMany().HasForeignKey(x => x.DashboardId).OnDelete(DeleteBehavior.Cascade);
-        });
-
-        modelBuilder.Entity<PortalUserRecord>(e =>
-        {
-            e.ToTable("portal_users");
-            e.HasKey(x => x.UserId);
-            e.Property(x => x.UserId).HasMaxLength(64);
-            e.Property(x => x.Name).HasMaxLength(256);
         });
 
         modelBuilder.Entity<WorkflowGroupList>(e =>

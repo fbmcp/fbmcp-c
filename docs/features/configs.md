@@ -19,7 +19,7 @@ fbmcp-c stores every revision of every workflow config. Agents only read them ov
 5. Insert revision `latest + 1`. Two first revisions racing: the unique key makes one fail, and it gets 412.
 6. Return the document with the new `ETag`.
 
-A store records the Keycloak user and writes `config.stored` to `portal_actions`. Revisions with `source = agent` come from older versions, when agents could push configs. That was removed: a config decides what every agent that runs the workflow does, so one agent's token must not be able to change it.
+A store records the signed-in user and writes `config.stored` to `portal_actions`. Revisions with `source = agent` come from older versions, when agents could push configs. That was removed: a config decides what every agent that runs the workflow does, so one agent's token must not be able to change it.
 
 ## The envelope
 

@@ -2,7 +2,7 @@
   "openapi": "3.1.1",
   "info": {
     "title": "fbmcp-c operator API",
-    "description": "The API of the fbmcp portal. Keycloak access tokens (OIDC, authorization code with PKCE).",
+    "description": "The API of the fbmcp portal. A Keycloak access token, checked by fbmcp-a (OIDC, authorization code with PKCE).",
     "version": "1.0.0"
   },
   "servers": [
@@ -793,42 +793,6 @@
         }
       }
     },
-    "/api/v1/me": {
-      "get": {
-        "tags": [
-          "Me"
-        ],
-        "operationId": "getMe",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MeDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "402": {
-            "description": "Payment Required",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/credentials/{credentialId}/revoke": {
       "post": {
         "tags": [
@@ -925,54 +889,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PageOfOfPortalActionDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "402": {
-            "description": "Payment Required",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/users": {
-      "get": {
-        "tags": [
-          "Dashboards"
-        ],
-        "operationId": "listPortalUsers",
-        "parameters": [
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/PortalUserDto"
-                  }
                 }
               }
             }
@@ -6877,28 +6793,6 @@
           }
         }
       },
-      "MeDto": {
-        "required": [
-          "id",
-          "name",
-          "roles"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "roles": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        }
-      },
       "ModuleLicense": {
         "type": "object",
         "properties": {
@@ -7777,21 +7671,6 @@
               "string"
             ],
             "format": "int32"
-          }
-        }
-      },
-      "PortalUserDto": {
-        "required": [
-          "userId",
-          "name"
-        ],
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
           }
         }
       },
@@ -12384,25 +12263,16 @@
       }
     },
     "securitySchemes": {
-      "keycloak": {
-        "type": "oauth2",
-        "flows": {
-          "authorizationCode": {
-            "authorizationUrl": "https://keycloak.example/realms/fbmcp/protocol/openid-connect/auth",
-            "tokenUrl": "https://keycloak.example/realms/fbmcp/protocol/openid-connect/token",
-            "scopes": {
-              "openid": "OpenID Connect"
-            }
-          }
-        }
+      "bearer": {
+        "type": "http",
+        "description": "A Keycloak access token for fbmcp-c; fbmcp-a checks it and its roles.",
+        "scheme": "bearer"
       }
     }
   },
   "security": [
     {
-      "keycloak": [
-        "openid"
-      ]
+      "bearer": []
     }
   ],
   "tags": [
@@ -12420,9 +12290,6 @@
     },
     {
       "name": "Query"
-    },
-    {
-      "name": "Me"
     },
     {
       "name": "Credentials"

@@ -170,8 +170,5 @@ public class WorkTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(HttpStatusCode.Forbidden, (await nobody.GetAsync("/api/v1/work")).StatusCode);
         using HttpClient op = api.PortalClient("operator");
         Assert.Equal(HttpStatusCode.Forbidden, (await op.PostAsJsonAsync("/api/v1/agents", new { id = "z" })).StatusCode);
-        JsonObject me = (await op.GetFromJsonAsync<JsonObject>("/api/v1/me"))!;
-        Assert.Equal("alice", me["name"].S());
-        Assert.Equal("operator", me["roles"]![0].S());
     }
 }

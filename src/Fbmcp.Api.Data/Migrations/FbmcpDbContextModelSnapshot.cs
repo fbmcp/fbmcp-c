@@ -363,6 +363,11 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("UserName")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("user_name");
+
                     b.HasKey("DashboardId", "UserId")
                         .HasName("pk_dashboard_shares");
 
@@ -477,29 +482,6 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_portal_actions_target_type_target_id");
 
                     b.ToTable("portal_actions");
-                });
-
-            modelBuilder.Entity("Fbmcp.Api.Data.PortalUserRecord", b =>
-                {
-                    b.Property<string>("UserId")
-                        .HasMaxLength(64)
-                        .HasColumnType("character varying(64)")
-                        .HasColumnName("user_id");
-
-                    b.Property<DateTimeOffset>("LastSeenAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("last_seen_at");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("name");
-
-                    b.HasKey("UserId")
-                        .HasName("pk_portal_users");
-
-                    b.ToTable("portal_users", (string)null);
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.Run", b =>

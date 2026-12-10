@@ -12,7 +12,7 @@ flowchart LR
   w["fbmcp-w agents"]
   daph["daph (browser)"]
   ai["fbmcp-query, fbmcp-admin,<br/>fbmcp-assist (fbmcp-ai)"]
-  kc["Keycloak"]
+  a["fbmcp-a<br/>Keycloak integration"]
   subgraph host["fbmcp-c host (src/Fbmcp.Api)"]
     agentapi["Agent API<br/>/workflows, /agents, /work,<br/>/runs, /audit"]
     ingest["Ingest API<br/>/ingest/rows, summaries,<br/>categories, measures, rules,<br/>segments, snapshots, runs"]
@@ -25,18 +25,18 @@ flowchart LR
 
   w -- "agent token" --> agentapi
   w -- "agent token, zstd / JSON" --> ingest
-  daph -- "Keycloak JWT" --> op
+  daph -- "user token, checked by fbmcp-a" --> op
   op -- "SSE" --> daph
-  ai -- "exchanged Keycloak JWT" --> op
+  ai -- "exchanged token, checked by fbmcp-a" --> op
   daph -. "GET static files" .-> files
-  op -. "JWKS" .-> kc
+  op -. "/internal/v1 (user and roles)" .-> a
   host --> pg
   op -- "child process per sandbox run" --> sbx
   host --> lic
 ```
 
-- Agents use tokens issued by fbmcp-c. People and fbmcp-ai use Keycloak tokens. Neither is accepted on the other's
-  paths.
+- Agents use tokens issued by fbmcp-c. People and fbmcp-ai use Keycloak tokens, checked by fbmcp-a. Neither is
+  accepted on the other's paths.
 - fbmcp-c never calls an agent. Agents poll.
 
 ## Projects
@@ -88,7 +88,7 @@ flowchart LR
     useE["Operator/UsageEndpoints"]
     sbxE["Operator/SandboxEndpoints"]
     licE["Licensing/LicenseEndpoints<br/>+ LicenseEnforcement (402)"]
-    auth["Auth/AgentTokenHandler<br/>Auth/KeycloakSetup"]
+    auth["Auth/AgentTokenHandler<br/>+ fbmcp-a's client"]
     jobs["Jobs: LeaseExpiryJob,<br/>MaintenanceJob, LicenseRefreshJob"]
   end
 
@@ -148,7 +148,7 @@ flowchart LR
   categories and rules, agents, credentials, audit, activity, dashboards, workflow groups, usage, the sandbox and the
   SSE streams. `ChartCache.cs` caches chart answers.
 - `Licensing/` maps the license endpoints and the middleware that answers 402 while fbmcp-c's license is unusable.
-- `Auth/` holds the agent token handler and the Keycloak JWT setup.
+- `Auth/` holds the agent token handler; portal tokens and roles come from fbmcp-a's client library.
 - `Jobs/` holds the `BackgroundService`s (`src/Fbmcp.Api/Program.cs:97`): lease expiry (every
   `Work:ExpiryCheckSeconds`), maintenance (statistics and retention, at start and then every `Retention:IntervalHours`)
   and the license refresh.
@@ -188,7 +188,7 @@ starting with `Initial` and `Segments`. Raw SQL covers what EF Core cannot expre
 (`Migrations/InitialSql.cs`), the segment store (`Migrations/SegmentsSql.cs`) and the rule tables
 (`Migrations/RulesSql.cs`). See [database.md](database.md).
 
-The main entities and how they relate, by their id columns. Users are not accounts here: their ids are Keycloak subjects, and `PortalUserRecord` only remembers the names of users seen. Matched rows sent as segments live in the segment store (raw SQL), not in an entity.
+The main entities and how they relate, by their id columns. Users are not accounts here: their ids are Keycloak subjects. A dashboard share keeps the user's name (`user_name`) so the dialog lists it without asking fbmcp-a. Matched rows sent as segments live in the segment store (raw SQL), not in an entity.
 
 ```mermaid
 erDiagram
@@ -205,10 +205,7 @@ erDiagram
   Agent ||--o| AuditChain : "has a chain state"
   Agent ||--o{ AuditEntryCopy : "ships"
   Dashboard ||--o{ DashboardShare : "is shared by"
-  PortalUserRecord ||--o{ Dashboard : "owns (OwnerId)"
-  PortalUserRecord ||--o| WorkflowGroupList : "keeps (OwnerId)"
-  PortalUserRecord ||--o{ PortalAction : "is logged in"
-  PortalUserRecord ||--o{ UsageEvent : "reports"
+  PortalAction ||--o{ UsageEvent : "records"
 ```
 
 ## How a request is handled
@@ -226,7 +223,7 @@ sequenceDiagram
   X->>K: HTTPS request (body ≤ 32 MB)
   K->>K: decompress, CORS for /api/v1
   K->>K: license enforcement (402 when unusable)
-  K->>P: agent token on agent/ingest paths, Keycloak JWT on /api/v1
+  K->>P: agent token on agent/ingest paths, fbmcp-a-checked token on /api/v1
   P-->>X: 401 / 403 when wrong
   P->>E: authorized
   E->>E: check input shape
@@ -239,8 +236,8 @@ sequenceDiagram
 
 1. Kestrel accepts it (body limit 32 MB, `src/Fbmcp.Api/Program.cs:44`). A compressed body is decompressed by
    `UseRequestDecompression` (`src/Fbmcp.Api/Program.cs:143`).
-2. The endpoint group's policy picks the auth scheme: agent token for agent and ingest paths, Keycloak JWT for
-   `/api/v1`. Neither is accepted on the other's paths.
+2. The endpoint group's policy picks the auth scheme: agent token for agent and ingest paths, the fbmcp-a-checked
+   token for `/api/v1`. Neither is accepted on the other's paths.
 3. The endpoint validates the input and calls a Core service in a DI scope.
 4. The service works in one database transaction, with row locks where two callers could race.
 5. Errors are RFC 7807 problem details.
@@ -267,7 +264,7 @@ Retry copies an `abandoned` or `cancelled` item into a new `pending` item. Detai
 ## Settings
 
 All settings are in `src/Fbmcp.Api/appsettings.json`; `appsettings.Local.json` next to it overrides them. Sections:
-`ConnectionStrings:Database`, `Database:MigrateOnStartup`, `Keycloak`, `Cors:Origins`, `Portal:Path`, `Agents`,
+`ConnectionStrings:Database`, `Database:MigrateOnStartup`, `Auth`, `Cors:Origins`, `Portal:Path`, `Agents`,
 `Work`, `Configs`, `Retention`, `RateLimit:ApiPerMinute`, `ForwardedHeaders:KnownProxies`, `Ingest:Writers` (`src/Fbmcp.Api.Core/Options.cs`), `Sandbox`
 ([features/sandbox.md](features/sandbox.md)) and `License` ([features/licensing.md](features/licensing.md)). When it
 runs as a Windows service, settings are read next to the program, not from `System32` (`src/Fbmcp.Api/Program.cs:35`).

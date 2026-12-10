@@ -3,6 +3,7 @@
 
 using System.Security.Claims;
 using Fbmcp.Api.Auth;
+using Fbmcp.Auth;
 
 namespace Fbmcp.Api.Hosting;
 
@@ -34,8 +35,8 @@ internal static partial class SecurityEvents
                 return;
             }
             ClaimsPrincipal user = http.User;
-            Refused(log, kind, http.Request.Method, http.Request.Path.Value, user.FindFirstValue(Claims.Subject) ?? "-",
-                user.FindFirstValue(Claims.AgentId) ?? "-", http.Connection.RemoteIpAddress?.ToString() ?? "-");
+            Refused(log, kind, http.Request.Method, http.Request.Path.Value, user.FindFirstValue(AuthClaims.Subject) ?? "-",
+                user.FindFirstValue(AgentClaims.AgentId) ?? "-", http.Connection.RemoteIpAddress?.ToString() ?? "-");
         });
     }
 

@@ -4,6 +4,7 @@
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Fbmcp.Api.Auth;
+using Fbmcp.Auth;
 using Microsoft.AspNetCore.RateLimiting;
 
 namespace Fbmcp.Api.Hosting;
@@ -29,7 +30,7 @@ internal static class ApiRateLimit
                 return ValueTask.CompletedTask;
             };
             o.AddPolicy(Policy, http => RateLimitPartition.GetFixedWindowLimiter(
-                http.User.FindFirstValue(Claims.Subject) ?? http.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
+                http.User.FindFirstValue(AuthClaims.Subject) ?? http.Connection.RemoteIpAddress?.ToString() ?? "anonymous",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = perMinute, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
         });
     }

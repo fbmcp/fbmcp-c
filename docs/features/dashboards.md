@@ -122,8 +122,8 @@ A chart that does not fit the kind is a 400 that names the charts that do.
 A dashboard is private to its owner until the owner shares it, in either or both of two ways:
 
 - **With named users**, each as `view` (read) or `edit` (read, and change the title, tiles and filters). `PUT .../shares`
-  replaces the list. The users come from `GET /users`: everyone who has signed in to the portal (`portal_users`, written
-  by `GET /me`, which the portal calls at sign-in), so someone who never signed in cannot be picked.
+  replaces the list. The users come from fbmcp-a's `GET /v1/users`: the realm's users, so someone who never signed in
+  cannot be picked.
 - **With everyone**: `visibility: everyone`, every signed-in user reads it.
 
 Only the owner shares, stops sharing or deletes a dashboard, and only the owner changes `visibility` or the shares; a user
@@ -156,4 +156,4 @@ tiles' specs stay as saved (daph: `docs/features/dashboards.md`).
 
 `dashboards`: `id` (UUID v7), `owner_id` (the Keycloak `sub`), `title`, `owner_name`, `visibility` (`private` or `everyone`; migration `SharedDashboards`), `folder` (nullable, at most 40 characters; migration `DashboardFolders`), `tiles` (jsonb), `filters` (jsonb, null when none; migration `DashboardFilters`), `version` (goes up on each change; the ETag is `"d{version}"`), `created_at`, `updated_at`. Index on `owner_id`.
 
-`dashboard_shares`: `dashboard_id` (cascade delete), `user_id`, `access` (`view` or `edit`), `created_at`; primary key `(dashboard_id, user_id)`, index on `user_id` (migration `DashboardShares`). `portal_users`: `user_id` (the Keycloak `sub`), `name`, `last_seen_at`.
+`dashboard_shares`: `dashboard_id` (cascade delete), `user_id`, `user_name` (the name when it was shared), `access` (`view` or `edit`), `created_at`; primary key `(dashboard_id, user_id)`, index on `user_id` (migration `DashboardShares`; `user_name` in `AuthSplit`). The users to share with come from fbmcp-a, not from this database.

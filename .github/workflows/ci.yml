@@ -39,6 +39,17 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
+      - name: Read the pinned sibling tags
+        run: |
+          grep -E '^[A-Z_]+=' .github/dependencies.env >> "$GITHUB_ENV"
+          echo "FbmcpARoot=$GITHUB_WORKSPACE/fbmcp-a" >> "$GITHUB_ENV"
+      # Auth/ is fbmcp-a's client library: its source must be next to this repository.
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-a
+          ref: ${{ env.FBMCP_A_REF }}
+          path: fbmcp-a
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
       - name: PostgreSQL 17
         run: |
           brew install postgresql@17
@@ -80,6 +91,17 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@v5
+      - name: Read the pinned sibling tags
+        run: |
+          grep -E '^[A-Z_]+=' .github/dependencies.env >> "$GITHUB_ENV"
+          echo "FbmcpARoot=$GITHUB_WORKSPACE/fbmcp-a" >> "$GITHUB_ENV"
+      # Auth/ is fbmcp-a's client library: its source must be next to this repository.
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-a
+          ref: ${{ env.FBMCP_A_REF }}
+          path: fbmcp-a
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
       - name: fbmcp-w for the sandbox tests
         shell: bash
         run: echo "FBMCPC_TEST_FBMCPW=$(scripts/fetch-fbmcp-w.sh ${{ matrix.platform }} "$RUNNER_TEMP/fbmcp-w")" >> "$GITHUB_ENV"
@@ -98,6 +120,17 @@ jobs:
       PGROOT: C:\Program Files\PostgreSQL\17
     steps:
       - uses: actions/checkout@v5
+      - name: Read the pinned sibling tags
+        run: |
+          grep -E '^[A-Z_]+=' .github/dependencies.env >> "$GITHUB_ENV"
+          echo "FbmcpARoot=$GITHUB_WORKSPACE/fbmcp-a" >> "$GITHUB_ENV"
+      # Auth/ is fbmcp-a's client library: its source must be next to this repository.
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-a
+          ref: ${{ env.FBMCP_A_REF }}
+          path: fbmcp-a
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
       - name: PostgreSQL 17
         shell: pwsh
         run: |
@@ -153,6 +186,17 @@ jobs:
       VERSION: ${{ inputs.version }}
     steps:
       - uses: actions/checkout@v5
+      - name: Read the pinned sibling tags
+        run: |
+          grep -E '^[A-Z_]+=' .github/dependencies.env >> "$GITHUB_ENV"
+          echo "FbmcpARoot=$GITHUB_WORKSPACE/fbmcp-a" >> "$GITHUB_ENV"
+      # Auth/ is fbmcp-a's client library: its source must be next to this repository.
+      - uses: actions/checkout@v5
+        with:
+          repository: fbmcp/fbmcp-a
+          ref: ${{ env.FBMCP_A_REF }}
+          path: fbmcp-a
+          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json

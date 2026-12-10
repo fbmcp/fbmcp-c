@@ -110,7 +110,7 @@ internal static class WorkflowAndWorkEndpoints
         {
             return TypedResults.BadRequest();
         }
-        PortalUser user = KeycloakSetup.User(principal);
+        PortalUser user = PortalUserClaims.Of(principal);
         PutCondition condition = ifNoneMatch?.Trim() == "*" ? PutCondition.CreateOnly
             : !string.IsNullOrWhiteSpace(ifMatch) ? PutCondition.IfMatch : PutCondition.None;
         PutConfigResult r = await configs.PutAsync(new PutConfigCommand(
@@ -157,7 +157,7 @@ internal static class WorkflowAndWorkEndpoints
         workflow.Thresholds = body.Thresholds is { Count: > 0 } t ? t.ToJsonString() : null;
         workflow.UpdatedAt = time.GetUtcNow();
         await db.SaveChangesAsync(ct);
-        PortalUser user = KeycloakSetup.User(principal);
+        PortalUser user = PortalUserClaims.Of(principal);
         await log.RecordAsync(user, "thresholds.stored", "workflow", workflowId, new JsonObject { ["thresholds"] = body.Thresholds?.DeepClone() }, ct);
         return TypedResults.Ok(WorkflowDto.From(workflow, (await datasets.OfAsync([workflowId], ct)).GetValueOrDefault(workflowId),
             (await datasets.CommittedAsync([workflowId], ct)).GetValueOrDefault(workflowId)));
@@ -178,7 +178,7 @@ internal static class WorkflowAndWorkEndpoints
         {
             return TypedResults.ValidationProblem(errors);
         }
-        PortalUser user = KeycloakSetup.User(principal);
+        PortalUser user = PortalUserClaims.Of(principal);
         (CreateWorkOutcome outcome, WorkItem? item) = await work.CreateAsync(new CreateWork(
             body.WorkflowId, body.Revision, body.Archives!, body.Sets ?? [], body.TargetAgentId, body.RequestId, body.WorkId, user.Name, user.Id), ct);
         switch (outcome)
@@ -230,7 +230,7 @@ internal static class WorkflowAndWorkEndpoints
         {
             return TypedResults.Conflict();
         }
-        await log.RecordAsync(KeycloakSetup.User(principal), "work.cancelled", "work", workId,
+        await log.RecordAsync(PortalUserClaims.Of(principal), "work.cancelled", "work", workId,
             new JsonObject { ["how"] = outcome == CancelOutcome.Cancelled ? "cancelled" : "cancel requested from the agent" }, ct);
         return TypedResults.Ok(WorkItemDto.From(await db.WorkItems.AsNoTracking().FirstAsync(w => w.WorkId == workId, ct)));
     }
@@ -238,7 +238,7 @@ internal static class WorkflowAndWorkEndpoints
     private static async Task<Results<Created<WorkItemDto>, Conflict>> RetryWork(
         string workId, ClaimsPrincipal principal, WorkService work, PortalActionLog log, CancellationToken ct)
     {
-        PortalUser user = KeycloakSetup.User(principal);
+        PortalUser user = PortalUserClaims.Of(principal);
         if (await work.RetryAsync(workId, user.Name, user.Id, ct) is not { Outcome: CreateWorkOutcome.Created, Item: { } item })
         {
             return TypedResults.Conflict();
@@ -354,7 +354,7 @@ internal static class WorkflowAndWorkEndpoints
         }
 
         string baseUrl = ResolveSelfBaseUrl(options.Value.SelfBaseUrl, server, http.Request);
-        PortalUser user = KeycloakSetup.User(principal);
+        PortalUser user = PortalUserClaims.Of(principal);
         PortalUploadOutcome outcome = await ingest.StartRunAsync(
             workflowId, runId, runDir, inputPaths, totalBytes, terminalOverride, baseUrl, user.Name, ct);
 

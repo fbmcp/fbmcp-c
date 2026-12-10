@@ -4,6 +4,7 @@
 using System.Text.Json.Serialization;
 using Fbmcp.Api.Agents;
 using Fbmcp.Api.Auth;
+using Fbmcp.Auth;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Audit;
@@ -24,7 +25,6 @@ using Fbmcp.Api.Jobs;
 using Fbmcp.Api.Licensing;
 using Fbmcp.Api.Operator;
 using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -121,23 +121,21 @@ s.AddScoped<ExecutionContextGate>();
 s.AddHostedService<LicenseRefreshJob>();
 s.AddHostedService<IntegrityHostedService>();
 
-var keycloak = builder.Configuration.GetSection(KeycloakOptions.Section).Get<KeycloakOptions>() ?? new KeycloakOptions();
+// Portal users: tokens checked by fbmcp-a, which owns the Keycloak integration (docs/features/auth.md).
+s.AddFbmcpAuth(builder.Configuration);
+// Agents: fbmcp-c's own tokens, accepted on the agent and ingest paths only.
 s.AddAuthentication()
-    .AddScheme<AuthenticationSchemeOptions, AgentTokenHandler>(AgentTokenHandler.SchemeName, null)
-    .AddJwtBearer(KeycloakSetup.Scheme, o => KeycloakSetup.Configure(o, keycloak));
+    .AddScheme<AuthenticationSchemeOptions, AgentTokenHandler>(AgentTokenHandler.SchemeName, null);
 s.AddAuthorizationBuilder()
-    .AddPolicy(Policies.Agent, p => p.AddAuthenticationSchemes(AgentTokenHandler.SchemeName).RequireClaim(Claims.AgentId)
-        .RequireAssertion(c => !c.User.HasClaim(Claims.AgentDisabled, "true")))
-    .AddPolicy(Policies.Viewer, p => p.AddAuthenticationSchemes(KeycloakSetup.Scheme).RequireRole(Roles.Viewer, Roles.Operator, Roles.Admin))
-    .AddPolicy(Policies.Operator, p => p.AddAuthenticationSchemes(KeycloakSetup.Scheme).RequireRole(Roles.Operator, Roles.Admin))
-    .AddPolicy(Policies.Admin, p => p.AddAuthenticationSchemes(KeycloakSetup.Scheme).RequireRole(Roles.Admin));
+    .AddPolicy(Policies.Agent, p => p.AddAuthenticationSchemes(AgentTokenHandler.SchemeName).RequireClaim(AgentClaims.AgentId)
+        .RequireAssertion(c => !c.User.HasClaim(AgentClaims.AgentDisabled, "true")));
 
 // The portal on another origin. Only /api/v1 allows it; the agent API never does.
 string[] origins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>() ?? [];
 s.AddCors(o => o.AddPolicy("portal", p => p.WithOrigins(origins).AllowAnyHeader().AllowAnyMethod()
     .WithExposedHeaders("ETag", "Location", "Content-Disposition")));
 s.AddHealthChecks().AddCheck<DatabaseHealthCheck>("database").AddCheck<LicenseHealthCheck>("license");
-OpenApiSetup.Add(s, builder.Configuration);
+OpenApiSetup.Add(s);
 ApiRateLimit.Add(s, builder.Configuration);
 ProxyHeaders.Add(s, builder.Configuration);
 

@@ -14,7 +14,6 @@ namespace Fbmcp.Api.Operator;
 /// <summary>One page of a list. Every list in the operator API has this shape.</summary>
 internal sealed record PageOf<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total);
 
-internal sealed record MeDto(string Id, string Name, IReadOnlyList<string> Roles);
 
 /// <summary>A workflow; <see cref="Dataset"/> is the latest revision's dataset block (docs/features/datasets.md), null for plain events.</summary>
 internal sealed record WorkflowDto(string Id, long LatestRevision, string? Description, DateTimeOffset UpdatedAt, JsonObject? Thresholds,
@@ -699,7 +698,6 @@ internal sealed record DashboardShareDto(string UserId, string Access, string? N
 internal sealed record SaveSharesRequest(IReadOnlyList<DashboardShareDto>? Shares);
 
 /// <summary>A user who has signed in to the portal, for the share dialog.</summary>
-internal sealed record PortalUserDto(string UserId, string Name);
 
 /// <summary>The user's workflow groups, in order, and the ETag to send back as If-Match.</summary>
 internal sealed record WorkflowGroupsDto(IReadOnlyList<Fbmcp.Api.Core.WorkflowGroups.WorkflowGroup> Groups, string ETag);

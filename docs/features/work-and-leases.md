@@ -16,7 +16,7 @@ cancelled
 
 - The workflow must have a revision; a `targetAgentId` must exist.
 - `requestId` makes creation idempotent: the same `requestId` returns the earlier item.
-- `requestedBy` comes from the Keycloak token, never from the body.
+- `requestedBy` comes from the token fbmcp-a checked, never from the body.
 - `workId` is a new ULID unless the caller gives one.
 - `maxAttempts` comes from `Work:MaxAttempts` (3).
 

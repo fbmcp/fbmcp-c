@@ -3,6 +3,7 @@
 
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Auth;
 using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Measures;
 using Fbmcp.Api.Core.Reports;
@@ -151,7 +152,7 @@ internal static class DataEndpoints
     /// personal data; everyone else gets it masked, the AI tools included (they call with the user's own token).
     /// </summary>
     private static async Task<Dictionary<string, HashSet<string>>> PersonalFor(RowFilter f, Datasets datasets, HttpContext http, CancellationToken ct) =>
-        http.User.IsInRole(Roles.Admin) ? [] : await datasets.PersonalAsync(f.WorkflowIds, ct);
+        http.User.IsInRole(AuthRoles.Admin) ? [] : await datasets.PersonalAsync(f.WorkflowIds, ct);
 
     /// <summary>
     /// Refuses a filter that would tell a personal value without showing it: an attribute filter on a personal
@@ -271,7 +272,7 @@ internal static class DataEndpoints
     private static async Task<Results<Ok<RowDto>, NotFound>> GetRow(long id, RowSearchService search, Datasets datasets, HttpContext http, CancellationToken ct)
     {
         if (await search.GetAsync(id, ct) is not { } r) return TypedResults.NotFound();
-        Dictionary<string, HashSet<string>> personal = http.User.IsInRole(Roles.Admin) ? [] : await datasets.PersonalAsync([r.Workflow], ct);
+        Dictionary<string, HashSet<string>> personal = http.User.IsInRole(AuthRoles.Admin) ? [] : await datasets.PersonalAsync([r.Workflow], ct);
         return TypedResults.Ok(RowDto.From(r, personal.GetValueOrDefault(r.Workflow)));
     }
 

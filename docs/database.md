@@ -26,10 +26,9 @@ Migrations: `Initial` (every table, the triggers, and the old `report_rows`), `S
 | `usage_events` | usage event reported by the portal | Active seconds on a page (`kind` `view`) or a named action (`kind` `action`) of one user in one browser session. No URLs, field values or keystrokes. Deleted after `Retention:UsageDays`. See `docs/features/usage.md`. |
 | `licenses` | product (`fbmcp-c`, `daph`) | The license an admin uploaded: `token`, `jti`, `customer`, `expires_at` (null: perpetual). See `docs/features/licensing.md`. |
 | `dashboards` | dashboard of one user | Tiles (jsonb tile specs) of the user `owner_id`, private, shared read-only with everyone (`visibility`), or shared with named users (`dashboard_shares`, who may view or edit). See `docs/features/dashboards.md`. |
-| `dashboard_shares` | (dashboard, user) | Who a dashboard is shared with by name, `access` `view` or `edit`. Deleted with the dashboard. |
+| `dashboard_shares` | (dashboard, user) | Who a dashboard is shared with by name (`user_name`), `access` `view` or `edit`. Deleted with the dashboard. |
 | `saved_filters` | portal user (`owner_id`) | `filters` (jsonb): the user's saved filters in order, each a `name`, a time, workflows, a source and conditions; `version` for the ETag. See `docs/features/saved-filters.md`. |
 | `workflow_groups` | portal user (`owner_id`) | `groups` (jsonb): the user's named workflow groups in order, each a `name` and 2-20 workflow ids; `version` for the ETag. See `docs/features/workflow-groups.md`. |
-| `portal_users` | portal user | `name`, `last_seen_at`: users who have signed in, so a dashboard can be shared with them by name. |
 | `license_state` | key (`clock`) | `high_water`: the latest time the server has seen, against a clock set back. |
 | `sources` | (terminal, archive, inner archive, file) | `source_key` identity; text columns `COLLATE "C"`. |
 | `row_segments` | segment of up to 1,000 rows | Partitioned by `event_day`. See below. |

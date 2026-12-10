@@ -43,7 +43,7 @@ internal static class IngestEndpoints
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult, ProblemHttpResult>> EndSnapshot(
         [FromBody] JsonObject body, ClaimsPrincipal user, Fbmcp.Api.Core.Runs.Snapshots snapshots, CancellationToken ct)
     {
-        IngestResult r = await snapshots.EndAsync(Claims.AgentOf(user), body, ct);
+        IngestResult r = await snapshots.EndAsync(AgentClaims.AgentOf(user), body, ct);
         return r.Outcome switch
         {
             IngestOutcome.Conflict => TypedResults.Problem(r.Error, statusCode: StatusCodes.Status409Conflict),
@@ -67,7 +67,7 @@ internal static class IngestEndpoints
         }
         using (doc)
         {
-            return Answer(await ingest.IngestRowsAsync(Claims.AgentOf(user), doc.RootElement, ct));
+            return Answer(await ingest.IngestRowsAsync(AgentClaims.AgentOf(user), doc.RootElement, ct));
         }
     }
 
@@ -77,33 +77,33 @@ internal static class IngestEndpoints
     {
         using var body = new MemoryStream(request.ContentLength is > 0 and < MaxSegmentBody ? (int)request.ContentLength : 1 << 16);
         await request.Body.CopyToAsync(body, ct);
-        return Answer(await ingest.IngestSegmentsAsync(Claims.AgentOf(user), body.GetBuffer().AsMemory(0, (int)body.Length), ct));
+        return Answer(await ingest.IngestSegmentsAsync(AgentClaims.AgentOf(user), body.GetBuffer().AsMemory(0, (int)body.Length), ct));
     }
 
     private const int MaxSegmentBody = 32 * 1024 * 1024;
 
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Summaries(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
-        Answer(await ingest.IngestSummariesAsync(Claims.AgentOf(user), body, ct));
+        Answer(await ingest.IngestSummariesAsync(AgentClaims.AgentOf(user), body, ct));
 
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Categories(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
-        Answer(await ingest.IngestCategoriesAsync(Claims.AgentOf(user), body, ct));
+        Answer(await ingest.IngestCategoriesAsync(AgentClaims.AgentOf(user), body, ct));
 
     /// <summary>A dataset's measures per day and dimension value, from fbmcp-w (docs/features/measures.md).</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Measures(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
-        Answer(await ingest.IngestMeasuresAsync(Claims.AgentOf(user), body, ct));
+        Answer(await ingest.IngestMeasuresAsync(AgentClaims.AgentOf(user), body, ct));
 
     /// <summary>How a cycle or local run ended (docs/features/runs.md): its status, times and statistics.</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> RunEnd(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
-        Answer(await ingest.IngestRunAsync(Claims.AgentOf(user), body, ct));
+        Answer(await ingest.IngestRunAsync(AgentClaims.AgentOf(user), body, ct));
 
     /// <summary>Rule summary rows from fbmcp-w's rule summary reporter (docs/features/rules.md).</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rules(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
-        Answer(await ingest.IngestRulesAsync(Claims.AgentOf(user), body, ct));
+        Answer(await ingest.IngestRulesAsync(AgentClaims.AgentOf(user), body, ct));
 
     private static Results<NoContent, ValidationProblem, StatusCodeHttpResult> Answer(IngestResult r) => r.Outcome switch
     {

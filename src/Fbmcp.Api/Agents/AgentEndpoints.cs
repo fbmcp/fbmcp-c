@@ -61,7 +61,7 @@ internal static class AgentEndpoints
         {
             return TypedResults.BadRequest();
         }
-        if (!await AgentWorkflows.ServesAsync(db, Claims.AgentOf(user), workflowId, ct))
+        if (!await AgentWorkflows.ServesAsync(db, AgentClaims.AgentOf(user), workflowId, ct))
         {
             return Forbidden();
         }
@@ -80,7 +80,7 @@ internal static class AgentEndpoints
         {
             return TypedResults.BadRequest();
         }
-        if (!await AgentWorkflows.ServesAsync(db, Claims.AgentOf(user), workflowId, ct))
+        if (!await AgentWorkflows.ServesAsync(db, AgentClaims.AgentOf(user), workflowId, ct))
         {
             return Forbidden();
         }
@@ -92,7 +92,7 @@ internal static class AgentEndpoints
     private static async Task<Results<NoContent, Conflict, BadRequest, StatusCodeHttpResult>> Register(
         string agentId, [FromBody] AgentRegistration body, ClaimsPrincipal user, AgentRegistry agents, CancellationToken ct)
     {
-        if (agentId != Claims.AgentOf(user) || (body.AgentId is not null && body.AgentId != agentId))
+        if (agentId != AgentClaims.AgentOf(user) || (body.AgentId is not null && body.AgentId != agentId))
         {
             return Forbidden();
         }
@@ -116,7 +116,7 @@ internal static class AgentEndpoints
     private static async Task<Results<Ok<WorkItemDocument>, NoContent, BadRequest, StatusCodeHttpResult>> PollWork(
         string agentId, int? wait, ClaimsPrincipal user, AgentRegistry agents, WorkService work, CancellationToken ct)
     {
-        if (agentId != Claims.AgentOf(user))
+        if (agentId != AgentClaims.AgentOf(user))
         {
             return Forbidden();
         }
@@ -154,7 +154,7 @@ internal static class AgentEndpoints
     private static async Task<Results<Ok<LeaseDocument>, Conflict, NotFound, BadRequest, StatusCodeHttpResult>> Claim(
         string workId, [FromBody] ClaimRequest body, ClaimsPrincipal user, AgentRegistry agents, WorkService work, CancellationToken ct)
     {
-        string agent = Claims.AgentOf(user);
+        string agent = AgentClaims.AgentOf(user);
         if (body.AgentId != agent)
         {
             return Forbidden();
@@ -170,7 +170,7 @@ internal static class AgentEndpoints
     private static async Task<Results<Ok<LeaseDocument>, Conflict, NotFound, BadRequest, StatusCodeHttpResult>> Renew(
         string workId, [FromBody] RenewRequest body, ClaimsPrincipal user, AgentRegistry agents, WorkService work, CancellationToken ct)
     {
-        string agent = Claims.AgentOf(user);
+        string agent = AgentClaims.AgentOf(user);
         if (body.AgentId != agent)
         {
             return Forbidden();
@@ -199,7 +199,7 @@ internal static class AgentEndpoints
     private static async Task<Results<NoContent, NotFound, BadRequest, StatusCodeHttpResult>> PostRunEvents(
         string runId, [FromBody] RunEventBatch body, ClaimsPrincipal user, RunService runs, CancellationToken ct)
     {
-        string agent = Claims.AgentOf(user);
+        string agent = AgentClaims.AgentOf(user);
         if (body.AgentId != agent)
         {
             return Forbidden();
@@ -222,7 +222,7 @@ internal static class AgentEndpoints
     private static async Task<Results<Ok<AuditBatchResult>, BadRequest, StatusCodeHttpResult>> PostAuditBatch(
         [FromBody] AuditBatch body, ClaimsPrincipal user, AuditChainService audit, CancellationToken ct)
     {
-        string agent = Claims.AgentOf(user);
+        string agent = AgentClaims.AgentOf(user);
         if (body.AgentId != agent)
         {
             return Forbidden();

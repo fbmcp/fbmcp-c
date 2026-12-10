@@ -92,9 +92,6 @@ internal enum SaveOutcome
 /// <summary>One user a dashboard is shared with. <c>Name</c> is read back; it is not stored with the share.</summary>
 internal sealed record DashboardShareEntry(string UserId, string Access, string? Name = null);
 
-/// <summary>A portal user the share dialog can pick.</summary>
-internal sealed record PortalUserEntry(string UserId, string Name);
-
 /// <summary>
 /// Users' dashboards (docs/features/dashboards.md). A user reads their own, those shared with them by name, and those
 /// shared with everyone. Named users may be given edit access; only the owner shares, stops sharing or deletes.
@@ -313,11 +310,12 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
     }
 
     /// <summary>
-    /// Replaces who a dashboard is shared with. Each user must have signed in to the portal, once, and not be the owner.
-    /// An empty list stops the named sharing (a "visibility: everyone" is changed on the dashboard itself).
+    /// Replaces who a dashboard is shared with. Each user must exist in the realm (<paramref name="knownUsers"/> maps
+    /// their id to their name), and not be the owner. An empty list stops the named sharing (a "visibility: everyone"
+    /// is changed on the dashboard itself).
     /// </summary>
     public async Task<(SaveOutcome Outcome, IReadOnlyList<DashboardShareEntry> Shares, string? Error)> SetSharesAsync(
-        Guid id, string ownerId, IReadOnlyList<DashboardShareEntry> shares, CancellationToken ct)
+        Guid id, string ownerId, IReadOnlyList<DashboardShareEntry> shares, IReadOnlyDictionary<string, string> knownUsers, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(shares);
         (SaveOutcome gate, Dashboard? d) = await OwnerGateAsync(id, ownerId, ct);
@@ -342,62 +340,31 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
             return (SaveOutcome.Invalid, [], "the owner already has full access");
         }
         string[] ids = [.. shares.Select(s => s.UserId)];
-        int known = await db.PortalUsers.CountAsync(u => ids.Contains(u.UserId), ct);
-        if (known != ids.Length)
+        if (ids.Any(id => !knownUsers.ContainsKey(id)))
         {
-            return (SaveOutcome.Invalid, [], "every user must have signed in to the portal");
+            return (SaveOutcome.Invalid, [], "every user must exist in the realm");
         }
         DateTimeOffset now = time.GetUtcNow();
         Dictionary<string, DashboardShare> current = await db.DashboardShares.Where(s => s.DashboardId == id).ToDictionaryAsync(s => s.UserId, ct);
         db.DashboardShares.RemoveRange(current.Values.Where(s => !ids.Contains(s.UserId)));
         foreach (DashboardShareEntry s in shares)
         {
-            if (current.TryGetValue(s.UserId, out DashboardShare? row)) row.Access = s.Access;
-            else db.DashboardShares.Add(new DashboardShare { DashboardId = id, UserId = s.UserId, Access = s.Access, CreatedAt = now });
+            string name = knownUsers[s.UserId];
+            if (current.TryGetValue(s.UserId, out DashboardShare? row))
+            {
+                row.Access = s.Access;
+                row.UserName = name;
+            }
+            else
+            {
+                db.DashboardShares.Add(new DashboardShare
+                {
+                    DashboardId = id, UserId = s.UserId, UserName = name, Access = s.Access, CreatedAt = now,
+                });
+            }
         }
         await db.SaveChangesAsync(ct);
         return (SaveOutcome.Saved, await ReadSharesAsync(id, ct), null);
-    }
-
-    /// <summary>Remembers a user who signed in, so others can share with them by name.</summary>
-    public async Task SeeUserAsync(string userId, string name, CancellationToken ct)
-    {
-        if (userId.Length is 0 or > 64)
-        {
-            return;
-        }
-        name = name.Length > 256 ? name[..256] : name;
-        DateTimeOffset now = time.GetUtcNow();
-        PortalUserRecord? row = await db.PortalUsers.FirstOrDefaultAsync(u => u.UserId == userId, ct);
-        if (row is null)
-        {
-            db.PortalUsers.Add(new PortalUserRecord { UserId = userId, Name = name, LastSeenAt = now });
-        }
-        else if (row.Name != name || now - row.LastSeenAt > TimeSpan.FromMinutes(10))
-        {
-            row.Name = name;
-            row.LastSeenAt = now;
-        }
-        try
-        {
-            await db.SaveChangesAsync(ct);
-        }
-        catch (DbUpdateException)
-        {
-            // Two first requests of the same user raced: the other one wrote the row.
-        }
-    }
-
-    /// <summary>Users who have signed in, by name (most recent first when no search), without <paramref name="selfId"/>.</summary>
-    public async Task<IReadOnlyList<PortalUserEntry>> UsersAsync(string? query, string selfId, int max, CancellationToken ct)
-    {
-        IQueryable<PortalUserRecord> users = db.PortalUsers.AsNoTracking().Where(u => u.UserId != selfId);
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            string pattern = "%" + query.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal) + "%";
-            users = users.Where(u => EF.Functions.ILike(u.Name, pattern));
-        }
-        return (await users.OrderBy(u => u.Name).Take(max).ToListAsync(ct)).Select(u => new PortalUserEntry(u.UserId, u.Name)).ToList();
     }
 
     /// <summary>Saved when <paramref name="userId"/> owns the dashboard; Forbidden when they can only read it; else NotFound.</summary>
@@ -412,12 +379,9 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
     }
 
     private async Task<IReadOnlyList<DashboardShareEntry>> ReadSharesAsync(Guid id, CancellationToken ct) =>
-        await (from s in db.DashboardShares.AsNoTracking()
-               where s.DashboardId == id
-               join u in db.PortalUsers on s.UserId equals u.UserId into names
-               from u in names.DefaultIfEmpty()
-               orderby u.Name, s.UserId
-               select new DashboardShareEntry(s.UserId, s.Access, u == null ? s.UserId : u.Name)).ToListAsync(ct);
+        (await db.DashboardShares.AsNoTracking().Where(s => s.DashboardId == id).OrderBy(s => s.UserName).ThenBy(s => s.UserId).ToListAsync(ct))
+            .Select(s => new DashboardShareEntry(s.UserId, s.Access, string.IsNullOrEmpty(s.UserName) ? s.UserId : s.UserName))
+            .ToList();
 
     private async Task<string> AccessOfAsync(Dashboard d, string userId, CancellationToken ct)
     {

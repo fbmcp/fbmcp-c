@@ -550,24 +550,15 @@ public sealed class Dashboard
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
-/// <summary>
-/// A user who has signed in to the portal: what the share dialog searches (docs/features/dashboards.md). Written on
-/// each <c>GET /me</c>, which the portal calls at sign-in.
-/// </summary>
-public sealed class PortalUserRecord
-{
-    /// <summary>The Keycloak sub.</summary>
-    public string UserId { get; set; } = "";
-
-    public string Name { get; set; } = "";
-    public DateTimeOffset LastSeenAt { get; set; }
-}
-
 /// <summary>One user a dashboard is shared with, and what they may do: "view" or "edit".</summary>
 public sealed class DashboardShare
 {
     public Guid DashboardId { get; set; }
     public string UserId { get; set; } = "";
+
+    /// <summary>The user's name when the share was saved, so the dialog lists it without asking fbmcp-a.</summary>
+    public string? UserName { get; set; }
+
     public string Access { get; set; } = "view";
     public DateTimeOffset CreatedAt { get; set; }
 }
