@@ -173,7 +173,7 @@ internal sealed class RuleQueries(FbmcpDbContext db)
                 CASE {{splitKey}}::text WHEN 'outcome' THEN r.outcome WHEN 'terminal' THEN s.terminal END AS "Key",
                 sum(r.n)::bigint AS "Count"
             FROM rule_rollup_1m r
-            JOIN sources s ON s.source_key = r.source_key
+            LEFT JOIN sources s ON s.source_key = r.source_key
             WHERE r.minute >= {{fromMin}} AND r.minute < {{toMin}}
               AND ({{f.Workflow}}::text IS NULL OR r.workflow = {{f.Workflow}}::text)
               AND ({{f.Rule}}::text IS NULL OR r.rule = {{f.Rule}}::text)
@@ -219,7 +219,7 @@ internal sealed class RuleQueries(FbmcpDbContext db)
                 max(r.dur_max) AS "DurMax",
                 (jsonb_agg(r.sketch) FILTER (WHERE r.sketch IS NOT NULL))::text AS "Sketches"
             FROM rule_rollup_1m r
-            JOIN sources s ON s.source_key = r.source_key
+            LEFT JOIN sources s ON s.source_key = r.source_key
             WHERE r.minute >= {{fromMin}} AND r.minute < {{toMin}} AND r.dur_n > 0
               AND ({{f.Workflow}}::text IS NULL OR r.workflow = {{f.Workflow}}::text)
               AND ({{f.Rule}}::text IS NULL OR r.rule = {{f.Rule}}::text)

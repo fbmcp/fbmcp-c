@@ -148,6 +148,14 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         Assert.Equal(0, dur["points"]![2]!["count"]!.GetValue<long>());
         Assert.Null(dur["points"]![2]!["p50"]);
 
+        // A reset can empty sources under a running API (a demo re-seed truncates it). The charts read the rollups,
+        // and only a terminal filter needs the source names: they still answer with the table empty.
+        await api.WithDb(db => db.Database.ExecuteSqlRawAsync("TRUNCATE TABLE sources RESTART IDENTITY"));
+        JsonObject durWithoutSources = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rules/durations?runId={runId}&rule=pay&{range}"))!;
+        Assert.Equal(2L, durWithoutSources["points"]![0]!["count"]!.GetValue<long>());
+        JsonObject histWithoutSources = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rules/histogram?runId={runId}&rule=pay&{range}&by=outcome"))!;
+        Assert.Equal(3L, histWithoutSources["total"]!.GetValue<long>());
+
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rules/histogram?rule=pay")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rules/histogram?rule=pay&{range}&by=file")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/rules/durations?rule=Bad&{range}")).StatusCode);

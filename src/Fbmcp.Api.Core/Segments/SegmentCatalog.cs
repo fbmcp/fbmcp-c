@@ -44,15 +44,9 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
     /// <summary>The keys of the given sources, inserting the new ones.</summary>
     public async Task<int[]> KeysAsync(NpgsqlConnection conn, IReadOnlyList<SourceKey> sources, CancellationToken ct)
     {
-        var keys = new int[sources.Count];
-        var missing = new List<SourceKey>();
-        for (int i = 0; i < sources.Count; i++)
-        {
-            if (!_sources.TryGetValue(sources[i], out keys[i])) missing.Add(sources[i]);
-        }
-        if (missing.Count == 0) return keys;
-
-        List<SourceKey> distinct = missing.Distinct().ToList();
+        // Always write the request's sources instead of trusting a cache hit: the table can be emptied behind this
+        // process (a demo reset truncates it), and a cached key would then point at nothing.
+        List<SourceKey> distinct = [.. sources.Distinct()];
         await using (var insert = new NpgsqlCommand("""
             INSERT INTO sources (terminal, archive, inner_archive, file)
             SELECT * FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) ON CONFLICT DO NOTHING
@@ -71,6 +65,7 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
             await using NpgsqlDataReader r = await select.ExecuteReaderAsync(ct);
             while (await r.ReadAsync(ct)) Remember(r.GetInt32(0), new SourceKey(r.GetString(1), r.GetString(2), r.GetString(3), r.GetString(4)));
         }
+        var keys = new int[sources.Count];
         for (int i = 0; i < sources.Count; i++)
         {
             if (!_sources.TryGetValue(sources[i], out keys[i])) throw new InvalidOperationException("A source has no key after it was inserted.");
