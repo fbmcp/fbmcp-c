@@ -263,6 +263,12 @@ internal sealed record TileSpec
 
     /// <summary>For query tiles: 0-2 dimensions to group by (field names, <c>@source</c>, or <c>@time</c>).</summary>
     public IReadOnlyList<string>? GroupBy { get; init; }
+
+    /// <summary>
+    /// For attention and workflows tiles: the thresholds this tile uses instead of each workflow's own, by the same names
+    /// (a workflows tile only takes eventsRatio and eventsMinExtra). Empty: each workflow's own.
+    /// </summary>
+    public JsonObject? Thresholds { get; init; }
 }
 
 /// <summary>Reads and checks tile specs. The portal, fbmcp-assist and the dashboards API all use these rules.</summary>
@@ -270,6 +276,7 @@ internal static partial class TileSpecs
 {
     public const int MaxLimit = 20;
     public const int MaxDays = 366;
+    private static readonly string[] EventThresholds = ["eventsRatio", "eventsMinExtra"];
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
     {
@@ -508,6 +515,11 @@ internal static partial class TileSpecs
             Error("limit", "only for terminals, categories, timeline, attention, runs, workflows, measures and query");
         }
         if (s.Limit is < 1 or > MaxLimit) Error("limit", $"1-{MaxLimit}");
+        if (s.Thresholds is not null)
+        {
+            if (s.Kind is not (TileKind.Attention or TileKind.Workflows)) Error("thresholds", "only for attention and workflows");
+            else ThresholdRules.Check(s.Thresholds, s.Kind == TileKind.Workflows ? EventThresholds : ThresholdRules.All, prefix + "thresholds.", errors);
+        }
         if (s.Chart is not null && status) Error("chart", $"{Name(s.Kind)} tiles have one way to draw; leave chart out");
         else if (s.Chart is { } chart && !ChartsFor(s.Kind).Contains(chart))
         {
@@ -533,6 +545,7 @@ internal static partial class TileSpecs
         return s with
         {
             Title = s.Title.Trim(),
+            Thresholds = s.Thresholds is { Count: > 0 } ? s.Thresholds : null,
             Range = hasRange ? s.Range!.Trim().ToLowerInvariant() : null,
             Workflows = s.Workflows?.Select(w => w?.Trim() ?? "").ToList(),
             Agg = s.Kind switch
@@ -638,6 +651,7 @@ internal static partial class TileSpecs
         "chart" => "one of number, bar, line, area, pie, donut, histogram, heatmap, table",
         "from" or "to" => "an ISO 8601 time, for example 2026-11-30T00:00:00Z",
         "limit" => "a whole number",
+        "thresholds" => "an object of threshold names and numbers",
         _ => "wrong type",
     };
 

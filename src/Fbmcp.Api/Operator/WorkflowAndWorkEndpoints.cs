@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Configs;
+using Fbmcp.Api.Core.Dashboards;
 using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.Work;
@@ -129,13 +130,6 @@ internal static class WorkflowAndWorkEndpoints
         }
     }
 
-    /// <summary>The thresholds the Overview may override per workflow, and the smallest value each accepts.</summary>
-    private static readonly Dictionary<string, double> ThresholdMinimums = new(StringComparer.Ordinal)
-    {
-        ["eventsRatio"] = 1, ["eventsMinExtra"] = 0, ["terminalRatio"] = 1, ["terminalMinExtra"] = 0,
-        ["failRatio"] = 1, ["failMin"] = 0, ["slowRatio"] = 1, ["slowMin"] = 0,
-    };
-
     private static async Task<Results<Ok<WorkflowDto>, NotFound, ValidationProblem>> StoreThresholds(
         string workflowId, [FromBody] StoreThresholdsRequest body, ClaimsPrincipal principal, FbmcpDbContext db,
         PortalActionLog log, TimeProvider time, Datasets datasets, CancellationToken ct)
@@ -145,11 +139,7 @@ internal static class WorkflowAndWorkEndpoints
             return TypedResults.NotFound();
         }
         var errors = new Dictionary<string, string[]>();
-        foreach ((string key, JsonNode? value) in body.Thresholds ?? [])
-        {
-            if (!ThresholdMinimums.TryGetValue(key, out double min)) errors[key] = ["not a threshold"];
-            else if (value is not JsonValue v || !v.TryGetValue(out double n) || !double.IsFinite(n) || n < min) errors[key] = [$"a number of at least {min}"];
-        }
+        ThresholdRules.Check(body.Thresholds, ThresholdRules.All, "", errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);

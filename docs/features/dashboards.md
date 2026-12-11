@@ -27,6 +27,7 @@ A dashboard is a user's page of tiles in the portal. Each tile is a **tile spec*
 | `value` | measureSpread, required with `dimension` | The dimension value whose spread is drawn |
 | `dimensionWorkflow`, `dimension2`, `dimension2Workflow`, `top` | measures | Linked workflows and multi-factor views ([measures.md](measures.md)) |
 | `chart` | all but status kinds | How to draw the data |
+| `thresholds` | attention, workflows | This tile's own thresholds, by the same names as a workflow's (`eventsRatio`, `failMin`, …); they win over the workflow's and the defaults. `workflows` takes only `eventsRatio` and `eventsMinExtra` |
 
 The **measure kinds** read one workflow's dataset measures, so `workflow` is required. Their range is optional. The **status kinds** (`attention`, `runs`, `agents`, `note`) take no range, terminal or chart. A field the kind does not use is an error, and so is an unknown field.
 

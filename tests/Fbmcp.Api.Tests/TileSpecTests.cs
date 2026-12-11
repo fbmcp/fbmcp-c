@@ -267,4 +267,20 @@ public class TileSpecTests
         Assert.Contains("filters[0].op", Run("""{"kind":"query","title":"q","workflow":"sales","filters":[{"field":"region","op":"like","value":"x"}]}""").Errors.Keys);
         Assert.Contains("groupBy", Run("""{"kind":"query","title":"q","workflow":"sales","groupBy":["a","b","c"]}""").Errors.Keys);
     }
+
+    [Fact]
+    public void Attention_and_workflows_tiles_may_override_thresholds()
+    {
+        (TileSpec? spec, Dictionary<string, string[]> errors) = Run("""{"kind":"attention","title":"a","thresholds":{"failRatio":3,"slowMin":0}}""");
+        Assert.Empty(errors);
+        Assert.Equal(2, spec!.Thresholds!.Count);
+        Assert.Empty(Run("""{"kind":"workflows","title":"w","range":"today","thresholds":{"eventsRatio":4}}""").Errors);
+        Assert.Null(Run("""{"kind":"attention","title":"a","thresholds":{}}""").Spec!.Thresholds);
+
+        Assert.Contains("thresholds", Run("""{"kind":"total","title":"t","range":"today","thresholds":{"eventsRatio":2}}""").Errors.Keys);
+        Assert.Contains("thresholds.colour", Run("""{"kind":"attention","title":"a","thresholds":{"colour":1}}""").Errors.Keys);
+        Assert.Contains("thresholds.eventsRatio", Run("""{"kind":"attention","title":"a","thresholds":{"eventsRatio":0.5}}""").Errors.Keys);
+        Assert.Contains("thresholds.failRatio", Run("""{"kind":"workflows","title":"w","range":"today","thresholds":{"failRatio":2}}""").Errors.Keys);
+        Assert.Contains("thresholds", Run("""{"kind":"attention","title":"a","thresholds":3}""").Errors.Keys);
+    }
 }
