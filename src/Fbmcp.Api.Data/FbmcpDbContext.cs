@@ -37,6 +37,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<DashboardShare> DashboardShares => Set<DashboardShare>();
     public DbSet<WorkflowGroupList> WorkflowGroups => Set<WorkflowGroupList>();
     public DbSet<SavedFilterList> SavedFilters => Set<SavedFilterList>();
+    public DbSet<DetectionSettingsRow> DetectionSettings => Set<DetectionSettingsRow>();
     public DbSet<AssistantPrompt> AssistantPrompts => Set<AssistantPrompt>();
     public DbSet<AssistantFeedback> AssistantFeedback => Set<AssistantFeedback>();
     public DbSet<ReportDocument> ReportDocuments => Set<ReportDocument>();
@@ -370,6 +371,16 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.HasKey(x => x.OwnerId);
             e.Property(x => x.OwnerId).HasMaxLength(64);
             e.Property(x => x.Filters).HasColumnType("jsonb");
+            e.Property(x => x.Version).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<DetectionSettingsRow>(e =>
+        {
+            e.ToTable("detection_settings");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Values).HasColumnType("jsonb");
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
             e.Property(x => x.Version).IsConcurrencyToken();
         });
 

@@ -3,6 +3,7 @@
 
 using Fbmcp.Api.Core.Rules;
 using Fbmcp.Api.Core.Search;
+using Fbmcp.Api.Core.Settings;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using static Fbmcp.Api.Core.Reports.ReportMath;
@@ -14,7 +15,7 @@ namespace Fbmcp.Api.Core.Reports;
 /// Builds a date-range report (docs/features/reports.md) from the pre-counted tables only: summaries, category counts
 /// and rule summaries. It never reads rows, so a year costs about as much as a day.
 /// </summary>
-internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, CategoryQueries categories, RuleQueries rules)
+internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, CategoryQueries categories, RuleQueries rules, DetectionSettingsService settings)
 {
     private const int MaxWithoutSummaries = 50;
     private const int MaxSpikesPerWorkflow = 20;
@@ -116,15 +117,16 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         ReportTerminals terminals = RankTerminals([.. termNow.Where(t => t.Terminal is not null).Select(t => TerminalRow(t, dataDays))], r.Top);
 
         // Categories, all workflows together.
+        ReportThresholds portal = ReportThresholds.From(await settings.EffectiveAsync(ct));
         ReportThresholds setThresholds = r.Workflows.Count == 1 && workflows.TryGetValue(r.Workflows[0], out Workflow? only)
-            ? ReportThresholds.Parse(only.Thresholds) : ReportThresholds.Defaults;
+            ? ReportThresholds.Parse(only.Thresholds, portal) : portal;
         IReadOnlyList<ReportCategory> topCategories = await CategoriesAsync(wf, from, to, r.Top, dataDays, prevFrom, prevTo, prevDataDays, ct);
 
         // Issues.
         var issues = new List<ReportIssue>();
         foreach (string id in r.Workflows)
         {
-            ReportThresholds th = workflows.TryGetValue(id, out Workflow? w) ? ReportThresholds.Parse(w.Thresholds) : ReportThresholds.Defaults;
+            ReportThresholds th = workflows.TryGetValue(id, out Workflow? w) ? ReportThresholds.Parse(w.Thresholds, portal) : portal;
             ReportCounts now = Counts(wfNow.FirstOrDefault(g => g.Workflow == id)), prev = Counts(wfPrev.FirstOrDefault(g => g.Workflow == id));
             if (now.Runs == 0)
             {

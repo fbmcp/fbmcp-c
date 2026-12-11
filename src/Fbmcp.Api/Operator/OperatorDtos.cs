@@ -717,6 +717,12 @@ internal sealed record SavedFiltersDto(IReadOnlyList<Fbmcp.Api.Core.SavedFilters
 /// <summary>All of the user's saved filters, replacing the stored ones (empty: none). At most 50, each with a unique name of 1-40 characters.</summary>
 internal sealed record SaveSavedFiltersRequest(IReadOnlyList<Fbmcp.Api.Core.SavedFilters.SavedFilter>? Filters);
 
+/// <summary>The portal-wide detection settings: the stored overrides, every default, and the ETag to send back as If-Match.</summary>
+internal sealed record DetectionSettingsDto(IReadOnlyDictionary<string, double> Values, IReadOnlyDictionary<string, double> Defaults, string ETag);
+
+/// <summary>The overrides, replacing the stored ones (empty: all defaults). Names and ranges: see the defaults the GET answers.</summary>
+internal sealed record SaveDetectionSettingsRequest(System.Text.Json.Nodes.JsonObject? Values);
+
 internal sealed record OverviewDayDto(DateOnly Day, long Matched);
 
 internal sealed record OverviewTerminalDto(string Terminal, long Count);

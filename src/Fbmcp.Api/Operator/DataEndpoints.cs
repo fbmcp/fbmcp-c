@@ -9,6 +9,7 @@ using Fbmcp.Api.Core.Measures;
 using Fbmcp.Api.Core.Reports;
 using Fbmcp.Api.Core.Rules;
 using Fbmcp.Api.Core.Search;
+using Fbmcp.Api.Core.Settings;
 using Fbmcp.Api.Data;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
@@ -110,11 +111,8 @@ internal static class DataEndpoints
         return TypedResults.Ok(await reports.BuildAsync(request, ct));
     }
 
-    /// <summary>An unfinished run that sent nothing for this long is not going on: its agent stopped.</summary>
-    private static readonly TimeSpan RunSilence = TimeSpan.FromMinutes(10);
-
     private static async Task<Ok<PageOf<RunDto>>> ListRuns(
-        [AsParameters] RunQuery q, FbmcpDbContext db, TimeProvider time, CancellationToken ct)
+        [AsParameters] RunQuery q, FbmcpDbContext db, TimeProvider time, DetectionSettingsService settings, CancellationToken ct)
     {
         IQueryable<Run> query = db.Runs.AsNoTracking();
         if (q.WorkflowId is not null) query = query.Where(r => r.WorkflowId == q.WorkflowId);
@@ -124,7 +122,9 @@ internal static class DataEndpoints
         if (q.WorkId is not null) query = query.Where(r => r.WorkId == q.WorkId);
         if (q.Active == true)
         {
-            DateTimeOffset since = time.GetUtcNow() - RunSilence;
+            // An unfinished run that sent nothing for the configured silence is not going on: its agent stopped.
+            var silence = TimeSpan.FromMinutes((await settings.EffectiveAsync(ct))[DetectionSettingsService.RunSilenceMinutes]);
+            DateTimeOffset since = time.GetUtcNow() - silence;
             query = query.Where(r => r.FinishedAt == null && (r.LastEventAt ?? r.CreatedAt) > since);
         }
         int total = await query.CountAsync(ct);

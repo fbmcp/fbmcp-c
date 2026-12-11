@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Fbmcp.Api.Core.Rules;
+using Fbmcp.Api.Core.Settings;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,16 +29,16 @@ internal sealed record Overview(DateTimeOffset At, int BaselineDays, IReadOnlyLi
 /// days (the whole UTC days before today), per terminal and per rule. The portal compares them; the thresholds stay there.
 /// The queries are the ones behind /summaries/totals, /rows/histogram and /rules/totals, run in this process.
 /// </summary>
-internal sealed class OverviewQueries(FbmcpDbContext db, SummaryQueries summaries, RowHistogramService histograms, RuleQueries rules)
+internal sealed class OverviewQueries(FbmcpDbContext db, SummaryQueries summaries, RowHistogramService histograms, RuleQueries rules, DetectionSettingsService settings)
 {
-    public const int BaselineDays = 14;
     private const int MaxTerminals = 20;
 
     public async Task<Overview> LoadAsync(DateTimeOffset at, string? only, CancellationToken ct)
     {
         at = at.ToUniversalTime();
+        int baselineDays = (int)(await settings.EffectiveAsync(ct))[DetectionSettingsService.BaselineDays];
         DateTimeOffset today = new(at.Year, at.Month, at.Day, 0, 0, 0, TimeSpan.Zero);
-        DateTimeOffset baseFrom = today.AddDays(-BaselineDays), dayFrom = at.AddDays(-1);
+        DateTimeOffset baseFrom = today.AddDays(-baselineDays), dayFrom = at.AddDays(-1);
 
         List<Workflow> workflows = await db.Workflows.AsNoTracking().Where(w => w.LatestRevision > 0 && (only == null || w.Id == only)).OrderBy(w => w.Id).ToListAsync(ct);
         // Two requests' worth for all workflows, not one per workflow.
@@ -66,7 +67,7 @@ internal sealed class OverviewQueries(FbmcpDbContext db, SummaryQueries summarie
                 [.. terminalBase.Where(t => t.Workflow == w.Id && t.Terminal is not null).Select(t => new OverviewTerminal(t.Terminal!, t.Matched))],
                 ruleNumbers, w.Thresholds));
         }
-        return new Overview(at, BaselineDays, result);
+        return new Overview(at, baselineDays, result);
     }
 
     private async Task<List<OverviewRule>> RulesAsync(

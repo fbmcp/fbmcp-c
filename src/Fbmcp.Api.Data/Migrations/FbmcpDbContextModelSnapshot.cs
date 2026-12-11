@@ -480,6 +480,38 @@ namespace Fbmcp.Api.Data.Migrations
                     b.ToTable("dashboard_shares", (string)null);
                 });
 
+            modelBuilder.Entity("Fbmcp.Api.Data.DetectionSettingsRow", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<string>("Values")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("values");
+
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id")
+                        .HasName("pk_detection_settings");
+
+                    b.ToTable("detection_settings", (string)null);
+                });
+
             modelBuilder.Entity("Fbmcp.Api.Data.IngestRequest", b =>
                 {
                     b.Property<string>("RunId")

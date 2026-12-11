@@ -9,8 +9,9 @@ using Fbmcp.Api.Data;
 namespace Fbmcp.Api.Core.Reports;
 
 /// <summary>
-/// The attention thresholds a report flags issues with. The defaults are the portal's (daph overview/attention.ts);
-/// a workflow's own thresholds override them, the same keys fbmcp-c accepts on PUT /workflows/{id}/thresholds.
+/// The attention thresholds a report flags issues with. The defaults are DetectionSettingsService's, with the portal-wide
+/// settings on top (<see cref="From"/>); a workflow's own thresholds override them, the same keys fbmcp-c accepts on
+/// PUT /workflows/{id}/thresholds.
 /// </summary>
 internal sealed record ReportThresholds(
     double EventsRatio = 2, double EventsMinExtra = 100, double TerminalRatio = 4, double TerminalMinExtra = 200,
@@ -18,12 +19,18 @@ internal sealed record ReportThresholds(
 {
     public static readonly ReportThresholds Defaults = new();
 
-    public static ReportThresholds Parse(string? json)
+    /// <summary>The thresholds in the portal-wide settings (every setting, defaults included).</summary>
+    public static ReportThresholds From(IReadOnlyDictionary<string, double> s) => new(
+        s["eventsRatio"], s["eventsMinExtra"], s["terminalRatio"], s["terminalMinExtra"],
+        s["failRatio"], s["failMin"], s["slowRatio"], s["slowMin"]);
+
+    /// <summary>A workflow's own thresholds on top of <paramref name="baseline"/> (default: the defaults).</summary>
+    public static ReportThresholds Parse(string? json, ReportThresholds? baseline = null)
     {
-        if (json is null || JsonNode.Parse(json) is not JsonObject o) return Defaults;
+        ReportThresholds d = baseline ?? Defaults;
+        if (json is null || JsonNode.Parse(json) is not JsonObject o) return d;
         double Get(string key, double fallback) =>
             o[key] is JsonValue v && v.TryGetValue(out double n) && double.IsFinite(n) ? n : fallback;
-        ReportThresholds d = Defaults;
         return new ReportThresholds(
             Get("eventsRatio", d.EventsRatio), Get("eventsMinExtra", d.EventsMinExtra),
             Get("terminalRatio", d.TerminalRatio), Get("terminalMinExtra", d.TerminalMinExtra),

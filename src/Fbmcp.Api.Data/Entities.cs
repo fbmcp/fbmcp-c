@@ -684,3 +684,22 @@ public sealed class SavedFilterList
 
     public DateTimeOffset UpdatedAt { get; set; }
 }
+
+/// <summary>
+/// The portal-wide detection settings (what counts as "needs attention", the usual-day window, how long silence
+/// means a stopped run): one row, read and replaced whole. Only the values that differ from the defaults are stored.
+/// </summary>
+public sealed class DetectionSettingsRow
+{
+    /// <summary>Always 1: there is one row.</summary>
+    public int Id { get; set; } = 1;
+
+    /// <summary>jsonb: an object of setting name to number, only the overrides.</summary>
+    public string Values { get; set; } = "{}";
+
+    /// <summary>Goes up by one on each save; the ETag is made from it.</summary>
+    public int Version { get; set; }
+
+    public string UpdatedBy { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+}
