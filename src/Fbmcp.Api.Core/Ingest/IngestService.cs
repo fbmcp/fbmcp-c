@@ -128,7 +128,7 @@ internal sealed class IngestService(
                 await SegmentStore.UpsertSubjectDimsAsync(conn, h.RunId, h.Workflow, subjectDims, now, ct);
             }
             // A run's row count is its match rows; rule rows are counted by their rule summaries.
-            await RunStore.RecordIngestAsync(db, h.RunId, h.Rule.Length > 0 ? 0 : rows, h.Revision, h.ConfigHash, h.CycleId, ct);
+            await RunStore.RecordIngestAsync(db, h.RunId, h.Rule.Length > 0 ? 0 : rows, h.Revision, h.ConfigHash, h.CycleId, now, ct);
             await tx.CommitAsync(ct);
         }
         finally
@@ -586,7 +586,7 @@ internal sealed class IngestService(
             WorkflowId = workflow,
             Revision = revision,
             ConfigHash = configHash,
-            Status = RunStatus.Unknown,
+            Status = RunStatus.Running,
             CreatedAt = now,
         }, ct);
         return owner == agentId;
@@ -607,7 +607,7 @@ internal sealed class IngestService(
             WorkflowId = b.Workflow,
             Revision = b.Revision,
             ConfigHash = b.ConfigHash,
-            Status = RunStatus.Unknown,
+            Status = RunStatus.Running,
             CreatedAt = now,
         }, ct);
         if (run.AgentId != agentId)

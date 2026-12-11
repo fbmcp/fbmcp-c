@@ -3,7 +3,7 @@
 A run is one execution of a workflow on an agent, named by a ULID the agent picks. fbmcp-c learns about it in one of two ways:
 
 - **Remote work.** The agent posts events for a work item it claimed; the run's `origin` is `work`.
-- **Rows first.** Ingest receives rows of a run it does not know and creates it with origin `cycle` (when `cycle_id` is set) or `local`, status `unknown`. These runs send no `run.result`, so the agent ends them with `POST /ingest/runs`.
+- **Rows first.** Ingest receives rows of a run it does not know and creates it with origin `cycle` (when `cycle_id` is set) or `local`, status `running`. These runs send no `run.result`, so the agent ends them with `POST /ingest/runs`.
 
 ## Ending a cycle or local run (`POST /ingest/runs`)
 
@@ -19,6 +19,10 @@ The agent calls this once at the end of every cycle and local run:
 - It sets `status`, `first_event_at`, `last_event_at`, `finished_at` and `runs.result = {status, stats, error}`.
 - Sending it again stores the same values. A run with `origin = work` is never changed and answers 204.
 - 204 stored or already stored, 400 malformed, 403 when the run belongs to another agent or the workflow is not registered.
+
+## Runs that are going on
+
+A run is active when it has no `finished_at` and sent something in the last 10 minutes (rows or events; a run that sent nothing yet counts from when it was created). A run whose agent stopped never finishes, so it drops out after that time. The portal asks for active runs to list them in the queue and to show that ingestion is running. A cycle or local run exists only once its first rows arrive.
 
 ## Events (`POST /runs/{runId}/events`)
 
@@ -38,7 +42,7 @@ The agent sends, in `run.result`, a `stats` object: `files`, `filesFailed`, `rec
 
 ## Operator calls (role `viewer`)
 
-- `GET /api/v1/runs`: paged, filtered by workflow, agent, origin, cycle or work id, newest first.
+- `GET /api/v1/runs`: paged, filtered by workflow, agent, origin, cycle or work id, newest first. `active=true` keeps only the runs that are going on now.
 - `GET /api/v1/runs/{runId}`: the run with its `result`.
 - `GET /api/v1/runs/{runId}/events?afterSeq=&limit=`: events in seq order (limit 1 to 5000).
 - `GET /api/v1/stream/runs/{runId}`: the same events live ([live-updates.md](live-updates.md)).

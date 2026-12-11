@@ -110,7 +110,11 @@ internal static class DataEndpoints
         return TypedResults.Ok(await reports.BuildAsync(request, ct));
     }
 
-    private static async Task<Ok<PageOf<RunDto>>> ListRuns([AsParameters] RunQuery q, FbmcpDbContext db, CancellationToken ct)
+    /// <summary>An unfinished run that sent nothing for this long is not going on: its agent stopped.</summary>
+    private static readonly TimeSpan RunSilence = TimeSpan.FromMinutes(10);
+
+    private static async Task<Ok<PageOf<RunDto>>> ListRuns(
+        [AsParameters] RunQuery q, FbmcpDbContext db, TimeProvider time, CancellationToken ct)
     {
         IQueryable<Run> query = db.Runs.AsNoTracking();
         if (q.WorkflowId is not null) query = query.Where(r => r.WorkflowId == q.WorkflowId);
@@ -118,6 +122,11 @@ internal static class DataEndpoints
         if (q.Origin is not null) query = query.Where(r => r.Origin == q.Origin);
         if (q.CycleId is not null) query = query.Where(r => r.CycleId == q.CycleId);
         if (q.WorkId is not null) query = query.Where(r => r.WorkId == q.WorkId);
+        if (q.Active == true)
+        {
+            DateTimeOffset since = time.GetUtcNow() - RunSilence;
+            query = query.Where(r => r.FinishedAt == null && (r.LastEventAt ?? r.CreatedAt) > since);
+        }
         int total = await query.CountAsync(ct);
         List<Run> items = await query.OrderByDescending(r => r.CreatedAt).Skip((q.P - 1) * q.Size).Take(q.Size).ToListAsync(ct);
         return TypedResults.Ok(new PageOf<RunDto>(items.Select(RunDto.From).ToList(), q.P, q.Size, total));

@@ -109,6 +109,9 @@ internal sealed record RunQuery : PageQuery
     public string? Origin { get; init; }
     public string? CycleId { get; init; }
     public string? WorkId { get; init; }
+
+    /// <summary>true: only runs that are going on now (docs/features/runs.md).</summary>
+    public bool? Active { get; init; }
 }
 
 internal sealed record RunEventDto(long Seq, string Type, DateTimeOffset Time, JsonObject Data)

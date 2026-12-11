@@ -104,7 +104,7 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         Assert.Equal(3, await api.WithDb(db => Helpers.StoredRows(db, runId)));
         Run run = await api.WithDb(db => db.Runs.AsNoTracking().FirstAsync(r => r.RunId == runId));
-        Assert.Equal((RunOrigins.Local, 3L, RunStatus.Unknown), (run.Origin, run.RowCount, run.Status));
+        Assert.Equal((RunOrigins.Local, 3L, RunStatus.Running), (run.Origin, run.RowCount, run.Status));
 
         // Rows come back from their segment as they were sent.
         using HttpClient viewer = api.PortalClient("viewer");
@@ -721,6 +721,29 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         ["started_at"] = "2026-12-01T10:00:00Z", ["finished_at"] = "2026-12-01T10:00:42Z", ["error"] = status == "failed" ? "boom" : null,
         ["stats"] = new JsonObject { ["files"] = 2, ["filesFailed"] = 0, ["records"] = 9, ["bytes"] = 1024, ["rows"] = 7, ["rejected"] = 2, ["durationMs"] = 42000, ["rowsPerSec"] = 0.2 },
     };
+
+    [Fact]
+    public async Task A_run_is_active_from_its_first_rows_until_it_ends_or_goes_silent()
+    {
+        using HttpClient a = await api.IngestClient("act-a");
+        using HttpClient viewer = api.PortalClient("viewer");
+        string runId = NewRun();
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("act-a", runId, "x")))).StatusCode);
+        async Task<int> Active() =>
+            (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/runs?active=true&agentId=act-a"))!["total"]!.GetValue<int>();
+        Assert.Equal(1, await Active());
+
+        // The agent stopped: nothing since an hour ago.
+        DateTimeOffset old = DateTimeOffset.UtcNow.AddHours(-1);
+        await api.WithDb(db => db.Runs.Where(r => r.RunId == runId).ExecuteUpdateAsync(s => s.SetProperty(r => r.LastEventAt, old)));
+        Assert.Equal(0, await Active());
+
+        // The next rows bring it back; its end takes it out.
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(1, Rows.Detail("act-a", runId, "y", line: 2)))).StatusCode);
+        Assert.Equal(1, await Active());
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/runs", RunEnd("act-a", runId))).StatusCode);
+        Assert.Equal(0, await Active());
+    }
 
     [Fact]
     public async Task A_run_end_after_its_rows_finishes_the_run_and_a_repeat_changes_nothing()

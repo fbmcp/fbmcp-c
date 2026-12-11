@@ -52,7 +52,7 @@ internal sealed class Snapshots(FbmcpDbContext db, SegmentCatalog catalog, Datas
             Origin = RunOrigins.Local,
             AgentId = agentId,
             WorkflowId = workflow,
-            Status = RunStatus.Unknown,
+            Status = RunStatus.Running,
             CreatedAt = now,
         }, ct);
         if (owner != agentId)

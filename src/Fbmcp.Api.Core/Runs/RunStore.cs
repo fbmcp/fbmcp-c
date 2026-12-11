@@ -25,12 +25,17 @@ internal static class RunStore
         return await db.Runs.AsNoTracking().Where(r => r.RunId == proposed.RunId).Select(r => r.AgentId).FirstAsync(ct);
     }
 
-    /// <summary>Atomically adds ingested row counts at the end of a transaction so concurrent COPYs do not serialize.</summary>
+    /// <summary>
+    /// Atomically adds ingested row counts at the end of a transaction so concurrent COPYs do not serialize. The event
+    /// times show that the run is still sending (docs/features/runs.md).
+    /// </summary>
     public static Task RecordIngestAsync(
-        FbmcpDbContext db, string runId, int rowCount, long? revision, string configHash, string cycleId, CancellationToken ct) =>
+        FbmcpDbContext db, string runId, int rowCount, long? revision, string configHash, string cycleId, DateTimeOffset now, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"""
             UPDATE runs SET
                 row_count = row_count + {rowCount},
+                first_event_at = COALESCE(first_event_at, {now}),
+                last_event_at = GREATEST(last_event_at, {now}),
                 revision = COALESCE(revision, {revision}),
                 config_hash = COALESCE(config_hash, {configHash}),
                 cycle_id = CASE WHEN cycle_id IS NULL AND {cycleId} <> '' THEN {cycleId} ELSE cycle_id END
