@@ -155,6 +155,25 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
         _daysLoaded = true;
     }
 
+    /// <summary>
+    /// The day partitions that exist now, read from the system catalog. Unlike the cache, this sees partitions another
+    /// fbmcp-c instance created, and it locks none of them.
+    /// </summary>
+    public static async Task<List<DateOnly>> ExistingDaysAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand("""
+            SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
+            WHERE p.relname = 'row_segments'
+            """, conn);
+        await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
+        var days = new List<DateOnly>();
+        while (await r.ReadAsync(ct))
+        {
+            if (TryParseDay(r.GetString(0), out DateOnly d)) days.Add(d);
+        }
+        return days;
+    }
+
     public const string PartitionPrefix = "row_segments_p";
 
     public static string PartitionName(DateOnly d) => PartitionPrefix + d.ToString("yyyyMMdd", CultureInfo.InvariantCulture);

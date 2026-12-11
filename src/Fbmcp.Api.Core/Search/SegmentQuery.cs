@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -292,21 +293,30 @@ internal sealed class SegmentQuery(
     public async Task<List<SegRow>> PageAsync(CompiledFilter f, (long TsMax, long SegId)? after, int limit, bool data, CancellationToken ct)
     {
         NpgsqlConnection conn = await ConnectionAsync(ct);
-        await using var cmd = new NpgsqlCommand { Connection = conn };
-        string where = f.Where(cmd);
-        string keyset = "";
-        if (after is { } k)
-        {
-            cmd.Parameters.Add(new NpgsqlParameter { Value = k.TsMax, NpgsqlDbType = NpgsqlDbType.Bigint });
-            cmd.Parameters.Add(new NpgsqlParameter { Value = k.SegId, NpgsqlDbType = NpgsqlDbType.Bigint });
-            keyset = $" AND (s.ts_max, s.seg_id) < (${cmd.Parameters.Count - 1}, ${cmd.Parameters.Count})";
-        }
-#pragma warning disable CA2100 // Built from constants and numbered parameters only.
-        cmd.CommandText = $"SELECT {Columns}{(data ? ", s.data" : "")} FROM row_segments s WHERE {where} AND s.timed_rows > 0{keyset} ORDER BY s.ts_max DESC, s.seg_id DESC LIMIT {limit}";
-#pragma warning restore CA2100
         var list = new List<SegRow>();
-        await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) list.Add(Read(r, data));
+        (long TsMax, long SegId)? cursor = after;
+        // Windows run newest first, so the keyset carries from one window to the next and the page stays in order.
+        foreach (DayWindow w in await WindowsAsync(conn, f, ct))
+        {
+            if (list.Count >= limit) break;
+            // Every segment of this window is newer than the cursor, so the keyset would drop them all.
+            if (cursor is { } c && w.StartNs > c.TsMax) continue;
+            await using var cmd = new NpgsqlCommand { Connection = conn };
+            string where = f.Where(cmd) + WindowClause(w);
+            string keyset = "";
+            if (cursor is { } k)
+            {
+                cmd.Parameters.Add(new NpgsqlParameter { Value = k.TsMax, NpgsqlDbType = NpgsqlDbType.Bigint });
+                cmd.Parameters.Add(new NpgsqlParameter { Value = k.SegId, NpgsqlDbType = NpgsqlDbType.Bigint });
+                keyset = $" AND (s.ts_max, s.seg_id) < (${cmd.Parameters.Count - 1}, ${cmd.Parameters.Count})";
+            }
+#pragma warning disable CA2100 // Built from constants, dates and numbered parameters only.
+            cmd.CommandText = $"SELECT {Columns}{(data ? ", s.data" : "")} FROM row_segments s WHERE {where} AND s.timed_rows > 0{keyset} ORDER BY s.ts_max DESC, s.seg_id DESC LIMIT {limit - list.Count}";
+#pragma warning restore CA2100
+            await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) list.Add(Read(r, data));
+            if (list.Count > 0) cursor = (list[^1].TsMax, list[^1].SegId);
+        }
         return list;
     }
 
@@ -315,37 +325,84 @@ internal sealed class SegmentQuery(
     {
         if (f.FromNs is not null || f.ToNs is not null) return [];
         NpgsqlConnection conn = await ConnectionAsync(ct);
-        await using var cmd = new NpgsqlCommand { Connection = conn };
-        string where = f.Where(cmd);
-#pragma warning disable CA2100
-        cmd.CommandText = $"SELECT {Columns}, s.data FROM row_segments s WHERE {where} AND s.timed_rows < s.row_count ORDER BY s.seg_id DESC";
-#pragma warning restore CA2100
         var list = new List<SegRow>();
-        await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct)) list.Add(Read(r, true));
+        foreach (DayWindow w in await WindowsAsync(conn, f, ct))
+        {
+            await using var cmd = new NpgsqlCommand { Connection = conn };
+            string where = f.Where(cmd) + WindowClause(w);
+#pragma warning disable CA2100
+            cmd.CommandText = $"SELECT {Columns}, s.data FROM row_segments s WHERE {where} AND s.timed_rows < s.row_count ORDER BY s.seg_id DESC";
+#pragma warning restore CA2100
+            await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
+            while (await r.ReadAsync(ct)) list.Add(Read(r, true));
+        }
+        list.Sort((a, b) => b.SegId.CompareTo(a.SegId));
         return list;
     }
+
+    /// <summary>
+    /// Day partitions per statement. Every partition a statement touches takes locks, and a statement over all days of
+    /// a long history can exhaust PostgreSQL's lock table (max_locks_per_transaction: "out of shared memory").
+    /// </summary>
+    public const int WindowPartitions = 31;
+
+    /// <summary>A run of existing day partitions, bounded on event_day so PostgreSQL prunes the others at plan time.</summary>
+    private sealed record DayWindow(DateOnly Lo, DateOnly Hi)
+    {
+        private static readonly long EpochDay = new DateOnly(1970, 1, 1).DayNumber;
+
+        /// <summary>The first nanosecond of the oldest day: no segment of this window starts earlier.</summary>
+        public long StartNs => (Lo.DayNumber - EpochDay) * 86_400_000_000_000L;
+    }
+
+    /// <summary>The existing day partitions the filter's time range can hold, newest first, in windows of at most <see cref="WindowPartitions"/>.</summary>
+    private static async Task<List<DayWindow>> WindowsAsync(NpgsqlConnection conn, CompiledFilter f, CancellationToken ct)
+    {
+        DateOnly? first = f.FromNs is { } a ? SegmentFormat.DateOf(SegmentFormat.DayOf(a)) : null;
+        DateOnly? last = f.ToNs is { } b ? SegmentFormat.DateOf(SegmentFormat.DayOf(b - 1)) : null;
+        List<DateOnly> days = (await SegmentCatalog.ExistingDaysAsync(conn, ct))
+            .Where(d => (first is null || d >= first) && (last is null || d <= last))
+            .OrderByDescending(d => d)
+            .ToList();
+        var windows = new List<DayWindow>();
+        for (int i = 0; i < days.Count; i += WindowPartitions)
+        {
+            int end = Math.Min(i + WindowPartitions, days.Count);
+            windows.Add(new DayWindow(Lo: days[end - 1], Hi: days[i]));
+        }
+        return windows;
+    }
+
+    /// <summary>The event_day bounds of a window, as literals so the planner can prune on them.</summary>
+    private static string WindowClause(DayWindow w) =>
+        $" AND s.event_day >= '{w.Lo.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}'::date" +
+        $" AND s.event_day <= '{w.Hi.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}'::date";
 
     /// <summary>The sum of a column over the candidates; with <paramref name="inside"/>, only segments wholly inside the time range.</summary>
     public async Task<long> SumAsync(CompiledFilter f, string column, bool inside, CancellationToken ct)
     {
         NpgsqlConnection conn = await ConnectionAsync(ct);
-        await using var cmd = new NpgsqlCommand { Connection = conn };
-        string where = f.Where(cmd);
-        if (inside && f.FromNs is { } from)
+        long total = 0;
+        foreach (DayWindow w in await WindowsAsync(conn, f, ct))
         {
-            cmd.Parameters.Add(new NpgsqlParameter { Value = from, NpgsqlDbType = NpgsqlDbType.Bigint });
-            where += $" AND s.ts_min >= ${cmd.Parameters.Count}";
-        }
-        if (inside && f.ToNs is { } to)
-        {
-            cmd.Parameters.Add(new NpgsqlParameter { Value = to, NpgsqlDbType = NpgsqlDbType.Bigint });
-            where += $" AND s.ts_max < ${cmd.Parameters.Count}";
-        }
+            await using var cmd = new NpgsqlCommand { Connection = conn };
+            string where = f.Where(cmd) + WindowClause(w);
+            if (inside && f.FromNs is { } from)
+            {
+                cmd.Parameters.Add(new NpgsqlParameter { Value = from, NpgsqlDbType = NpgsqlDbType.Bigint });
+                where += $" AND s.ts_min >= ${cmd.Parameters.Count}";
+            }
+            if (inside && f.ToNs is { } to)
+            {
+                cmd.Parameters.Add(new NpgsqlParameter { Value = to, NpgsqlDbType = NpgsqlDbType.Bigint });
+                where += $" AND s.ts_max < ${cmd.Parameters.Count}";
+            }
 #pragma warning disable CA2100
-        cmd.CommandText = $"SELECT COALESCE(sum(s.{column}), 0)::bigint FROM row_segments s WHERE {where}";
+            cmd.CommandText = $"SELECT COALESCE(sum(s.{column}), 0)::bigint FROM row_segments s WHERE {where}";
 #pragma warning restore CA2100
-        return (long)(await cmd.ExecuteScalarAsync(ct))!;
+            total += (long)(await cmd.ExecuteScalarAsync(ct))!;
+        }
+        return total;
     }
 
     /// <summary>
@@ -406,20 +463,24 @@ internal sealed class SegmentQuery(
 
         try
         {
-            await using var cmd = new NpgsqlCommand { Connection = conn };
-            string where = f.Where(cmd) + (extra is null ? "" : " AND " + extra);
-#pragma warning disable CA2100
-            cmd.CommandText = $"SELECT {Columns}, s.data FROM row_segments s WHERE {where}";
-#pragma warning restore CA2100
-            await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, stop.Token);
-            while (await r.ReadAsync(stop.Token))
+            // One statement per window: the workers keep decoding while the next window is read.
+            foreach (DayWindow w in await WindowsAsync(conn, f, stop.Token))
             {
-                SegRow s = Read(r, false);
-                if (needsDecode(s))
+                await using var cmd = new NpgsqlCommand { Connection = conn };
+                string where = f.Where(cmd) + WindowClause(w) + (extra is null ? "" : " AND " + extra);
+#pragma warning disable CA2100
+                cmd.CommandText = $"SELECT {Columns}, s.data FROM row_segments s WHERE {where}";
+#pragma warning restore CA2100
+                await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, stop.Token);
+                while (await r.ReadAsync(stop.Token))
                 {
-                    s = s with { Data = await r.GetFieldValueAsync<byte[]>(20, stop.Token) };
+                    SegRow s = Read(r, false);
+                    if (needsDecode(s))
+                    {
+                        s = s with { Data = await r.GetFieldValueAsync<byte[]>(20, stop.Token) };
+                    }
+                    await channel.Writer.WriteAsync(s, stop.Token);
                 }
-                await channel.Writer.WriteAsync(s, stop.Token);
             }
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested && !ct.IsCancellationRequested)

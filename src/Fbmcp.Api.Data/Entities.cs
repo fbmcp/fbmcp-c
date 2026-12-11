@@ -581,6 +581,95 @@ public sealed class WorkflowGroupList
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
+/// <summary>
+/// The installation's own instructions for the AI assistant in one dashboard vertical (docs/features/assistant.md). The
+/// assistant's shipped rules for the vertical live in fbmcp-assist; this row only adds to them.
+/// </summary>
+public sealed class AssistantPrompt
+{
+    /// <summary>The vertical: monitoring, schools, hotels, financial, real-estate or general.</summary>
+    public string Preset { get; set; } = "";
+
+    /// <summary>The added instructions (at most 2,000 characters), or empty for none.</summary>
+    public string Instructions { get; set; } = "";
+
+    /// <summary>jsonb, nullable: the starter questions shown in the chat; null keeps the shipped ones.</summary>
+    public string? Starters { get; set; }
+
+    /// <summary>Goes up by one on each save; the ETag is made from it.</summary>
+    public int Version { get; set; }
+
+    /// <summary>The user name of who saved it last.</summary>
+    public string UpdatedBy { get; set; } = "";
+
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>One rating of an assistant answer (docs/features/assistant.md). Admins read them to improve the prompts.</summary>
+public sealed class AssistantFeedback
+{
+    public Guid Id { get; set; }
+    public string UserId { get; set; } = "";
+    public string UserName { get; set; } = "";
+
+    /// <summary>"up" or "down".</summary>
+    public string Rating { get; set; } = "";
+
+    /// <summary>The vertical the question was asked in, or null.</summary>
+    public string? Preset { get; set; }
+
+    /// <summary>The model that answered, as fbmcp-assist named it.</summary>
+    public string? Model { get; set; }
+
+    public string Question { get; set; } = "";
+    public string Answer { get; set; } = "";
+    public string? Comment { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>
+/// A user's report (docs/features/report-documents.md): a title, a date range and blocks (headings, text, charts,
+/// tables, KPI rows, page breaks). A finalised report keeps the numbers of its charts, so an export matches its text.
+/// </summary>
+public sealed class ReportDocument
+{
+    public Guid Id { get; set; }
+
+    /// <summary>The Keycloak sub of the owner.</summary>
+    public string OwnerId { get; set; } = "";
+
+    /// <summary>The owner's user name when it was last saved.</summary>
+    public string OwnerName { get; set; } = "";
+
+    /// <summary>"private" (only the owner) or "everyone" (every signed-in user may read it; only the owner changes it).</summary>
+    public string Visibility { get; set; } = "private";
+
+    public string Title { get; set; } = "";
+
+    /// <summary>The vertical the report is about, or null.</summary>
+    public string? Preset { get; set; }
+
+    /// <summary>A relative range (last_7d, ...) or null with From and To.</summary>
+    public string? Range { get; set; }
+
+    public DateTimeOffset? From { get; set; }
+    public DateTimeOffset? To { get; set; }
+
+    /// <summary>jsonb: the blocks in order.</summary>
+    public string Blocks { get; set; } = "[]";
+
+    /// <summary>"draft" or "final".</summary>
+    public string Status { get; set; } = "draft";
+
+    public DateTimeOffset? FinalizedAt { get; set; }
+
+    /// <summary>Goes up by one on each change; the ETag is made from it.</summary>
+    public int Version { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 /// <summary>A user's saved filters for the portal's top filter bar: one row per user, read and replaced whole.</summary>
 public sealed class SavedFilterList
 {

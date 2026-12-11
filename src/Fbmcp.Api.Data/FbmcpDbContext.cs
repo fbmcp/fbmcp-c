@@ -37,6 +37,9 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<DashboardShare> DashboardShares => Set<DashboardShare>();
     public DbSet<WorkflowGroupList> WorkflowGroups => Set<WorkflowGroupList>();
     public DbSet<SavedFilterList> SavedFilters => Set<SavedFilterList>();
+    public DbSet<AssistantPrompt> AssistantPrompts => Set<AssistantPrompt>();
+    public DbSet<AssistantFeedback> AssistantFeedback => Set<AssistantFeedback>();
+    public DbSet<ReportDocument> ReportDocuments => Set<ReportDocument>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -368,6 +371,48 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.OwnerId).HasMaxLength(64);
             e.Property(x => x.Filters).HasColumnType("jsonb");
             e.Property(x => x.Version).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<AssistantPrompt>(e =>
+        {
+            e.ToTable("assistant_prompts");
+            e.HasKey(x => x.Preset);
+            e.Property(x => x.Preset).HasMaxLength(16);
+            e.Property(x => x.Instructions).HasMaxLength(2000);
+            e.Property(x => x.Starters).HasColumnType("jsonb");
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
+            e.Property(x => x.Version).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<AssistantFeedback>(e =>
+        {
+            e.ToTable("assistant_feedback");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.UserId).HasMaxLength(64);
+            e.Property(x => x.UserName).HasMaxLength(256);
+            e.Property(x => x.Rating).HasMaxLength(8);
+            e.Property(x => x.Preset).HasMaxLength(16);
+            e.Property(x => x.Model).HasMaxLength(128);
+            e.Property(x => x.Question).HasMaxLength(2000);
+            e.Property(x => x.Answer).HasMaxLength(4000);
+            e.Property(x => x.Comment).HasMaxLength(1000);
+            e.HasIndex(x => x.CreatedAt);
+        });
+
+        modelBuilder.Entity<ReportDocument>(e =>
+        {
+            e.ToTable("report_documents");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.OwnerId).HasMaxLength(64);
+            e.Property(x => x.OwnerName).HasMaxLength(256);
+            e.Property(x => x.Visibility).HasMaxLength(16);
+            e.Property(x => x.Title).HasMaxLength(120);
+            e.Property(x => x.Preset).HasMaxLength(16);
+            e.Property(x => x.Range).HasMaxLength(16);
+            e.Property(x => x.Blocks).HasColumnType("jsonb");
+            e.Property(x => x.Status).HasMaxLength(8);
+            e.Property(x => x.Version).IsConcurrencyToken();
+            e.HasIndex(x => x.OwnerId);
         });
 
         ApplySnakeCase(modelBuilder);

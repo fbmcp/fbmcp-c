@@ -846,3 +846,49 @@ internal sealed record QueryResponseDto(
 internal sealed record PortalUploadStatusDto(bool Available, string? Reason, long MaxUploadBytes, int MaxFiles);
 
 internal sealed record PortalUploadResponseDto(string RunId, string WorkflowId, int FileCount, long TotalBytes);
+
+/// <summary>
+/// One vertical's added instructions for the assistant. Starters is null while the shipped starter questions apply.
+/// Send eTag as If-Match when you save; version 0 means it was never saved.
+/// </summary>
+internal sealed record AssistantPromptDto(
+    string Preset, string Instructions, IReadOnlyList<string>? Starters, string ETag, int Version, string UpdatedBy, DateTimeOffset? UpdatedAt)
+{
+    public static AssistantPromptDto From(Fbmcp.Api.Core.Assistant.AssistantPromptDocument d) =>
+        new(d.Preset, d.Instructions, d.Starters, d.ETag, d.Version, d.UpdatedBy, d.UpdatedAt);
+}
+
+/// <summary>A vertical's instructions (at most 2,000 characters) and starter questions (null: the shipped ones).</summary>
+internal sealed record SaveAssistantPromptRequest(string? Instructions, IReadOnlyList<string?>? Starters);
+
+/// <summary>A report in the list, without its blocks. Mine is false for another user's report shared with everyone, which is read-only.</summary>
+internal sealed record ReportDocumentSummaryDto(
+    Guid Id, string Title, string? Preset, string Status, Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine,
+    string OwnerName, int Blocks, DateTimeOffset UpdatedAt)
+{
+    public static ReportDocumentSummaryDto From(Fbmcp.Api.Core.ReportDocuments.ReportDocumentModel r, string userId) =>
+        new(r.Id, r.Title, r.Preset, r.Status, r.Visibility, r.OwnerId == userId, r.OwnerName, r.Blocks.Count, r.UpdatedAt);
+}
+
+/// <summary>A whole report. Send its eTag as If-Match when you save it.</summary>
+internal sealed record ReportDocumentDto(
+    Guid Id, string Title, string? Preset, string? Range, DateTimeOffset? From, DateTimeOffset? To,
+    IReadOnlyList<Fbmcp.Api.Core.ReportDocuments.ReportBlock> Blocks, string Status, DateTimeOffset? FinalizedAt,
+    Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine, string OwnerName, string ETag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+{
+    public static ReportDocumentDto Of(Fbmcp.Api.Core.ReportDocuments.ReportDocumentModel r, string userId) =>
+        new(r.Id, r.Title, r.Preset, r.Range, r.From, r.To, r.Blocks, r.Status, r.FinalizedAt, r.Visibility, r.OwnerId == userId,
+            r.OwnerName, r.ETag, r.CreatedAt, r.UpdatedAt);
+}
+
+/// <summary>
+/// The whole report: a title (1-120 characters), an optional vertical, a range (or from and to, or neither), at most
+/// 200 blocks, the status ("draft" or "final"; a final report keeps its charts' snapshots) and who may read it.
+/// </summary>
+internal sealed record SaveReportDocumentRequest(
+    string? Title, string? Preset = null, string? Range = null, DateTimeOffset? From = null, DateTimeOffset? To = null,
+    IReadOnlyList<Fbmcp.Api.Core.ReportDocuments.ReportBlock?>? Blocks = null, string? Status = null,
+    Fbmcp.Api.Core.Dashboards.DashboardVisibility? Visibility = null)
+{
+    public Fbmcp.Api.Core.ReportDocuments.ReportInput ToInput() => new(Title, Preset, Range, From, To, Blocks, Status, Visibility);
+}

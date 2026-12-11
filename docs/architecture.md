@@ -17,6 +17,7 @@ flowchart LR
 
 - Agents use tokens issued by fbmcp-c. People and fbmcp-ai use Keycloak tokens, checked by fbmcp-a. Neither is accepted on the other's paths.
 - fbmcp-c never calls an agent; agents poll.
+- Users' own documents (dashboards, saved filters, workflow groups, report documents) and the assistant's notes per vertical are rows with a version; a save names the version it replaces (`If-Match`), so two editors never overwrite each other unseen.
 
 ## Request path
 

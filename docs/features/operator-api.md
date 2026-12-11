@@ -26,6 +26,8 @@ The operator API is the backend of the portal (daph). It lives under `/api/v1/`,
 | Sandbox | status, run a config on one upload or paste | operator | [sandbox.md](sandbox.md) |
 | Dashboards | the user's dashboards, tile spec check | viewer | [dashboards.md](dashboards.md) |
 | Saved filters | the user's named filters, replaced whole with `If-Match` | viewer | [saved-filters.md](saved-filters.md) |
+| Assistant | each vertical's notes for the assistant (operators edit); ratings of answers (admins read) | viewer / operator / admin | [assistant.md](assistant.md) |
+| Report documents | the user's written reports, replaced whole with `If-Match` | viewer | [report-documents.md](report-documents.md) |
 | Workflow groups | the user's named sets of workflows, replaced whole with `If-Match` | viewer | [workflow-groups.md](workflow-groups.md) |
 | Streams | run events, work changes (SSE) | viewer | [live-updates.md](live-updates.md) |
 

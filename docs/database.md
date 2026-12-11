@@ -27,6 +27,9 @@ PostgreSQL 17 or newer. Names are snake_case. Times are `timestamptz` in UTC. St
 | `dashboard_shares` | (dashboard, user) | `access` `view` or `edit`. |
 | `saved_filters` | portal user | The user's saved filters as jsonb and a version. |
 | `workflow_groups` | portal user | The user's named workflow groups as jsonb and a version. |
+| `assistant_prompts` | vertical (`preset`) | The installation's notes and starter questions for the assistant, and a version. |
+| `assistant_feedback` | rating of an answer | Up or down, question, answer, vertical, model, comment. The newest 5,000 are kept. |
+| `report_documents` | report of one user | Title, period, blocks as jsonb, `draft` or `final`, visibility and a version. |
 | `license_state` | key (`clock`) | The latest time the server has seen. |
 | `sources` | (terminal, archive, inner archive, file) | `source_key` identity; text columns `COLLATE "C"`. |
 | `row_segments` | segment of up to 1,000 rows | Partitioned by `event_day`. |
