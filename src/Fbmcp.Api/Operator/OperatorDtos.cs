@@ -15,13 +15,17 @@ namespace Fbmcp.Api.Operator;
 internal sealed record PageOf<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total);
 
 
-/// <summary>A workflow; <see cref="Dataset"/> is the latest revision's dataset block (docs/features/datasets.md), null for plain events.</summary>
+/// <summary>
+/// A workflow; <see cref="Dataset"/> is the latest revision's dataset block (docs/features/datasets.md), null for plain
+/// events. <see cref="Preset"/> is its domain: the one the dataset names, else the one its fields suggest.
+/// </summary>
 internal sealed record WorkflowDto(string Id, long LatestRevision, string? Description, DateTimeOffset UpdatedAt, JsonObject? Thresholds,
-    JsonObject? Dataset, SnapshotDto? Snapshot)
+    JsonObject? Dataset, SnapshotDto? Snapshot, string Preset)
 {
     public static WorkflowDto From(Workflow w, JsonObject? dataset, Fbmcp.Api.Core.Configs.CommittedSnapshot? snapshot = null) =>
         new(w.Id, w.LatestRevision, w.Description, w.UpdatedAt, ParseThresholds(w.Thresholds), dataset,
-            snapshot is null ? null : new SnapshotDto(snapshot.RunId, snapshot.At, snapshot.Rows));
+            snapshot is null ? null : new SnapshotDto(snapshot.RunId, snapshot.At, snapshot.Rows),
+            Fbmcp.Api.Core.Configs.Presets.Of(dataset, w.Id));
 
     internal static JsonObject? ParseThresholds(string? json) => json is null ? null : JsonNode.Parse(json) as JsonObject;
 }

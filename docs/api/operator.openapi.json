@@ -41,6 +41,13 @@
               ],
               "format": "int32"
             }
+          },
+          {
+            "name": "preset",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -50,6 +57,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PageOfOfWorkflowDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
                 }
               }
             }
@@ -13298,7 +13315,8 @@
           "updatedAt",
           "thresholds",
           "dataset",
-          "snapshot"
+          "snapshot",
+          "preset"
         ],
         "type": "object",
         "properties": {
@@ -13352,6 +13370,9 @@
                 "$ref": "#/components/schemas/SnapshotDto"
               }
             ]
+          },
+          "preset": {
+            "type": "string"
           }
         }
       },

@@ -60,6 +60,25 @@ public class DatasetTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task The_workflow_list_carries_the_domain_and_filters_by_it()
+    {
+        await StoreKyc("wf-ds-preset");
+        await Helpers.CreateWorkflow(api, "wf-ds-plain");
+        using HttpClient viewer = api.PortalClient("viewer");
+
+        JsonObject all = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/workflows?pageSize=500"))!;
+        Assert.Equal("schools", all["items"]!.AsArray().Single(w => w!["id"].S() == "wf-ds-preset")!["preset"].S());
+        Assert.Equal("monitoring", all["items"]!.AsArray().Single(w => w!["id"].S() == "wf-ds-plain")!["preset"].S());
+
+        JsonObject schools = (await viewer.GetFromJsonAsync<JsonObject>("/api/v1/workflows?preset=schools&pageSize=500"))!;
+        Assert.Contains(schools["items"]!.AsArray(), w => w!["id"].S() == "wf-ds-preset");
+        Assert.All(schools["items"]!.AsArray(), w => Assert.Equal("schools", w!["preset"].S()));
+        Assert.Equal(schools["items"]!.AsArray().Count, schools["total"]!.GetValue<int>());
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync("/api/v1/workflows?preset=general")).StatusCode);
+    }
+
+    [Fact]
     public async Task Personal_fields_are_masked_for_everyone_but_admins()
     {
         await StoreKyc("wf-ds-mask");

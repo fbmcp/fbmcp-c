@@ -62,15 +62,36 @@ internal static class WorkflowAndWorkEndpoints
         work.MapPost("/{workId}/retry", RetryWork).WithName("retryWork").RequireAuthorization(Policies.Operator);
     }
 
-    private static async Task<Ok<PageOf<WorkflowDto>>> ListWorkflows(
-        [AsParameters] PageQuery q, ConfigService configs, Datasets datasets, CancellationToken ct)
+    /// <summary>The workflows, a page at a time; with <paramref name="preset"/> only those of that domain.</summary>
+    private static async Task<Results<Ok<PageOf<WorkflowDto>>, ValidationProblem>> ListWorkflows(
+        [AsParameters] PageQuery q, [FromQuery] string? preset, ConfigService configs, Datasets datasets, CancellationToken ct)
     {
-        (IReadOnlyList<Workflow> items, int total) = await configs.ListAsync(q.P, q.Size, ct);
+        if (preset is null)
+        {
+            (IReadOnlyList<Workflow> items, int total) = await configs.ListAsync(q.P, q.Size, ct);
+            return TypedResults.Ok(new PageOf<WorkflowDto>(await DtosAsync(items, datasets, ct), q.P, q.Size, total));
+        }
+        if (!Presets.IsKnown(preset))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+            {
+                ["preset"] = [$"Unknown preset. Use one of: {string.Join(", ", Presets.All)}."],
+            });
+        }
+        // The domain comes from each config, so filter before paging. An installation has tens of workflows, not thousands.
+        (IReadOnlyList<Workflow> all, _) = await configs.ListAsync(1, int.MaxValue, ct);
+        Dictionary<string, JsonObject?> sets = await datasets.OfAsync([.. all.Select(w => w.Id)], ct);
+        Workflow[] matching = [.. all.Where(w => Presets.Of(sets.GetValueOrDefault(w.Id), w.Id) == preset)];
+        Workflow[] page = [.. matching.Skip((q.P - 1) * q.Size).Take(q.Size)];
+        return TypedResults.Ok(new PageOf<WorkflowDto>(await DtosAsync(page, datasets, ct), q.P, q.Size, matching.Length));
+    }
+
+    private static async Task<IReadOnlyList<WorkflowDto>> DtosAsync(IReadOnlyList<Workflow> items, Datasets datasets, CancellationToken ct)
+    {
         string[] ids = [.. items.Select(w => w.Id)];
         Dictionary<string, JsonObject?> sets = await datasets.OfAsync(ids, ct);
         Dictionary<string, CommittedSnapshot> snapshots = await datasets.CommittedAsync(ids, ct);
-        return TypedResults.Ok(new PageOf<WorkflowDto>(
-            [.. items.Select(w => WorkflowDto.From(w, sets.GetValueOrDefault(w.Id), snapshots.GetValueOrDefault(w.Id)))], q.P, q.Size, total));
+        return [.. items.Select(w => WorkflowDto.From(w, sets.GetValueOrDefault(w.Id), snapshots.GetValueOrDefault(w.Id)))];
     }
 
     private static async Task<Results<Ok<RevisionDto>, NotFound>> GetLatest(string workflowId, ConfigService configs, HttpContext http, CancellationToken ct)

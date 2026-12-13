@@ -6,7 +6,7 @@ The operator API is the backend of the portal (daph). It lives under `/api/v1/`,
 
 | Area | Calls | Role (read / write) | Details |
 |---|---|---|---|
-| Workflows | list, latest, revisions, one revision, diff, store | viewer / operator | [configs.md](configs.md) |
+| Workflows | list (all, or one domain with `?preset=`), latest, revisions, one revision, diff, store | viewer / operator | [configs.md](configs.md), [datasets.md](datasets.md#the-domain) |
 | Work | create, list, read, cancel, retry | viewer / operator | [work-and-leases.md](work-and-leases.md) |
 | Runs | list, read with result, events | viewer | [runs.md](runs.md) |
 | Rows | search, one row, histogram, series, numeric attributes | viewer | [row-queries.md](row-queries.md) |

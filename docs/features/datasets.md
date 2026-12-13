@@ -14,6 +14,19 @@ A workflow config may carry a `dataset` section (needs `schemaVersion` 4). It te
 
 The agent checks the section; fbmcp-c only checks that it is an object.
 
+## The domain
+
+Every workflow belongs to one domain (daph calls it the dashboard preset): `monitoring`, `schools`, `hotels`,
+`financial` or `real-estate`. `GET /api/v1/workflows` returns it as `preset` on each workflow, and `?preset=hotels`
+lists only that domain's workflows (an unknown preset is 400). fbmcp-query uses it to serve one domain at a time.
+
+- **Named.** `dataset.dashboard.preset` in the config decides, when it is one of the five.
+- **Guessed.** Otherwise the fields decide (`Presets.Of` in `Fbmcp.Api.Core/Configs/Presets.cs`), with the same rules
+  as daph's `inferPreset`: open/high/low/close is financial; a price with a postcode, property type or tenure (or an id
+  like `ppd` or `real-estate`) is real-estate; hotel figures (`revpar`, `gop`, `booking_id`, ...) or an id with `hotel`
+  or `pnl` is hotels; a subject, `records` or `measurements` is schools; everything else is monitoring.
+- **Plain events** (no `dataset` section) are monitoring.
+
 ## Snapshots
 
 With `mode: snapshot`, the newest successful run is the workflow's data. The agent ends every run of a snapshot workflow with `POST /ingest/snapshots`. The token must be the run's own agent, and the latest config must say `mode: snapshot`; otherwise 403 or 400.
