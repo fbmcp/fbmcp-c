@@ -36,21 +36,6 @@ internal static class IngestEndpoints
         g.MapPost("/rules", Rules).WithName("ingestRules");
         g.MapPost("/segments", Segments).WithName("ingestSegments").Accepts<byte[]>(SegmentFormat.MediaType);
         g.MapPost("/runs", RunEnd).WithName("ingestRuns");
-        g.MapPost("/snapshots", EndSnapshot).WithName("ingestSnapshots");
-    }
-
-    /// <summary>A snapshot run's end (docs/features/datasets.md): commit replaces the workflow's earlier runs, abort drops this one.</summary>
-    private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult, ProblemHttpResult>> EndSnapshot(
-        [FromBody] JsonObject body, ClaimsPrincipal user, Fbmcp.Api.Core.Runs.Snapshots snapshots, CancellationToken ct)
-    {
-        IngestResult r = await snapshots.EndAsync(AgentClaims.AgentOf(user), body, ct);
-        return r.Outcome switch
-        {
-            IngestOutcome.Conflict => TypedResults.Problem(r.Error, statusCode: StatusCodes.Status409Conflict),
-            IngestOutcome.Stored or IngestOutcome.Duplicate => TypedResults.NoContent(),
-            IngestOutcome.Forbidden => AgentEndpoints.Forbidden(),
-            _ => TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["body"] = [r.Error ?? "invalid"] }),
-        };
     }
 
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rows(

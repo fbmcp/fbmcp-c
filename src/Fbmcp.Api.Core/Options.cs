@@ -30,12 +30,17 @@ public sealed class WorkOptions
     public int PollCheckMilliseconds { get; set; } = 1000;
 }
 
+public sealed class SourcesOptions
+{
+    public const string Section = "Sources";
+
+    /// <summary>How long a read lease lasts unless the agent renews it (docs/features/sources.md).</summary>
+    public int LeaseSeconds { get; set; } = 300;
+}
+
 public sealed class ConfigsOptions
 {
     public const string Section = "Configs";
-
-    /// <summary>The highest workflow schemaVersion fbmcp-c knows; higher ones get a warning.</summary>
-    public int MaxSchemaVersion { get; set; } = 6;
 
     public int MaxConfigBytes { get; set; } = 1024 * 1024;
 }
@@ -51,12 +56,6 @@ public sealed class RetentionOptions
     public int AuditDays { get; set; }
     public int ReportRowsDays { get; set; }
     public int SummariesDays { get; set; }
-
-    /// <summary>
-    /// A snapshot workflow's run that neither committed nor aborted after this long has its data deleted, once the
-    /// workflow has a committed snapshot (docs/features/datasets.md). 0 never cleans.
-    /// </summary>
-    public int SnapshotStaleHours { get; set; } = 24;
 
     /// <summary>Portal usage events (docs/features/usage.md).</summary>
     public int UsageDays { get; set; } = 365;
@@ -107,4 +106,13 @@ public sealed class PortalIngestOptions
 
     /// <summary>Maximum concurrent background portal ingestion runs.</summary>
     public int MaxConcurrent { get; set; } = 2;
+}
+
+/// <summary>The dedupe job (docs/features/datasets.md).</summary>
+public sealed class DedupeOptions
+{
+    public const string Section = "Dedupe";
+
+    /// <summary>How often the job looks for runs of dedupe workflows that ended.</summary>
+    public int IntervalSeconds { get; set; } = 5;
 }

@@ -20,7 +20,7 @@ using Fbmcp.Api.Licensing;
 namespace Fbmcp.Api.Agents;
 
 /// <summary>
-/// The eight calls fbmcp-w makes (docs/features/agent-api.md), on the contract's exact paths. They answer
+/// The calls fbmcp-w makes (docs/features/agent-api.md), on the contract's exact paths. They answer
 /// only with the codes the contract names, plus 400 for a malformed request and 403 for the wrong agent.
 /// Agents only read workflow configs, and only for the workflows they registered: configs are stored through the
 /// operator API (daph, fbmcp-admin), never with an agent token.
@@ -43,6 +43,62 @@ internal static class AgentEndpoints
         g.MapPost("/work/{workId}/lease", Renew).WithName("renewLease");
         g.MapPost("/runs/{runId}/events", PostRunEvents).WithName("postRunEvents");
         g.MapPost("/audit/batches", PostAuditBatch).WithName("postAuditBatch");
+        g.MapPost("/workflows/{workflowId}/source/lease", TakeSourceLease).WithName("takeSourceLease");
+        g.MapDelete("/workflows/{workflowId}/source/lease", ReleaseSourceLease).WithName("releaseSourceLease");
+        g.MapPut("/workflows/{workflowId}/source/cursor", SaveSourceCursor).WithName("saveSourceCursor")
+            .Produces(StatusCodes.Status412PreconditionFailed);
+    }
+
+    /// <summary>A run of a source workflow takes the read lease before it reads, and gets the cursor to start after.</summary>
+    private static async Task<Results<Ok<SourceLeaseDocument>, Conflict<ProblemDetails>, BadRequest<ProblemDetails>, StatusCodeHttpResult>> TakeSourceLease(
+        string workflowId, [FromBody] SourceLeaseRequest body, ClaimsPrincipal user, SourceCursors sources,
+        Microsoft.Extensions.Options.IOptions<SourcesOptions> options, CancellationToken ct)
+    {
+        SourceResult r = await sources.TakeLeaseAsync(AgentClaims.AgentOf(user), workflowId, body.RunId, ct);
+        return r.Outcome switch
+        {
+            SourceOutcome.Ok => TypedResults.Ok(new SourceLeaseDocument
+            {
+                RunId = r.State!.LeaseRunId!,
+                LeaseSeconds = Math.Max(30, options.Value.LeaseSeconds),
+                ExpiresAt = r.State.LeaseUntil!.Value,
+                Cursor = r.State is { Fingerprint: { } f, Cursor: { } c } ? new SourceCursorDocument
+                {
+                    Fingerprint = f, Cursor = c, RunId = r.State.CursorRunId, SavedAt = r.State.SavedAt,
+                } : null,
+            }),
+            SourceOutcome.Conflict => TypedResults.Conflict(new ProblemDetails { Title = "busy", Detail = r.Error, Status = 409 }),
+            SourceOutcome.Forbidden => Forbidden(),
+            _ => TypedResults.BadRequest(new ProblemDetails { Title = "invalid", Detail = r.Error, Status = 400 }),
+        };
+    }
+
+    /// <summary>A run that stores no cursor (failed, cancelled) ends its lease, so the next read need not wait for it.</summary>
+    private static async Task<Results<NoContent, BadRequest<ProblemDetails>, StatusCodeHttpResult>> ReleaseSourceLease(
+        string workflowId, [FromQuery] string? runId, ClaimsPrincipal user, SourceCursors sources, CancellationToken ct)
+    {
+        SourceResult r = await sources.ReleaseAsync(AgentClaims.AgentOf(user), workflowId, runId, ct);
+        return r.Outcome switch
+        {
+            SourceOutcome.Ok => TypedResults.NoContent(),
+            SourceOutcome.Forbidden => Forbidden(),
+            _ => TypedResults.BadRequest(new ProblemDetails { Title = "invalid", Detail = r.Error, Status = 400 }),
+        };
+    }
+
+    /// <summary>A run that read the whole source stores its cursor once every row it sent is stored; that ends its lease.</summary>
+    private static async Task<Results<NoContent, Conflict<ProblemDetails>, BadRequest<ProblemDetails>, StatusCodeHttpResult>> SaveSourceCursor(
+        string workflowId, [FromBody] SourceCursorSave body, ClaimsPrincipal user, SourceCursors sources, CancellationToken ct)
+    {
+        SourceResult r = await sources.SaveAsync(AgentClaims.AgentOf(user), workflowId, body.RunId, body.Fingerprint, body.Cursor, body.Rows, ct);
+        return r.Outcome switch
+        {
+            SourceOutcome.Ok => TypedResults.NoContent(),
+            SourceOutcome.Conflict => TypedResults.Conflict(new ProblemDetails { Title = "rows not stored yet", Detail = r.Error, Status = 409 }),
+            SourceOutcome.LeaseLost => TypedResults.StatusCode(StatusCodes.Status412PreconditionFailed),
+            SourceOutcome.Forbidden => Forbidden(),
+            _ => TypedResults.BadRequest(new ProblemDetails { Title = "invalid", Detail = r.Error, Status = 400 }),
+        };
     }
 
     private static WorkflowConfigDocument ToDocument(ConfigDocument d) => new()

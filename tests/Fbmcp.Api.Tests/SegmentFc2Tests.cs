@@ -43,7 +43,7 @@ public sealed class SegmentFc2Tests
         Assert.False(SegmentData.TryPeekBounds(meta.Data, 3, out _, out _)); // Standard (has TagJson)
 
         // Full decode preserves all values cleanly.
-        SegmentData full = SegmentData.Decode(meta.Data, meta.RawLength, attrs);
+        SegmentData full = SegmentData.Decode(meta.Data, attrs);
         Assert.Equal(2, full.Count);
         Assert.True(full.IsNumericColumn(0));
         Assert.True(full.IsNumericColumn(1));
@@ -59,7 +59,7 @@ public sealed class SegmentFc2Tests
 
         // Projected decode: skip time, meta, raw, town, meta -> only read price & formatted_price numeric values!
         SegmentData proj = SegmentData.DecodeProjected(
-            meta.Data, meta.RawLength, attrs,
+            meta.Data, attrs,
             needTime: false, needMeta: false, needRaw: false, needAttrs: [0, 1], decodeTextForNumeric: false);
         Assert.False(proj.HasTime(0));
         Assert.Equal("", proj.RawString(0));
@@ -71,34 +71,5 @@ public sealed class SegmentFc2Tests
         Assert.Equal(900.0, v2);
         // Column 2 (town) was not projected -> behaves as null without touching its compressed bytes.
         Assert.Equal(SegmentFormat.TagNull, proj.AttrTag(2, 0));
-    }
-
-    [Fact]
-    public void Legacy_FBS1_payload_still_decodes_and_parses_numbers()
-    {
-        string[] attrs = ["val"];
-        var w = new ByteWriter(256);
-        w.Var(1); // n = 1
-        w.Byte(1); // hasTime bitmask = 1
-        w.Zig(1_700_000_000_000_000_000L); // ts[0]
-        w.Zig(10); // line[0]
-        w.Byte(0); // flags[0]
-        w.Var(5); // rawLen[0]
-        w.Bytes("hello"u8);
-        w.Var(SegmentFormat.TagString);
-        w.Str("42.5"u8);
-
-        byte[] compressed = Zstd.Compress(w.Span, 1);
-        Assert.False(SegmentData.TryPeekBounds(compressed, 0, out _, out _));
-
-        SegmentData d = SegmentData.DecodeProjected(
-            compressed, w.Length, attrs,
-            needTime: true, needMeta: true, needRaw: true, needAttrs: [0]);
-        Assert.Equal(1, d.Count);
-        Assert.True(d.HasTime(0));
-        Assert.Equal(10, d.Line(0));
-        Assert.Equal("hello", d.RawString(0));
-        Assert.True(d.TryGetDouble(0, 0, out double num));
-        Assert.Equal(42.5, num);
     }
 }

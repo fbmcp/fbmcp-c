@@ -24,7 +24,7 @@ dotnet run --project src/Fbmcp.Api
 | Document | For |
 |---|---|
 | `/openapi/agent.json` ([copy](docs/api/agent.openapi.json)) | fbmcp-w agents; follows [the contract](docs/api/agent-contract.yaml) |
-| `/openapi/ingest.json` ([copy](docs/api/ingest.openapi.json)) | Rows, summaries, categories, measures, rules and snapshots |
+| `/openapi/ingest.json` ([copy](docs/api/ingest.openapi.json)) | Rows, summaries, categories, measures, rules and run results |
 | `/openapi/operator.json` ([copy](docs/api/operator.openapi.json)) | The portal (`/api/v1/...`) |
 
 ## Documentation
@@ -34,6 +34,7 @@ dotnet run --project src/Fbmcp.Api
   [agent API](docs/features/agent-api.md),
   [configs](docs/features/configs.md),
   [datasets](docs/features/datasets.md),
+  [sources](docs/features/sources.md),
   [work and leases](docs/features/work-and-leases.md),
   [runs](docs/features/runs.md),
   [audit](docs/features/audit.md),

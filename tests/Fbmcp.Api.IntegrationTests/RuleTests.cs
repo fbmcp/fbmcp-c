@@ -246,7 +246,7 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         const string agent = "rules-d", workflow = "wf-rules";
         HttpClient a = await api.AgentClient(agent);
         JsonObject config = Helpers.Workflow(workflow);
-        config["schemaVersion"] = 3;
+        config["schemaVersion"] = 10;
         config["rules"] = JsonNode.Parse("""
             { "entries": [
               { "name": "pay", "kind": "sequence", "description": "A payment", "within": "5m",
@@ -322,7 +322,7 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         const string agent = "ov-rules", workflow = "wf-ov-rules";
         using HttpClient a = await api.AgentClient(agent);
         JsonObject config = Helpers.Workflow(workflow);
-        config["schemaVersion"] = 3;
+        config["schemaVersion"] = 10;
         config["rules"] = JsonNode.Parse("""
             { "entries": [ { "name": "pay", "kind": "sequence", "steps": [ { "name": "start", "filter": { "contains": "S" } }, { "name": "end", "filter": { "contains": "E" } } ] } ] }
             """);

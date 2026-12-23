@@ -27,7 +27,7 @@ public class PortalIngestTests
     {
         var workflow = JsonNode.Parse("""
             {
-              "schemaVersion": 5,
+              "schemaVersion": 10,
               "id": "atm",
               "extract": { "kind": "zip" },
               "parse": { "parser": "lines" },

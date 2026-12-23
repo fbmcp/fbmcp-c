@@ -8,12 +8,9 @@ using System.Text.Json.Nodes;
 
 namespace Fbmcp.Api.Core.Segments;
 
-/// <summary>
-/// A decompressed (or column-projected) segment supporting both legacy FBS1 frames and per-column FC2\0 containers.
-/// </summary>
+/// <summary>A decompressed (or column-projected) segment: a per-column FC2\0 container.</summary>
 internal sealed class SegmentData
 {
-    private readonly byte[]? _buf; // Legacy FBS1 contiguous buffer, or empty when FC2
     private readonly bool[]? _hasTime;
     private readonly long[]? _ts;
     private readonly long[]? _line;
@@ -36,11 +33,10 @@ internal sealed class SegmentData
     private readonly string[]?[] _dictStringsCache;
     private readonly ushort[]?[] _dictCodes;
 
-    private SegmentData(string[] attrs, byte[]? buf, int n)
+    private SegmentData(string[] attrs, int n)
     {
         Attrs = attrs;
         Count = n;
-        _buf = buf;
         _colKind = new byte[attrs.Length];
         _attrBuf = new byte[attrs.Length][];
         _attrTag = new byte[attrs.Length][];
@@ -56,7 +52,7 @@ internal sealed class SegmentData
 
     private SegmentData(
         string[] attrs, int n, bool[]? hasTime, long[]? ts, long[]? line, byte[]? flags,
-        byte[]? rawBuf, int[]? rawStart, int[]? rawLen) : this(attrs, null, n)
+        byte[]? rawBuf, int[]? rawStart, int[]? rawLen) : this(attrs, n)
     {
         _hasTime = hasTime;
         _ts = ts;
@@ -70,17 +66,16 @@ internal sealed class SegmentData
     public string[] Attrs { get; }
     public int Count { get; }
 
+    /// <summary>The segment's texts write decimals with a comma (header flag 2).</summary>
+    public bool DecimalComma { get; private init; }
+
     public bool HasTime(int i) => _hasTime is not null && _hasTime[i];
     public long Ts(int i) => _ts is not null ? _ts[i] : 0;
     public long Line(int i) => _line is not null ? _line[i] : 0;
     public byte Flags(int i) => _flags is not null ? _flags[i] : (byte)0;
 
-    public ReadOnlySpan<byte> Raw(int i)
-    {
-        if (_rawBuf is not null) return _rawBuf.AsSpan(_rawStart![i], _rawLen![i]);
-        if (_buf is not null && _rawStart is not null && _rawLen is not null) return _buf.AsSpan(_rawStart[i], _rawLen[i]);
-        return default;
-    }
+    public ReadOnlySpan<byte> Raw(int i) =>
+        _rawBuf is not null ? _rawBuf.AsSpan(_rawStart![i], _rawLen![i]) : default;
 
     public string RawString(int i) => Encoding.UTF8.GetString(Raw(i));
 
@@ -121,7 +116,7 @@ internal sealed class SegmentData
             value = 0;
             return false;
         }
-        return SegmentFormat.TryNumber(AttrBytes(a, i), out value);
+        return SegmentFormat.TryNumber(AttrBytes(a, i), DecimalComma, out value);
     }
 
     public byte AttrTag(int a, int i)
@@ -136,8 +131,7 @@ internal sealed class SegmentData
     {
         if (_attrTag[a] is not null)
         {
-            byte[] src = _attrBuf[a] ?? _buf!;
-            return src.AsSpan(_attrStart[a]![i], _attrLen[a]![i]);
+            return _attrBuf[a]!.AsSpan(_attrStart[a]![i], _attrLen[a]![i]);
         }
         if (_dictCodes[a] is { } codes)
         {
@@ -187,7 +181,7 @@ internal sealed class SegmentData
 
     /// <summary>
     /// Reads uncompressed min/max bounds for numeric FC2 column <paramref name="attrIndex"/> without decompressing any bytes.
-    /// Returns false for legacy FBS1 segments or non-numeric columns.
+    /// Returns false for a non-numeric column.
     /// </summary>
     public static bool TryPeekBounds(ReadOnlySpan<byte> data, int attrIndex, out double min, out double max)
     {
@@ -230,29 +224,20 @@ internal sealed class SegmentData
         }
     }
 
-    public static SegmentData Decode(ReadOnlySpan<byte> compressed, int rawLength, string[] attrs)
+    public static SegmentData Decode(ReadOnlySpan<byte> compressed, string[] attrs)
     {
-        if (compressed.Length >= 4 && compressed[..4].SequenceEqual(SegmentFormat.Fc2Magic))
-        {
-            Span<int> all = attrs.Length <= 64 ? stackalloc int[attrs.Length] : new int[attrs.Length];
-            for (int a = 0; a < attrs.Length; a++) all[a] = a;
-            return DecodeFc2(compressed, attrs, needTime: true, needMeta: true, needRaw: true, all, decodeTextForNumeric: true);
-        }
-        return DecodeLegacy(compressed, rawLength, attrs);
+        Span<int> all = attrs.Length <= 64 ? stackalloc int[attrs.Length] : new int[attrs.Length];
+        for (int a = 0; a < attrs.Length; a++) all[a] = a;
+        return DecodeProjected(compressed, attrs, needTime: true, needMeta: true, needRaw: true, all);
     }
 
-    /// <summary>
-    /// Decodes ONLY the requested sections of an FC2\0 segment (falls back to full decode for legacy FBS1).
-    /// </summary>
+    /// <summary>Decodes ONLY the requested sections of an FC2\0 segment.</summary>
     public static SegmentData DecodeProjected(
-        ReadOnlySpan<byte> compressed, int rawLength, string[] attrs,
+        ReadOnlySpan<byte> compressed, string[] attrs,
         bool needTime, bool needMeta, bool needRaw, ReadOnlySpan<int> needAttrs, bool decodeTextForNumeric = true)
     {
-        if (compressed.Length >= 4 && compressed[..4].SequenceEqual(SegmentFormat.Fc2Magic))
-        {
-            return DecodeFc2(compressed, attrs, needTime, needMeta, needRaw, needAttrs, decodeTextForNumeric);
-        }
-        return DecodeLegacy(compressed, rawLength, attrs);
+        if (compressed.Length < 4 || !compressed[..4].SequenceEqual(SegmentFormat.Fc2Magic)) throw ByteReader.Bad();
+        return DecodeFc2(compressed, attrs, needTime, needMeta, needRaw, needAttrs, decodeTextForNumeric);
     }
 
     private readonly record struct SectionDesc(byte Kind, uint Offset, uint CompLen, uint RawLen);
@@ -366,7 +351,7 @@ internal sealed class SegmentData
             if (at != rawBuf.Length) throw ByteReader.Bad();
         }
 
-        var d = new SegmentData(attrs, n, hasTime, ts, line, flags, rawBuf, rawStart, rawLen);
+        var d = new SegmentData(attrs, n, hasTime, ts, line, flags, rawBuf, rawStart, rawLen) { DecimalComma = (hdrFlags & 2) != 0 };
         Span<bool> decoded = attrCount <= 64 ? stackalloc bool[attrCount] : new bool[attrCount];
 
         for (int idx = 0; idx < needAttrs.Length; idx++)
@@ -475,85 +460,6 @@ internal sealed class SegmentData
         }
     }
 
-    private static SegmentData DecodeLegacy(ReadOnlySpan<byte> compressed, int rawLength, string[] attrs)
-    {
-        byte[] buf = new byte[rawLength];
-        Zstd.Decompress(compressed, buf);
-        var r = new ByteReader(buf);
-        int n = r.Int(SegmentFormat.MaxRows);
-        var d = new SegmentData(attrs, buf, n);
-        bool[] hasTime = new bool[n];
-        long[] tsArr = new long[n];
-        long[] lineArr = new long[n];
-        byte[] flagsArr = new byte[n];
-        int[] rawStartArr = new int[n];
-        int[] rawLenArr = new int[n];
 
-        // Use Reflection/readonly backing? No, let's decode via private factory helper.
-        ReadOnlySpan<byte> bits = r.Take((n + 7) / 8);
-        for (int i = 0; i < n; i++) hasTime[i] = (bits[i >> 3] & (1 << (i & 7))) != 0;
-        long ts = 0;
-        for (int i = 0; i < n; i++)
-        {
-            if (!hasTime[i]) continue;
-            ts += r.Zig();
-            tsArr[i] = ts;
-        }
-        long line = 0;
-        for (int i = 0; i < n; i++)
-        {
-            line += r.Zig();
-            lineArr[i] = line;
-        }
-        r.Take(n).CopyTo(flagsArr);
-        for (int i = 0; i < n; i++) rawLenArr[i] = r.Int(rawLength);
-        int at = r.Position;
-        for (int i = 0; i < n; i++)
-        {
-            rawStartArr[i] = at;
-            at += rawLenArr[i];
-        }
-        if (at > rawLength) throw ByteReader.Bad();
-        r.Position = at;
-
-        var legacy = new SegmentData(attrs, buf, n, hasTime, tsArr, lineArr, flagsArr, rawStartArr, rawLenArr);
-        for (int a = 0; a < attrs.Length; a++)
-        {
-            byte[] tags = legacy._attrTag[a] = new byte[n];
-            int[] starts = legacy._attrStart[a] = new int[n];
-            int[] lens = legacy._attrLen[a] = new int[n];
-            for (int i = 0; i < n; i++)
-            {
-                byte tag = (byte)r.Int(SegmentFormat.TagJson);
-                if (tag == SegmentFormat.TagSlice)
-                {
-                    int off = r.Int(rawLenArr[i]);
-                    int len = r.Int(rawLenArr[i] - off);
-                    tags[i] = SegmentFormat.TagString;
-                    starts[i] = rawStartArr[i] + off;
-                    lens[i] = len;
-                }
-                else
-                {
-                    tags[i] = tag;
-                    if (tag != SegmentFormat.TagNull) (starts[i], lens[i]) = r.StrRange();
-                }
-            }
-        }
-        if (!r.End) throw ByteReader.Bad();
-        return legacy;
-    }
-
-    private SegmentData(
-        string[] attrs, byte[] buf, int n, bool[] hasTime, long[] ts, long[] line, byte[] flags,
-        int[] rawStart, int[] rawLen) : this(attrs, buf, n)
-    {
-        _hasTime = hasTime;
-        _ts = ts;
-        _line = line;
-        _flags = flags;
-        _rawStart = rawStart;
-        _rawLen = rawLen;
-    }
 }
 

@@ -24,7 +24,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<RunCategory> RunCategories => Set<RunCategory>();
     public DbSet<RunMeasure> RunMeasures => Set<RunMeasure>();
     public DbSet<RunSubjectDim> RunSubjectDims => Set<RunSubjectDim>();
-    public DbSet<SnapshotDigest> SnapshotDigests => Set<SnapshotDigest>();
     public DbSet<RunRuleSummary> RunRuleSummaries => Set<RunRuleSummary>();
     public DbSet<IngestRequest> IngestRequests => Set<IngestRequest>();
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
@@ -38,6 +37,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<WorkflowGroupList> WorkflowGroups => Set<WorkflowGroupList>();
     public DbSet<SavedFilterList> SavedFilters => Set<SavedFilterList>();
     public DbSet<DetectionSettingsRow> DetectionSettings => Set<DetectionSettingsRow>();
+    public DbSet<SourceCursor> SourceCursors => Set<SourceCursor>();
     public DbSet<AssistantPrompt> AssistantPrompts => Set<AssistantPrompt>();
     public DbSet<AssistantFeedback> AssistantFeedback => Set<AssistantFeedback>();
     public DbSet<ReportDocument> ReportDocuments => Set<ReportDocument>();
@@ -136,8 +136,8 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.ConfigHash).HasMaxLength(128);
             e.Property(x => x.Status).HasMaxLength(32);
             e.Property(x => x.Result).HasColumnType("jsonb");
-            e.Property(x => x.Snapshot).HasMaxLength(16);
-            e.HasIndex(x => new { x.WorkflowId, x.Snapshot }).HasFilter("snapshot IS NOT NULL");
+            e.Property(x => x.Dedupe).HasMaxLength(16);
+            e.HasIndex(x => new { x.WorkflowId, x.Dedupe }).HasFilter("dedupe IS NOT NULL");
             e.HasOne<WorkItem>().WithMany().HasForeignKey(x => x.WorkId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Agent>().WithMany().HasForeignKey(x => x.AgentId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.WorkId);
@@ -202,17 +202,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.Workflow, x.Dimension, x.Subject });
             e.HasIndex(x => x.ReceivedAt);
-        });
-
-        modelBuilder.Entity<SnapshotDigest>(e =>
-        {
-            e.ToTable("snapshot_digests");
-            e.HasKey(x => new { x.Workflow, x.Dimension, x.Value, x.Measure });
-            e.Property(x => x.Workflow).HasMaxLength(64);
-            e.Property(x => x.Dimension).HasMaxLength(128);
-            e.Property(x => x.Value).HasMaxLength(512);
-            e.Property(x => x.Measure).HasMaxLength(128);
-            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
         });
 
         modelBuilder.Entity<RunCategory>(e =>
@@ -372,6 +361,18 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.OwnerId).HasMaxLength(64);
             e.Property(x => x.Filters).HasColumnType("jsonb");
             e.Property(x => x.Version).IsConcurrencyToken();
+        });
+
+        modelBuilder.Entity<SourceCursor>(e =>
+        {
+            e.ToTable("source_cursors");
+            e.HasKey(x => x.WorkflowId);
+            e.Property(x => x.WorkflowId).HasMaxLength(64);
+            e.Property(x => x.Fingerprint).HasMaxLength(64);
+            e.Property(x => x.CursorRunId).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.CursorAgentId).HasMaxLength(128);
+            e.Property(x => x.LeaseAgentId).HasMaxLength(128);
+            e.Property(x => x.LeaseRunId).HasMaxLength(26).IsFixedLength();
         });
 
         modelBuilder.Entity<DetectionSettingsRow>(e =>

@@ -733,6 +733,15 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("cycle_id");
 
+                    b.Property<string>("Dedupe")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("dedupe");
+
+                    b.Property<DateTimeOffset?>("DedupeAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("dedupe_at");
+
                     b.Property<DateTimeOffset?>("FinishedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("finished_at");
@@ -766,15 +775,6 @@ namespace Fbmcp.Api.Data.Migrations
                     b.Property<long>("RowCount")
                         .HasColumnType("bigint")
                         .HasColumnName("row_count");
-
-                    b.Property<string>("Snapshot")
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("snapshot");
-
-                    b.Property<DateTimeOffset?>("SnapshotAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("snapshot_at");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -815,9 +815,9 @@ namespace Fbmcp.Api.Data.Migrations
                         .IsDescending(false, true)
                         .HasDatabaseName("ix_runs_workflow_id_created_at");
 
-                    b.HasIndex("WorkflowId", "Snapshot")
-                        .HasDatabaseName("ix_runs_workflow_id_snapshot")
-                        .HasFilter("snapshot IS NOT NULL");
+                    b.HasIndex("WorkflowId", "Dedupe")
+                        .HasDatabaseName("ix_runs_workflow_id_dedupe")
+                        .HasFilter("dedupe IS NOT NULL");
 
                     b.ToTable("runs");
                 });
@@ -1296,51 +1296,56 @@ namespace Fbmcp.Api.Data.Migrations
                     b.ToTable("saved_filters", (string)null);
                 });
 
-            modelBuilder.Entity("Fbmcp.Api.Data.SnapshotDigest", b =>
+            modelBuilder.Entity("Fbmcp.Api.Data.SourceCursor", b =>
                 {
-                    b.Property<string>("Workflow")
+                    b.Property<string>("WorkflowId")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)")
-                        .HasColumnName("workflow");
+                        .HasColumnName("workflow_id");
 
-                    b.Property<string>("Dimension")
+                    b.Property<string>("Cursor")
+                        .HasColumnType("text")
+                        .HasColumnName("cursor");
+
+                    b.Property<string>("CursorAgentId")
                         .HasMaxLength(128)
                         .HasColumnType("character varying(128)")
-                        .HasColumnName("dimension");
+                        .HasColumnName("cursor_agent_id");
 
-                    b.Property<string>("Value")
-                        .HasMaxLength(512)
-                        .HasColumnType("character varying(512)")
-                        .HasColumnName("value");
-
-                    b.Property<string>("Measure")
-                        .HasMaxLength(128)
-                        .HasColumnType("character varying(128)")
-                        .HasColumnName("measure");
-
-                    b.Property<long>("N")
-                        .HasColumnType("bigint")
-                        .HasColumnName("n");
-
-                    b.Property<DateTimeOffset>("RunAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("run_at");
-
-                    b.Property<string>("RunId")
-                        .IsRequired()
+                    b.Property<string>("CursorRunId")
                         .HasMaxLength(26)
                         .HasColumnType("character(26)")
-                        .HasColumnName("run_id")
+                        .HasColumnName("cursor_run_id")
                         .IsFixedLength();
 
-                    b.Property<double>("Sum")
-                        .HasColumnType("double precision")
-                        .HasColumnName("sum");
+                    b.Property<string>("Fingerprint")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("fingerprint");
 
-                    b.HasKey("Workflow", "Dimension", "Value", "Measure")
-                        .HasName("pk_snapshot_digests");
+                    b.Property<string>("LeaseAgentId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("lease_agent_id");
 
-                    b.ToTable("snapshot_digests", (string)null);
+                    b.Property<string>("LeaseRunId")
+                        .HasMaxLength(26)
+                        .HasColumnType("character(26)")
+                        .HasColumnName("lease_run_id")
+                        .IsFixedLength();
+
+                    b.Property<DateTimeOffset?>("LeaseUntil")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lease_until");
+
+                    b.Property<DateTimeOffset?>("SavedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("saved_at");
+
+                    b.HasKey("WorkflowId")
+                        .HasName("pk_source_cursors");
+
+                    b.ToTable("source_cursors", (string)null);
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.StoredLicense", b =>

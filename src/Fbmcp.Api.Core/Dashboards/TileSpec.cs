@@ -68,8 +68,11 @@ internal enum TileKind
     /// <summary>How the values of one measure spread, over every row or one dimension value. No range: every row.</summary>
     [JsonStringEnumMemberName("measureSpread")] MeasureSpread,
 
-    /// <summary>An arbitrary multi-dimensional analytical query (COUNT/SUM/AVG/MIN/MAX/P10/P50/P90/FIRST/LAST) with filters and 0-2 groupBy dimensions.</summary>
+    /// <summary>An arbitrary multi-dimensional analytical query (COUNT/SUM/AVG/MIN/MAX/P10/P50/P90/FIRST/LAST/RATIO) with filters and 0-2 groupBy dimensions.</summary>
     [JsonStringEnumMemberName("query")] Query,
+
+    /// <summary>Booking pace / pickup: compares current on-the-books totals against an earlier snapshot (GET /api/v1/measures/asof).</summary>
+    [JsonStringEnumMemberName("pace")] Pace,
 }
 
 /// <summary>
@@ -124,6 +127,9 @@ internal enum TileCompare
 {
     /// <summary>The range of the same length just before.</summary>
     [JsonStringEnumMemberName("previousPeriod")] PreviousPeriod,
+
+    /// <summary>The exact same calendar period one year earlier (YoY / STLY).</summary>
+    [JsonStringEnumMemberName("samePeriodLastYear")] SamePeriodLastYear,
 }
 
 /// <summary>
@@ -140,6 +146,7 @@ internal enum TileAgg
     [JsonStringEnumMemberName("sum")] Sum,
     [JsonStringEnumMemberName("median")] Median,
     [JsonStringEnumMemberName("p90")] P90,
+    [JsonStringEnumMemberName("ratio")] Ratio,
 }
 
 internal sealed record TileFilterSpec
@@ -264,6 +271,12 @@ internal sealed record TileSpec
     /// <summary>For query tiles: 0-2 dimensions to group by (field names, <c>@source</c>, or <c>@time</c>).</summary>
     public IReadOnlyList<string>? GroupBy { get; init; }
 
+    /// <summary>Denominator field for query tiles with agg: ratio (computes sum(measure) / sum(denominator)).</summary>
+    public string? Denominator { get; init; }
+
+    /// <summary>Lookback window in days (1-366, default 30) for pace tiles.</summary>
+    public int? LookbackDays { get; init; }
+
     /// <summary>
     /// For attention and workflows tiles: the thresholds this tile uses instead of each workflow's own, by the same names
     /// (a workflows tile only takes eventsRatio and eventsMinExtra). Empty: each workflow's own.
@@ -276,6 +289,7 @@ internal static partial class TileSpecs
 {
     public const int MaxLimit = 20;
     public const int MaxDays = 366;
+    public const int MaxFixedDays = 1826;
     private static readonly string[] EventThresholds = ["eventsRatio", "eventsMinExtra"];
 
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web)
@@ -344,7 +358,7 @@ internal static partial class TileSpecs
             if (hasRange || hasFixed) Error("range", $"{Name(s.Kind)} tiles have no range; leave range, from and to out");
         }
         else if (hasRange && hasFixed) Error("range", "give range, or from and to, not both");
-        else if (!hasRange && !hasFixed && (IsMeasureKind(s.Kind) || s.Kind == TileKind.Query)) { } // Every row, with or without a time.
+        else if (!hasRange && !hasFixed && (IsMeasureKind(s.Kind) || s.Kind is TileKind.Query or TileKind.Pace)) { } // Every row, with or without a time.
         else if (!hasRange && !hasFixed) Error("range", "required: today, yesterday, last_week, last_Nd or last_Nh; or give from and to");
         else if (hasRange && RangeError(s.Range!) is { } rangeError) Error("range", rangeError);
         else if (hasFixed)
@@ -352,7 +366,7 @@ internal static partial class TileSpecs
             if (s.From is null) Error("from", "required with to");
             else if (s.To is null) Error("to", "required with from");
             else if (s.To <= s.From) Error("to", "must be after from");
-            else if (s.To - s.From > TimeSpan.FromDays(MaxDays)) Error("to", $"the range may be at most {MaxDays} days");
+            else if (s.To - s.From > TimeSpan.FromDays(MaxFixedDays)) Error("to", $"the range may be at most {MaxFixedDays} days");
         }
 
         bool categoryKind = s.Kind is TileKind.Categories or TileKind.CategoryTrend;
@@ -362,12 +376,30 @@ internal static partial class TileSpecs
         if (s.Terminal is not null && categoryKind) Error("terminal", "categories have no terminal filter; leave it out");
         bool measureKind = IsMeasureKind(s.Kind);
         bool queryKind = s.Kind == TileKind.Query;
-        bool analyticsKind = measureKind || queryKind;
+        bool paceKind = s.Kind == TileKind.Pace;
+        bool analyticsKind = measureKind || queryKind || paceKind;
         if (s.Agg is not null && s.Kind is not (TileKind.Attribute or TileKind.Measures or TileKind.Query))
             Error("agg", "only for attribute, measures and query");
         if (s.Kind == TileKind.Attribute && s.Agg is not (null or TileAgg.Avg or TileAgg.Sum or TileAgg.Min or TileAgg.Max or TileAgg.Last))
             Error("agg", "for attribute: one of avg, sum, min, max, last");
-        if (s.Kind == TileKind.Measures && s.Agg == TileAgg.Last) Error("agg", "for measures: one of n, sum, avg, min, max, median, p90");
+        if (s.Kind == TileKind.Measures && s.Agg is TileAgg.Last or TileAgg.Ratio) Error("agg", "for measures: one of n, sum, avg, min, max, median, p90");
+        if (s.Denominator is not null)
+        {
+            if (s.Kind != TileKind.Query || s.Agg != TileAgg.Ratio)
+                Error("denominator", "only for query tiles with agg ratio");
+            else if (!AttrName().IsMatch(s.Denominator))
+                Error("denominator", "1-128 characters: a field name");
+        }
+        else if (s.Kind == TileKind.Query && s.Agg == TileAgg.Ratio)
+        {
+            Error("denominator", "required with agg ratio");
+        }
+        if (s.LookbackDays is not null)
+        {
+            if (!paceKind) Error("lookbackDays", "only for pace tiles");
+            else if (s.LookbackDays is < 1 or > 366) Error("lookbackDays", "1-366 days");
+        }
+        if (paceKind && string.IsNullOrEmpty(s.Workflow)) Error("workflow", "required for pace tiles");
         if (s.Kind is TileKind.Measures or TileKind.Query && string.IsNullOrEmpty(s.Measure) && s.Agg is not (null or TileAgg.N))
             Error("agg", "without a measure the tile counts rows: leave agg out, or give n");
         if (!analyticsKind)
@@ -560,6 +592,7 @@ internal static partial class TileSpecs
                 TileKind.Timeline or TileKind.Attention or TileKind.Runs => s.Limit ?? 8,
                 _ => null,
             },
+            LookbackDays = s.Kind == TileKind.Pace ? s.LookbackDays ?? 30 : null,
         };
     }
 
@@ -569,7 +602,7 @@ internal static partial class TileSpecs
     /// <summary>Kinds whose category, number or rule belongs to one workflow's config: they take one workflow, never several.</summary>
     public static bool OneWorkflowOnly(TileKind kind) =>
         kind is TileKind.Categories or TileKind.CategoryTrend or TileKind.Attribute or TileKind.RuleOutcomes or TileKind.RuleDurations
-            or TileKind.Measures or TileKind.MeasureSpread;
+            or TileKind.Measures or TileKind.MeasureSpread or TileKind.Pace;
 
     /// <summary>Kinds that read a dataset's measures: one workflow, an optional range (none: every row).</summary>
     public static bool IsMeasureKind(TileKind kind) => kind is TileKind.Measures or TileKind.MeasureSpread;
@@ -612,6 +645,7 @@ internal static partial class TileSpecs
         // One spread: value bands, or its percentiles as a table.
         TileKind.MeasureSpread => [TileChart.Histogram, TileChart.Table],
         TileKind.Query => [TileChart.Number, TileChart.Bar, TileChart.Line, TileChart.Area, TileChart.Pie, TileChart.Donut, TileChart.Spread, TileChart.Histogram, TileChart.Heatmap, TileChart.Table],
+        TileKind.Pace => [TileChart.Line, TileChart.Area, TileChart.Bar, TileChart.Table],
         TileKind.Attention or TileKind.Runs or TileKind.Agents or TileKind.Note => [],
         _ => [TileChart.Bar, TileChart.Pie, TileChart.Donut, TileChart.Histogram, TileChart.Table],
     };
@@ -644,10 +678,10 @@ internal static partial class TileSpecs
         _ when e.Message.Contains("could not be mapped", StringComparison.Ordinal) => "unknown field; leave it out",
         _ when e.Message.Contains("missing required properties", StringComparison.Ordinal) => "kind and title are required",
         "" => "not a tile spec: " + e.Message,
-        "kind" => "one of total, timeline, terminals, categories, categoryTrend, attribute, ruleOutcomes, ruleDurations, workflows, measures, measureSpread, query, attention, runs, agents, note",
+        "kind" => "one of total, timeline, terminals, categories, categoryTrend, attribute, ruleOutcomes, ruleDurations, workflows, measures, measureSpread, query, pace, attention, runs, agents, note",
         "by" => "one of terminal, workflow, archive, file",
-        "compare" => "previousPeriod",
-        "agg" => "one of avg, sum, min, max, last (attribute); n, sum, avg, min, max, median, p90 (measures/query)",
+        "compare" => "previousPeriod or samePeriodLastYear",
+        "agg" => "one of avg, sum, min, max, last (attribute); n, sum, avg, min, max, median, p90 (measures/query); ratio (query)",
         "chart" => "one of number, bar, line, area, pie, donut, histogram, heatmap, table",
         "from" or "to" => "an ISO 8601 time, for example 2026-11-30T00:00:00Z",
         "limit" => "a whole number",

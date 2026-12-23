@@ -1,14 +1,14 @@
 # Datasets: shape, field roles and personal fields
 
-A workflow config may carry a `dataset` section (needs `schemaVersion` 4). It tells readers what the rows are. fbmcp-c stores it with the config, returns it on every workflow, and uses it to mask fields with the `personal` role.
+A workflow config may carry a `dataset` section. It tells readers what the rows are. fbmcp-c stores it with the config, returns it on every workflow, and uses it to mask fields with the `personal` role.
 
 ## The section
 
 | Key | Meaning |
 |---|---|
 | `shape` | `events` (default), `records` (one row per thing, no time axis) or `measurements` (values read at a time) |
-| `mode` | `append` (default: every run adds its rows) or `snapshot` (every successful run is the whole dataset) |
-| `key` | The attribute that names one thing; its role must be `id` |
+| `dedupe` | `true`: a row read again is stored once |
+| `key` | The field, or list of fields, that names one thing; `@source` is the terminal, `@time` the row's time |
 | `fields` | Attribute name to role: `id`, `dimension`, `measure`, `time`, `text` or `personal` |
 | `source.label` | What the portal calls a source instead of "Terminal", 1-32 characters |
 
@@ -27,27 +27,48 @@ lists only that domain's workflows (an unknown preset is 400). fbmcp-query uses 
   or `pnl` is hotels; a subject, `records` or `measurements` is schools; everything else is monitoring.
 - **Plain events** (no `dataset` section) are monitoring.
 
-## Snapshots
+## Rows read again: `dedupe`
 
-With `mode: snapshot`, the newest successful run is the workflow's data. The agent ends every run of a snapshot workflow with `POST /ingest/snapshots`. The token must be the run's own agent, and the latest config must say `mode: snapshot`; otherwise 403 or 400.
+Exports often repeat rows: a daily bookings file lists every open booking again. With `dedupe: true` fbmcp-c stores each row once, and with `key` it keeps the newest version of each thing and the older ones as history.
 
-| `outcome` | What fbmcp-c does |
-|---|---|
-| `commit` | Checks that the run stored `rows` match rows; 409 if not. Then deletes the data of every older run and marks them `superseded`; this run becomes `committed`. A repeat changes nothing. |
-| `abort` | Deletes this run's data and marks it `aborted`. The last committed snapshot stays. A committed run cannot be aborted (400). |
+```mermaid
+flowchart LR
+  A[Agent sends rows] --> S[(row_segments)]
+  R[Run ends] --> E{Failed or cancelled?}
+  E -- yes --> X[Dropped: its data is deleted]
+  E -- no --> P[Pending]
+  P --> J[Dedupe job]
+  J --> S
+  J --> H[(row_history: replaced versions)]
+  J --> K[(row_keys: key to day)]
+  J --> T[Totals rebuilt from the kept rows]
+  T --> D[Done]
+```
 
-- **The data of a run** is its rows, rollups, summaries, categories, measures and rule data. The run record, its events and its ingest records stay, so the Runs page keeps the history.
-- **Older and newer** go by run id: ULIDs sort by when the run started. An older run that commits after a newer one is marked `superseded`. Newer runs still in progress are never touched.
-- **One change at a time.** Commits and aborts of one workflow take an advisory lock.
-- **While a run is in progress**, its rows show next to the last snapshot, until it commits or aborts.
-- **A run that never ends** has its data deleted by maintenance as `aborted`, once it is older than `Retention:SnapshotStaleHours` (24; 0 never) and the workflow has a committed snapshot ([retention.md](retention.md)).
-- **Readers need nothing special.** `GET /api/v1/workflows` gives each snapshot workflow's `snapshot`: the committed `runId`, when (`at`) and its `rows`.
+### When a run ends
 
-A snapshot replaces the whole workflow, not one source. History is not kept, except a digest of the replaced export:
+- **Failed or cancelled** (from `/ingest/runs` or a work result): the run is `dropped` and its data deleted. Rows that arrive for it later are deleted too.
+- **Any other status**: the run is `pending`. The dedupe job (`Dedupe:IntervalSeconds`, 5) handles pending runs one workflow at a time, under an advisory lock, oldest run first, and marks them `done`.
+- **Late rows** for a pending or done run reopen it to `pending`, so they are deduped too.
 
-- **The digest.** At a commit, before older data is deleted, fbmcp-c keeps per dimension value and measure its rows and their sum, over every day, plus the row count. The earlier digest is replaced.
-- **What it is for.** `GET /api/v1/measures/changes` compares the current export with it ([measures.md](measures.md)).
-- **Retention.** Digests follow `Retention:SummariesDays`.
+### Which rows are kept
+
+- **The same row.** Two rows are the same when their terminal, time and stored attributes are equal. Line, file, archive, raw text, and values taken from file, archive, path or sheet names are not compared.
+- **Without `key`**, a repeat of a stored row is dropped.
+- **With `key`**, the rows one run read for a key are one version: every night of a booking, every line of an order. A version with the same rows as the key's current one is dropped. Any other replaces it as a whole, and the old rows move to `row_history`, with the run that replaced them and when. The same row twice in one read is stored once.
+- **Order.** Rows are compared by run id (ULIDs sort by start time), then by segment.
+- **Rules.** Each case is keyed by its rule and its first line. A case read again is dropped. A case that finished since replaces its open version. File and line columns are not compared.
+
+### Totals
+
+For these workflows fbmcp-c ignores the totals the agent sends. The job rewrites the affected days of each run and rebuilds from the kept rows: rollups, summaries (groups `attrs.X` included), categories, measures, rule summaries and minute stats, subject dimensions, and the run's `rowCount`.
+
+### Readers
+
+- `GET /api/v1/workflows` gives each dedupe workflow's `dedupe`: the last done run (`runId`), when (`at`), and the rows stored now.
+- A run's `dedupe` is `pending`, `done` or `dropped`.
+- `GET /api/v1/measures/changes` compares totals before and after the last read; `GET /api/v1/measures/asof` reads them as they stood at an earlier time ([measures.md](measures.md)).
+- Retention deletes `row_history` and `row_keys` with the days and runs they belong to ([retention.md](retention.md)).
 
 ## Masking personal fields
 

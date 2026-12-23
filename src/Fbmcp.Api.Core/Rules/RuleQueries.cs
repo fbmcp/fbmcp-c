@@ -20,7 +20,23 @@ internal sealed record RuleStepInfo(string Name, string Mode);
 /// </summary>
 internal sealed record RuleInfo(
     string Workflow, string Name, string? Kind, string? Description, string? Within,
-    IReadOnlyList<RuleStepInfo> Steps, bool InConfig, bool HasResults);
+    IReadOnlyList<RuleStepInfo> Steps, bool InConfig, bool HasResults)
+{
+    public RuleDisplay Display { get; init; } = RuleDisplay.Default(Name);
+
+    /// <summary>Set for a condition rule, which fbmcp-c evaluates on the stored rows; null for an event rule.</summary>
+    public ConditionSpec? Condition { get; init; }
+
+    /// <summary>The columns an event rule copies from its lines, and the attribute each comes from.</summary>
+    public IReadOnlyList<RuleCaptureInfo> Captures { get; init; } = [];
+
+    /// <summary>The rule as configured, as JSON.</summary>
+    public string Config { get; init; } = "";
+
+    public bool WritesRows { get; init; } = true;
+}
+
+internal sealed record RuleCaptureInfo(string Name, string Attr);
 
 /// <summary>Filters for rule totals and charts. Times are event times (the instances' first step).</summary>
 internal sealed record RuleFilter(
@@ -35,7 +51,17 @@ internal sealed record RuleDurations(long Count, long? Min, double? Avg, long? M
 /// <summary>Rule instances of one group (rule, and day, terminal and outcome when split by them).</summary>
 internal sealed record RuleTotal(
     string Rule, DateOnly? Day, string? Terminal, string? Outcome, long Count, int Runs, RuleDurations Durations,
-    DateTimeOffset? FirstTs, DateTimeOffset? LastTs, string? Workflow = null);
+    DateTimeOffset? FirstTs, DateTimeOffset? LastTs, string? Workflow = null)
+{
+    /// <summary>What the rule's display says of the outcome; null when it was not looked up.</summary>
+    public bool? Bad { get; init; }
+
+    /// <summary>Whether these cases are a problem: the rule's own wording decides, else failed and timeout.</summary>
+    public bool IsBad => Bad ?? Outcome is RuleOutcomes.Failed or RuleOutcomes.Timeout;
+
+    /// <summary>How long the cases with a known length lasted together.</summary>
+    public long TotalMs => (long)((Durations.Avg ?? 0) * Durations.Count);
+}
 
 /// <summary>Duration statistics per time bucket; bucket <c>i</c> covers [Start + i × BucketSeconds, …).</summary>
 internal sealed record RuleDurationSeries(DateTimeOffset Start, long BucketSeconds, int Buckets, IReadOnlyList<RuleDurations> Points);
@@ -53,7 +79,7 @@ internal enum RuleSplit
 /// summaries; charts read <c>rule_rollup_1m</c>, so their buckets are whole minutes. Percentiles come from the merged
 /// duration sketches: they are within 1% and kept inside the exact minimum and maximum.
 /// </summary>
-internal sealed class RuleQueries(FbmcpDbContext db)
+internal sealed class RuleQueries(FbmcpDbContext db, ConditionCases conditions)
 {
     public const int MaxBuckets = 2000;
     public const int MaxSeries = 20;
@@ -79,7 +105,8 @@ internal sealed class RuleQueries(FbmcpDbContext db)
         {
             foreach (RuleInfo info in FromConfig(rev.WorkflowId, rev.Config))
             {
-                list.Add(info with { HasResults = results.Remove((info.Workflow, info.Name)) });
+                bool found = results.Remove((info.Workflow, info.Name));
+                list.Add(info with { HasResults = found || info.Condition is not null });
             }
         }
         list.AddRange(results.OrderBy(r => r.Rule, StringComparer.Ordinal)
@@ -100,6 +127,16 @@ internal sealed class RuleQueries(FbmcpDbContext db)
         {
             yield break;
         }
+        foreach (JsonNode? c in root?["rules"]?["conditions"] as JsonArray ?? [])
+        {
+            if (ConditionSpec.Read(c) is not { } spec) continue;
+            string? about = Text(c!["description"]);
+            yield return new RuleInfo(workflow, spec.Name, "condition", about, null, [], InConfig: true, HasResults: true)
+            {
+                Condition = spec, Config = c.ToJsonString(),
+                Display = RuleDisplay.Read(c["display"], spec.Name, about, isCondition: true, spec.By),
+            };
+        }
         if (root?["rules"]?["entries"] is not JsonArray entries) yield break;
         foreach (JsonNode? e in entries)
         {
@@ -115,8 +152,69 @@ internal sealed class RuleQueries(FbmcpDbContext db)
                 }
             }
             yield return new RuleInfo(workflow, name, Text(o["kind"]) ?? "sequence", Text(o["description"]), Text(o["within"]),
-                steps, InConfig: true, HasResults: false);
+                steps, InConfig: true, HasResults: false)
+            {
+                Display = RuleDisplay.Read(o["display"], name, Text(o["description"]), isCondition: false, null, Text(o["kind"]) ?? "sequence"),
+                Captures = [.. (o["capture"] as JsonArray ?? []).OfType<JsonObject>().Select(c => new RuleCaptureInfo(
+                    Text(c["as"]) is { Length: > 0 } a2 ? a2 : Text(c["step"]) + "_" + Text(c["attr"]), Text(c["attr"]) ?? ""))],
+                Config = o.ToJsonString(),
+                WritesRows = !(o["rows"] is JsonValue rows && rows.TryGetValue(out bool on) && !on),
+            };
         }
+    }
+
+    /// <summary>One rule of a workflow, or null when it is not configured and has no results.</summary>
+    public async Task<RuleInfo?> FindAsync(string workflow, string rule, CancellationToken ct) =>
+        (await ListAsync(workflow, ct)).FirstOrDefault(r => r.Workflow == workflow && r.Name == rule);
+
+    /// <summary>The configured rules by workflow and name, read once per request.</summary>
+    private async Task<Dictionary<(string Workflow, string Name), RuleInfo>> ConfiguredAsync(CancellationToken ct) =>
+        _configured ??= (await db.WorkflowRevisions.AsNoTracking()
+            .Join(db.Workflows.AsNoTracking(), r => new { Id = r.WorkflowId, Rev = r.Revision }, w => new { w.Id, Rev = w.LatestRevision }, (r, w) => r)
+            .ToListAsync(ct))
+            .SelectMany(r => FromConfig(r.WorkflowId, r.Config))
+            .GroupBy(r => (r.Workflow, r.Name)).ToDictionary(g => g.Key, g => g.First());
+
+    private Dictionary<(string Workflow, string Name), RuleInfo>? _configured;
+
+    /// <summary>
+    /// Condition rules in the shape of the event rules' totals. A case counts in every range it touches; with
+    /// <paramref name="byDay"/> it counts on the day it starts.
+    /// </summary>
+    private async Task<IEnumerable<RuleTotal>> ConditionTotalsAsync(
+        IEnumerable<RuleInfo> rules, RuleFilter f, bool byDay, bool byTerminal, bool byOutcome, bool byWorkflow, CancellationToken ct)
+    {
+        var totals = new List<RuleTotal>();
+        foreach (RuleInfo rule in rules)
+        {
+            ConditionAnswer a;
+            try
+            {
+                a = await conditions.LoadAsync(rule.Workflow, rule.Condition!, rule.Display.Impact, rule.Config, ct);
+            }
+            catch (Query.QueryRefusedException)
+            {
+                // Its own section says what is wrong with it; the other rules' totals must not fail with it.
+                continue;
+            }
+            totals.AddRange(a.Cases
+                .Where(c => (f.From is not { } x || c.End > x) && (f.To is not { } y || c.Start < y)
+                    && (f.Terminal is null || c.Terminal == f.Terminal) && (f.Outcome is null || c.Outcome == f.Outcome))
+                .GroupBy(c => (Day: byDay ? DateOnly.FromDateTime(c.Start.UtcDateTime) : (DateOnly?)null,
+                    Terminal: byTerminal ? c.Terminal : null, Outcome: byOutcome ? c.Outcome : null))
+                .OrderBy(g => g.Key.Day).ThenBy(g => g.Key.Terminal, StringComparer.Ordinal).ThenBy(g => g.Key.Outcome, StringComparer.Ordinal)
+                .Select(g =>
+                {
+                    long[] ms = [.. g.Select(c => RuleResultMath.Overlap(c.Start, c.End, f.From, f.To)).Order()];
+                    var sketch = new RuleSketch();
+                    foreach (long v in ms) sketch.Add(v);
+                    var durations = new RuleDurations(ms.Length, ms[0], ms.Average(), ms[^1],
+                        sketch.Percentile(0.50, ms[0], ms[^1]), sketch.Percentile(0.95, ms[0], ms[^1]), sketch.Percentile(0.99, ms[0], ms[^1]));
+                    return new RuleTotal(rule.Name, g.Key.Day, g.Key.Terminal, g.Key.Outcome, ms.Length, 0, durations,
+                        g.Min(c => c.Start), g.Max(c => c.Start), byWorkflow ? rule.Workflow : null);
+                }));
+        }
+        return totals;
     }
 
     private static string? Text(JsonNode? n) =>
@@ -155,8 +253,17 @@ internal sealed class RuleQueries(FbmcpDbContext db)
             GROUP BY 1, 2, 3, 4, 5
             ORDER BY 2 NULLS FIRST, 1, 3 NULLS FIRST, 4 NULLS FIRST, 5 NULLS FIRST
             """).ToListAsync(ct);
-        return [.. rows.Select(r => new RuleTotal(r.Rule, ParseDay(r.Day), r.Terminal, r.Outcome, r.Count, r.Runs,
-            Durations(r.DurCount, r.DurSum, r.DurMin, r.DurMax, r.Sketches), r.FirstTs, r.LastTs, r.Workflow))];
+        IEnumerable<RuleTotal> totals = rows.Select(r => new RuleTotal(r.Rule, ParseDay(r.Day), r.Terminal, r.Outcome, r.Count, r.Runs,
+            Durations(r.DurCount, r.DurSum, r.DurMin, r.DurMax, r.Sketches), r.FirstTs, r.LastTs, r.Workflow));
+        Dictionary<(string Workflow, string Name), RuleInfo> configured = await ConfiguredAsync(ct);
+        RuleInfo[] mine = [.. configured.Values.Where(r => (f.Workflow is null || r.Workflow == f.Workflow) && (f.Rule is null || r.Name == f.Rule))];
+        // Condition rules belong to the stored data, not to one run.
+        if (f.RunId is null)
+            totals = totals.Concat(await ConditionTotalsAsync(mine.Where(r => r.Condition is not null), f, byDay, byTerminal, byOutcome, byWorkflow, ct));
+        if (!byOutcome) return [.. totals];
+        ILookup<string, RuleInfo> named = mine.ToLookup(r => r.Name, StringComparer.Ordinal);
+        RuleDisplay? Of(RuleTotal t) => (t.Workflow is { } w ? configured.GetValueOrDefault((w, t.Rule)) : named[t.Rule].FirstOrDefault())?.Display;
+        return [.. totals.Where(t => Of(t)?.IsHidden(t.Outcome) != true).Select(t => t with { Bad = Of(t)?.IsBad(t.Outcome) })];
     }
 
     /// <summary>

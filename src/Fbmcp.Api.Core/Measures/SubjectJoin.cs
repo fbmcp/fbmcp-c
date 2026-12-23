@@ -88,6 +88,13 @@ internal sealed class SubjectJoin(FbmcpDbContext db, Datasets datasets, SegmentQ
         Dictionary<string, HashSet<string>> personal = await datasets.PersonalAsync(workflows, ct);
         string field = Check(columns, workflows, datasetOf, personal);
 
+        // Workflows whose texts write decimals with a comma: a dimension value is read their way.
+        var commaWorkflows = new HashSet<string>(StringComparer.Ordinal);
+        foreach (string w in workflows)
+        {
+            if (await Configs.NumberFormat.DecimalCommaAsync(db, w, ct)) commaWorkflows.Add(w);
+        }
+
         var perColumn = new Dictionary<string, object>[columns.Count];
         for (int i = 0; i < columns.Count; i++)
         {
@@ -104,7 +111,7 @@ internal sealed class SubjectJoin(FbmcpDbContext db, Datasets datasets, SegmentQ
         if (where is { Count: > 0 })
         {
             // The cohort: every later number (subjects, groups, matched, missing) covers only the subjects that pass.
-            all = Keep(columns, perColumn, all, where);
+            all = Keep(columns, perColumn, all, where, commaWorkflows);
             foreach (HashSet<string> s in inWorkflow.Values) s.IntersectWith(all);
         }
         long matched = all.Count(subject => inWorkflow.Values.All(s => s.Contains(subject)));
@@ -140,18 +147,21 @@ internal sealed class SubjectJoin(FbmcpDbContext db, Datasets datasets, SegmentQ
     }
 
     /// <summary>The subjects that pass every condition (they all must). Conditions name columns of the join.</summary>
-    internal static HashSet<string> Keep(IReadOnlyList<JoinColumn> columns, Dictionary<string, object>[] perColumn, HashSet<string> all, IReadOnlyList<JoinCondition> where)
+    internal static HashSet<string> Keep(IReadOnlyList<JoinColumn> columns, Dictionary<string, object>[] perColumn, HashSet<string> all, IReadOnlyList<JoinCondition> where,
+        IReadOnlySet<string>? commaWorkflows = null)
     {
         var kept = new HashSet<string>(all, StringComparer.Ordinal);
         foreach (JoinCondition c in where)
         {
             int i = columns.ToList().FindIndex(x => x.Name == c.Column);
             Dictionary<string, object> values = perColumn[i];
+            bool comma = commaWorkflows?.Contains(columns[i].Workflow) == true;
             HashSet<string>? texts = c.Values is { Count: > 0 } ? new(c.Values, StringComparer.OrdinalIgnoreCase) : null;
             kept.RemoveWhere(s =>
             {
                 if (!values.TryGetValue(s, out object? v) || v == NoValue) return true;
-                double? number = v is double d ? d : double.TryParse(v as string, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double parsed) ? parsed : null;
+                double? number = v is double d ? d
+                    : Segments.SegmentFormat.TryNumber(System.Text.Encoding.UTF8.GetBytes((string)v), comma, out double parsed) ? parsed : null;
                 string text = v is double n ? n.ToString(System.Globalization.CultureInfo.InvariantCulture) : (string)v;
                 if (texts is not null && !texts.Contains(text)) return true;
                 if (c.Min is { } lo && (number is null || number < lo)) return true;

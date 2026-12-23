@@ -46,7 +46,6 @@ internal sealed class DetectionSettingsService(FbmcpDbContext db, TimeProvider t
         ["quietShare"] = new(0.1, 0, 1),
         ["subsystemLimit"] = new(25, 1, 200, true),
         ["facetLimit"] = new(30, 1, 200, true),
-        ["ruleBuckets"] = new(120, 10, 500, true),
         ["heatMinExtraFloor"] = new(5, 0, 1e6),
         ["liveSlackMinutes"] = new(60, 1, 10080, true),
     };

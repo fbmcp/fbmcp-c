@@ -129,7 +129,7 @@ public class ContractTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task The_client_reads_a_strong_etag()
     {
         using HttpClient op = api.PortalClient("operator");
-        using (var create = new HttpRequestMessage(HttpMethod.Put, "/api/v1/workflows/ct-wf/config") { Content = JsonContent.Create(new { config = new { id = "ct-wf" } }) })
+        using (var create = new HttpRequestMessage(HttpMethod.Put, "/api/v1/workflows/ct-wf/config") { Content = JsonContent.Create(new { config = new { schemaVersion = 10, id = "ct-wf" } }) })
         {
             create.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
             Assert.Equal(HttpStatusCode.OK, (await op.SendAsync(create)).StatusCode);

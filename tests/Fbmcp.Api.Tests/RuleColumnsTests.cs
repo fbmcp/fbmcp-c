@@ -15,6 +15,7 @@ public class RuleColumnsTests
 
     [Theory]
     [InlineData("end_ts", true)]
+    [InlineData("open_ms", true)]
     [InlineData("card-in_ms", true)]
     [InlineData("card-out_line", true)]
     [InlineData("duration_ms", false)]

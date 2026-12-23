@@ -18,20 +18,21 @@ internal sealed record PageOf<T>(IReadOnlyList<T> Items, int Page, int PageSize,
 /// <summary>
 /// A workflow; <see cref="Dataset"/> is the latest revision's dataset block (docs/features/datasets.md), null for plain
 /// events. <see cref="Preset"/> is its domain: the one the dataset names, else the one its fields suggest.
+/// <see cref="Source"/> is "api" or "db" for a workflow that reads a source (docs/features/sources.md), null for archives.
 /// </summary>
 internal sealed record WorkflowDto(string Id, long LatestRevision, string? Description, DateTimeOffset UpdatedAt, JsonObject? Thresholds,
-    JsonObject? Dataset, SnapshotDto? Snapshot, string Preset)
+    JsonObject? Dataset, DedupeDto? Dedupe, string Preset, string? Source)
 {
-    public static WorkflowDto From(Workflow w, JsonObject? dataset, Fbmcp.Api.Core.Configs.CommittedSnapshot? snapshot = null) =>
+    public static WorkflowDto From(Workflow w, JsonObject? dataset, Fbmcp.Api.Core.Configs.DedupedData? deduped, string? source) =>
         new(w.Id, w.LatestRevision, w.Description, w.UpdatedAt, ParseThresholds(w.Thresholds), dataset,
-            snapshot is null ? null : new SnapshotDto(snapshot.RunId, snapshot.At, snapshot.Rows),
-            Fbmcp.Api.Core.Configs.Presets.Of(dataset, w.Id));
+            deduped is null ? null : new DedupeDto(deduped.RunId, deduped.At, deduped.Rows),
+            Fbmcp.Api.Core.Configs.Presets.Of(dataset, w.Id), source);
 
     internal static JsonObject? ParseThresholds(string? json) => json is null ? null : JsonNode.Parse(json) as JsonObject;
 }
 
-/// <summary>A snapshot workflow's current data (docs/features/datasets.md): the committed run, when it committed, its rows.</summary>
-internal sealed record SnapshotDto(string RunId, DateTimeOffset At, long Rows);
+/// <summary>A dedupe workflow's stored data (docs/features/datasets.md): its last deduped run, when, and the rows stored now.</summary>
+internal sealed record DedupeDto(string RunId, DateTimeOffset At, long Rows);
 
 internal sealed record RevisionDto(
     string WorkflowId, long Revision, string ETag, JsonObject Config, string? Hash, string Source, string? AgentId,
@@ -52,7 +53,8 @@ internal sealed record CreateWorkRequest
 {
     public required string WorkflowId { get; init; }
     public long? Revision { get; init; }
-    public required IReadOnlyList<string> Archives { get; init; }
+    /// <summary>Archive paths on the agent. Empty for a workflow that reads a source.</summary>
+    public IReadOnlyList<string>? Archives { get; init; }
 
     /// <summary>"path=value" overrides. Stored for the agent; the API never shows the values again.</summary>
     public IReadOnlyList<string>? Sets { get; init; }
@@ -97,11 +99,11 @@ internal record PageQuery
 internal sealed record RunDto(
     string RunId, string Origin, string? WorkId, string? CycleId, string AgentId, string WorkflowId, long? Revision,
     string? ConfigHash, string Status, long RowCount, long LastSeq, DateTimeOffset CreatedAt,
-    DateTimeOffset? FirstEventAt, DateTimeOffset? LastEventAt, DateTimeOffset? FinishedAt, string? Snapshot)
+    DateTimeOffset? FirstEventAt, DateTimeOffset? LastEventAt, DateTimeOffset? FinishedAt, string? Dedupe)
 {
     public static RunDto From(Run r) => new(
         r.RunId, r.Origin, r.WorkId, r.CycleId, r.AgentId, r.WorkflowId, r.Revision, r.ConfigHash, r.Status, r.RowCount,
-        r.LastSeq, r.CreatedAt, r.FirstEventAt, r.LastEventAt, r.FinishedAt, r.Snapshot);
+        r.LastSeq, r.CreatedAt, r.FirstEventAt, r.LastEventAt, r.FinishedAt, r.Dedupe);
 }
 
 internal sealed record RunDetailDto(RunDto Run, JsonObject? Result);
@@ -137,6 +139,14 @@ internal sealed record RowDto(
     {
         JsonObject attrs = JsonNode.Parse(r.Attrs) as JsonObject ?? [];
         (JsonObject shownAttrs, string raw, IReadOnlyList<string> masked) = PersonalMask.Apply(attrs, r.Raw, personal ?? EmptySet);
+        if (r.Rule.Length > 0 && personal is { Count: > 0 })
+        {
+            // A rule row has its lines' text but not their fields, so there is nothing to find the personal values by.
+            raw = PersonalMask.Token;
+            string[] lines = [.. shownAttrs.Select(a => a.Key).Where(k => k.EndsWith("_raw", StringComparison.Ordinal))];
+            foreach (string line in lines) shownAttrs[line] = PersonalMask.Token;
+            masked = [.. masked, .. lines, PersonalMask.WholeRaw];
+        }
         return new(
             r.Id, r.ReceivedAt, r.RunId, r.Instance, r.CycleId, r.BackupDir, r.Workflow, r.WorkflowRevision, r.ConfigHash,
             r.Terminal, r.Archive, r.InnerArchive, r.File, r.Line, raw, r.Ts, r.EventTs, r.EventDate, r.EventTime,
@@ -162,6 +172,12 @@ internal record RowQuery : PageQuery
     /// <summary>A JSON object the attributes must contain, for example {"level":"ERROR"}.</summary>
     public string? Attrs { get; init; }
 
+    /// <summary>
+    /// A JSON array of conditions as in <c>POST /query</c>: {"field", "op", "value" | "values" | "min", "max"}, all of which
+    /// must hold. Fields are attributes or @source.
+    /// </summary>
+    public string? Filters { get; init; }
+
 
 
     /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
@@ -170,7 +186,7 @@ internal record RowQuery : PageQuery
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = ValidObject(Attrs), Rule = Rule ?? "",
+        Text = Text, Attrs = ValidObject(Attrs), Rule = Rule ?? "", Filters = RowFilters.Read(Filters),
     };
 
     /// <summary>Null for text that is not a JSON object, so a bad filter matches nothing rather than failing.</summary>
@@ -187,6 +203,49 @@ internal record RowQuery : PageQuery
         catch (JsonException)
         {
             return "{\"__invalid__\":true}";
+        }
+    }
+}
+
+/// <summary>The <c>filters</c> parameter of the row searches and rule results.</summary>
+internal static class RowFilters
+{
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { UnmappedMemberHandling = System.Text.Json.Serialization.JsonUnmappedMemberHandling.Disallow };
+
+    /// <summary>The conditions; empty for text <see cref="Errors"/> refuses.</summary>
+    public static IReadOnlyList<Fbmcp.Api.Core.Query.QueryFilter> Read(string? json) => TryRead(json, out var filters) ? filters : [];
+
+    public static string[]? Errors(string? json)
+    {
+        if (!TryRead(json, out var filters)) return ["a JSON array of {field, op, value, values, min, max}"];
+        if (filters.Any(f => f.Field == "@time")) return ["use from and to for the time"];
+        if (filters.Any(f => f.Workflow is not null)) return ["a condition on another workflow's field is not supported here"];
+        if (filters.Any(f => f is { Field: "@source", Op: "range" })) return ["@source is text; range needs a number"];
+        try
+        {
+            Fbmcp.Api.Core.Query.QueryValidator.ValidateShape(new Fbmcp.Api.Core.Query.QueryRequest("filters", Filters: filters));
+            return null;
+        }
+        catch (Fbmcp.Api.Core.Query.QueryRefusedException e)
+        {
+            return [.. e.Errors.Select(x => $"{x.Key}: {string.Join("; ", x.Value)}")];
+        }
+    }
+
+    private static bool TryRead(string? json, out IReadOnlyList<Fbmcp.Api.Core.Query.QueryFilter> filters)
+    {
+        filters = [];
+        if (string.IsNullOrWhiteSpace(json)) return true;
+        try
+        {
+            QueryFilterDto?[]? all = JsonSerializer.Deserialize<QueryFilterDto?[]>(json, Json);
+            if (all is null || all.Any(f => f is not { Field: not null, Op: not null })) return false;
+            filters = [.. all.Select(f => f!.ToCore())];
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 }
@@ -219,6 +278,12 @@ internal sealed record RowHistogramQuery
     public string? Text { get; init; }
     public string? Attrs { get; init; }
 
+    /// <summary>
+    /// A JSON array of conditions as in <c>POST /query</c>: {"field", "op", "value" | "values" | "min", "max"}, all of which
+    /// must hold. Fields are attributes or @source.
+    /// </summary>
+    public string? Filters { get; init; }
+
     /// <summary>The most buckets wanted (1-2000, default 200). The width is picked from a fixed ladder.</summary>
     public int? Buckets { get; init; }
 
@@ -235,7 +300,7 @@ internal sealed record RowHistogramQuery
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Rule = Rule ?? "",
+        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Rule = Rule ?? "", Filters = RowFilters.Read(Filters),
     };
 }
 
@@ -257,6 +322,12 @@ internal sealed record RowSeriesQuery
     public string? Text { get; init; }
     public string? Attrs { get; init; }
 
+    /// <summary>
+    /// A JSON array of conditions as in <c>POST /query</c>: {"field", "op", "value" | "values" | "min", "max"}, all of which
+    /// must hold. Fields are attributes or @source.
+    /// </summary>
+    public string? Filters { get; init; }
+
     /// <summary>The attribute to read, required: letters, digits, '_', '.', '-'.</summary>
     public string? Attr { get; init; }
 
@@ -272,7 +343,7 @@ internal sealed record RowSeriesQuery
     public RowFilter ToFilter() => new()
     {
         RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Rule = Rule ?? "",
+        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Rule = Rule ?? "", Filters = RowFilters.Read(Filters),
     };
 }
 
@@ -386,18 +457,24 @@ internal sealed record MeasureTotalDto(
 
 internal sealed record MeasurePointDto(double Value, long Count);
 
-/// <summary>One export of a snapshot workflow: its run, when it committed, and how many rows it had.</summary>
+/// <summary>One read of a dedupe workflow: its run, when it was deduped, and how many rows were stored after it.</summary>
 internal sealed record ExportSideDto(string RunId, DateTimeOffset At, long Rows);
 
 /// <summary>
-/// One dimension value's measure in the replaced and the current export. Measure "" is the row count (no means). A side
-/// is null when the value was not in that export. Score: the relative change it is ranked by.
+/// One dimension value's measure before and after the last read. Measure "" is the row count (no means). A side is
+/// null when the value had no rows then. Score: the relative change it is ranked by.
 /// </summary>
 internal sealed record MeasureChangeDto(
     string Dimension, string Value, string Measure, long? BeforeN, double? BeforeMean, long? AfterN, double? AfterMean, double Score);
 
-/// <summary>The replaced export (null before a second one), the current one, and the largest changes between them.</summary>
+/// <summary>The read before the last (null before a second one), the last one, and the largest changes it made.</summary>
 internal sealed record MeasureChangesDto(ExportSideDto? Previous, ExportSideDto? Current, IReadOnlyList<MeasureChangeDto> Items);
+
+/// <summary>One UTC day's measure of one dimension value as it stood then ("" day: rows without a time). Mean: null for the row count.</summary>
+internal sealed record MeasureAsOfDto(string Day, string Value, long N, double Sum, double? Mean);
+
+/// <summary>A dedupe workflow's measures as they stood at <see cref="AsOf"/>.</summary>
+internal sealed record MeasuresAsOfDto(DateTimeOffset AsOf, IReadOnlyList<MeasureAsOfDto> Items);
 
 /// <summary>One column of a subject join: a workflow and a measure aggregate, the row count, or a dimension value.</summary>
 internal sealed record JoinColumnRequest
@@ -547,10 +624,115 @@ internal sealed record RuleStepDto(string Name, string Mode);
 /// </summary>
 internal sealed record RuleDto(
     string Workflow, string Name, string? Kind, string? Description, string? Within, IReadOnlyList<RuleStepDto> Steps,
-    bool InConfig, bool HasResults)
+    bool InConfig, bool HasResults, RuleDisplayDto Display, RuleConditionDto? Condition, IReadOnlyList<string> FilterFields, bool WritesRows)
 {
     public static RuleDto From(RuleInfo r) => new(
-        r.Workflow, r.Name, r.Kind, r.Description, r.Within, [.. r.Steps.Select(s => new RuleStepDto(s.Name, s.Mode))], r.InConfig, r.HasResults);
+        r.Workflow, r.Name, r.Kind, r.Description, r.Within, [.. r.Steps.Select(s => new RuleStepDto(s.Name, s.Mode))], r.InConfig, r.HasResults,
+        RuleDisplayDto.From(r.Display), r.Condition is { } c ? RuleConditionDto.From(c) : null, RuleResults.FilterFields(r), r.WritesRows);
+}
+
+/// <summary>An outcome in plain words. Tone is good, bad or neutral; bad ones are what alerts and reports count.</summary>
+internal sealed record RuleOutcomeDto(string Label, string Tone, bool Hide);
+
+/// <summary>Kind is sum or change (from an earlier number to a later one).</summary>
+internal sealed record RuleImpactDto(string Label, string Kind, bool LastYear, string? Unit);
+
+/// <summary>
+/// How a rule is worded and drawn, with every default filled in. Layout is periods, groups, trend or change; show is always,
+/// problems or never. caseIsProblem: a finished case is itself the problem (an outage), so its count and length matter, not a share.
+/// </summary>
+internal sealed record RuleDisplayDto(
+    string Question, string CaseOne, string CaseMany, IReadOnlyDictionary<string, RuleOutcomeDto> Outcomes, string? SplitBy,
+    RuleImpactDto? Impact, string Layout, string Show, long? MinLengthMs, bool CaseIsProblem)
+{
+    public static RuleDisplayDto From(RuleDisplay d) => new(
+        d.Question, d.CaseOne, d.CaseMany, d.Outcomes.ToDictionary(o => o.Key, o => new RuleOutcomeDto(o.Value.Label, o.Value.Tone, o.Value.Hide)),
+        d.SplitBy, d.Impact is { } i ? new RuleImpactDto(i.Label, i.Change ? "change" : "sum", i.LastYear, i.Unit) : null,
+        d.Layout, d.Show, d.MinLengthMs, d.CaseIsProblem);
+}
+
+internal sealed record RuleLimitDto(string Op, double Value, string CompareTo);
+
+/// <summary>What a condition rule watches: its cases are the stretches of buckets past the start limit.</summary>
+internal sealed record RuleConditionDto(string? Field, string Agg, string? By, string Bucket, RuleLimitDto Start, RuleLimitDto? End, int MinBuckets)
+{
+    public static RuleConditionDto From(ConditionSpec c) => new(c.Field, c.Agg, c.By, c.Bucket, Limit(c.Start), c.End is { } e ? Limit(e) : null, c.MinBuckets);
+
+    private static RuleLimitDto Limit(ConditionLimit l) => new(l.Below ? "below" : "above", l.Value, l.CompareTo);
+}
+
+internal sealed record RuleResultQuery
+{
+    /// <summary>One workflow id, required.</summary>
+    public string? Workflow { get; init; }
+
+    /// <summary>The rule's name, required.</summary>
+    public string? Rule { get; init; }
+
+    /// <summary>Event time. A case counts when it touches the range. Default: everything.</summary>
+    public DateTimeOffset? From { get; init; }
+
+    public DateTimeOffset? To { get; init; }
+    public string? Terminal { get; init; }
+
+    /// <summary>Conditions as on <c>/rows</c>, on the rule's <c>filterFields</c>.</summary>
+    public string? Filters { get; init; }
+
+    /// <summary>The most cases listed, longest first (1-500, default 200). The numbers always cover all of them.</summary>
+    public int? Items { get; init; }
+
+    /// <summary>The most groups (1-200, default 50).</summary>
+    public int? Groups { get; init; }
+
+    public RuleResultFilter ToFilter() => new(From, To, Terminal, RowFilters.Read(Filters), Items ?? 200, Groups ?? 50);
+}
+
+/// <summary>A condition rule to try on the stored rows before it is saved: an entry of the workflow config's rules.conditions.</summary>
+internal sealed record RulePreviewRequest(string Workflow, JsonObject Condition, DateTimeOffset? From = null, DateTimeOffset? To = null);
+
+internal sealed record RulePreviewDto(RuleDto Rule, RuleResultDto Result);
+
+/// <summary>
+/// The impact over the cases that have one. Below: how many are under zero. MedianPct (0.1 is +10%) is for a change;
+/// before is the same dates last year, given only when every case has them.
+/// </summary>
+internal sealed record RuleImpactStatsDto(long Count, double Sum, double? Median, double? MedianPct, long Below, double? Before);
+
+/// <summary>
+/// totalMs is how long the cases lasted inside the range, badMs those that are a problem, watchedMs the time there is data
+/// for: totalMs / watchedMs is the share of time. Condition rules also give caseBuckets of watchedBuckets, the days (or
+/// hours, months) in a case out of those with data.
+/// </summary>
+internal sealed record RuleGroupDto(
+    string? Key, long Cases, IReadOnlyDictionary<string, long> Outcomes, long TotalMs, long BadMs, long? MedianMs, long? MaxMs,
+    long? WatchedMs, long? CaseBuckets, long? WatchedBuckets, RuleImpactStatsDto? Impact)
+{
+    public static RuleGroupDto From(RuleGroup g) => new(g.Key, g.Cases, g.Outcomes, g.TotalMs, g.BadMs, g.MedianMs, g.MaxMs, g.WatchedMs,
+        g.CaseBuckets, g.WatchedBuckets, g.Impact is { } i ? new RuleImpactStatsDto(i.Count, i.Sum, i.Median, i.MedianPct, i.Below, i.Before) : null);
+}
+
+/// <summary>Cases that start in one step, and how long any case lasted inside it.</summary>
+internal sealed record RuleTrendPointDto(
+    DateTimeOffset Start, long Cases, IReadOnlyDictionary<string, long> Outcomes, long TotalMs, double? MedianMs, double? Impact);
+
+/// <summary>
+/// One case. durationMs is null when it never ended, and the length so far when the outcome is open. missing: steps inside it
+/// without data. rowId: the stored rule row of an event rule. impactFrom: the earlier number of a change, or last year's sum.
+/// </summary>
+internal sealed record RuleCaseDto(
+    DateTimeOffset Start, DateTimeOffset? End, long? DurationMs, string Outcome, string? Group, string? Terminal, long? RowId,
+    double? Impact, double? ImpactFrom, int? Buckets, int Missing, double? Worst, IReadOnlyDictionary<string, string?> Values);
+
+/// <summary>A rule's section in one answer: everything, per group, over time, and the longest cases. trendBucket is hour, day, week, month or year.</summary>
+internal sealed record RuleResultDto(
+    DateTimeOffset? From, DateTimeOffset? To, RuleGroupDto Total, IReadOnlyList<RuleGroupDto> Groups, int GroupCount, string TrendBucket,
+    IReadOnlyList<RuleTrendPointDto> Trend, IReadOnlyList<RuleCaseDto> Items)
+{
+    public static RuleResultDto Of(RuleResult r) => new(
+        r.From, r.To, RuleGroupDto.From(r.Total), [.. r.Groups.Select(RuleGroupDto.From)], r.GroupCount, r.TrendBucket,
+        [.. r.Trend.Select(t => new RuleTrendPointDto(t.Start, t.Cases, t.Outcomes, t.TotalMs, t.MedianMs, t.Impact))],
+        [.. r.Items.Select(c => new RuleCaseDto(c.Start, c.End, c.DurationMs, c.Outcome, c.Group, c.Terminal, c.RowId, c.Impact, c.ImpactFrom,
+            c.Buckets, c.Missing, c.Worst, c.Values))]);
 }
 
 /// <summary>The query of GET /api/v1/reports. Days are UTC calendar days, both ends included.</summary>
@@ -585,7 +767,7 @@ internal sealed record RuleQuery
     public string? RunId { get; init; }
     public string? Terminal { get; init; }
 
-    /// <summary>completed, failed, timeout or abandoned.</summary>
+    /// <summary>completed, failed, timeout, abandoned or open.</summary>
     public string? Outcome { get; init; }
 
     /// <summary>Event time: the instances' first step. Required for the histogram and durations.</summary>
@@ -731,10 +913,10 @@ internal sealed record OverviewDayDto(DateOnly Day, long Matched);
 
 internal sealed record OverviewTerminalDto(string Terminal, long Count);
 
-/// <summary>One rule's flows in one window; failures is failed plus timed out, timed the flows with a duration.</summary>
-internal sealed record OverviewRuleWindowDto(long Count, long Completed, long Failures, long Failed, long Timed, long? P95);
+/// <summary>One rule's cases in one window; failures are the ones its display calls bad, badMs how long they lasted, timed the cases with a duration.</summary>
+internal sealed record OverviewRuleWindowDto(long Count, long Completed, long Failures, long Failed, long Timed, long? P95, long BadMs);
 
-internal sealed record OverviewRuleDto(string Rule, string? Kind, OverviewRuleWindowDto Last24h, OverviewRuleWindowDto Baseline);
+internal sealed record OverviewRuleDto(string Rule, string? Kind, OverviewRuleWindowDto Last24h, OverviewRuleWindowDto Baseline, RuleDisplayDto Display);
 
 internal sealed record OverviewWorkflowDto(
     string Workflow, string? Description, IReadOnlyList<OverviewDayDto> Days, DateTimeOffset? LastTs, long Last24h,
@@ -745,10 +927,10 @@ internal sealed record OverviewWorkflowDto(
         w.Workflow, w.Description, [.. w.Days.Select(d => new OverviewDayDto(d.Day, d.Matched))], w.LastTs, w.Last24h,
         [.. w.Terminals24h.Select(t => new OverviewTerminalDto(t.Terminal, t.Count))],
         [.. w.TerminalBaseline.Select(t => new OverviewTerminalDto(t.Terminal, t.Count))],
-        [.. w.Rules.Select(r => new OverviewRuleDto(r.Rule, r.Kind, Window(r.Last24h), Window(r.Baseline)))],
+        [.. w.Rules.Select(r => new OverviewRuleDto(r.Rule, r.Kind, Window(r.Last24h), Window(r.Baseline), RuleDisplayDto.From(r.Display)))],
         WorkflowDto.ParseThresholds(w.Thresholds));
 
-    private static OverviewRuleWindowDto Window(OverviewRuleWindow w) => new(w.Count, w.Completed, w.Failures, w.Failed, w.Timed, w.P95);
+    private static OverviewRuleWindowDto Window(OverviewRuleWindow w) => new(w.Count, w.Completed, w.Failures, w.Failed, w.Timed, w.P95, w.BadMs);
 }
 
 /// <summary>Every workflow's numbers for the Overview: the last 24 hours before <c>at</c> against the baseline days.</summary>
@@ -901,4 +1083,39 @@ internal sealed record SaveReportDocumentRequest(
     Fbmcp.Api.Core.Dashboards.DashboardVisibility? Visibility = null)
 {
     public Fbmcp.Api.Core.ReportDocuments.ReportInput ToInput() => new(Title, Preset, Range, From, To, Blocks, Status, Visibility);
+}
+
+/// <summary>The cursor and read lease of a workflow that reads a source (docs/features/sources.md).</summary>
+internal sealed record SourceStateDto
+{
+    public required string WorkflowId { get; init; }
+
+    /// <summary>What the source read when the cursor was stored; a changed source starts from the beginning.</summary>
+    public string? Fingerprint { get; init; }
+
+    /// <summary>The library's opaque cursor token; null: the next read starts from the beginning.</summary>
+    public string? Cursor { get; init; }
+
+    public string? CursorRunId { get; init; }
+    public string? CursorAgentId { get; init; }
+    public DateTimeOffset? SavedAt { get; init; }
+
+    /// <summary>The agent reading the source now, while its lease lasts.</summary>
+    public string? LeaseAgentId { get; init; }
+
+    public string? LeaseRunId { get; init; }
+    public DateTimeOffset? LeaseUntil { get; init; }
+
+    internal static SourceStateDto From(Fbmcp.Api.Core.Runs.SourceState s) => new()
+    {
+        WorkflowId = s.WorkflowId,
+        Fingerprint = s.Fingerprint,
+        Cursor = s.Cursor,
+        CursorRunId = s.CursorRunId,
+        CursorAgentId = s.CursorAgentId,
+        SavedAt = s.SavedAt,
+        LeaseAgentId = s.LeaseAgentId,
+        LeaseRunId = s.LeaseRunId,
+        LeaseUntil = s.LeaseUntil,
+    };
 }

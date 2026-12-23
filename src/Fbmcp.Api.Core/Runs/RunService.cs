@@ -120,7 +120,10 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
                 .SetProperty(w => w.OfferedUntil, (DateTimeOffset?)null)
                 .SetProperty(w => w.UpdatedAt, now), ct);
 
-        if (JsonValues.Get(data, "summary") is JsonArray summary)
+        // A dedupe workflow's summary, categories and rule summaries are computed by fbmcp-c from the rows it keeps; a
+        // failed run's rows go.
+        bool dedupe = await Dedupe.DedupeRuns.EndAsync(db, run, now, ct);
+        if (!dedupe && JsonValues.Get(data, "summary") is JsonArray summary)
         {
             string instance = JsonValues.String(JsonValues.Get(data, "instanceId")) ?? run.AgentId;
             foreach (JsonObject entry in summary.OfType<JsonObject>())
@@ -137,7 +140,7 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
         }
 
         // Rule summaries (docs/features/rules.md); an invalid entry is skipped, the rest of the result still counts.
-        if (JsonValues.Get(data, "rules") is JsonObject rules && JsonValues.Get(rules, "summary") is JsonArray ruleSummary)
+        if (!dedupe && JsonValues.Get(data, "rules") is JsonObject rules && JsonValues.Get(rules, "summary") is JsonArray ruleSummary)
         {
             string instance = JsonValues.String(JsonValues.Get(data, "instanceId")) ?? run.AgentId;
             foreach (JsonObject entry in ruleSummary.OfType<JsonObject>())
@@ -152,7 +155,7 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
             }
         }
 
-        if (JsonValues.Get(data, "categories") is JsonArray categories)
+        if (!dedupe && JsonValues.Get(data, "categories") is JsonArray categories)
         {
             string instance = JsonValues.String(JsonValues.Get(data, "instanceId")) ?? run.AgentId;
             foreach (JsonObject entry in categories.OfType<JsonObject>())

@@ -2,7 +2,7 @@
 
 `GET /api/v1/reports` gives everything a top-down report of a date range needs, in one answer: a summary, the range broken into periods with the worst one examined closer, the issues, the worst and best terminals, and each chart with what stands out in it.
 
-The numbers come only from pre-counted tables: summaries, category counts and rule summaries. It never reads rows. fbmcp-query's `build_report` tool calls it.
+The numbers come only from pre-counted tables: summaries, category counts and rule summaries. It never reads rows, except for condition rules, whose cases are worked out from the stored values ([rules.md](rules.md)). fbmcp-query's `build_report` tool calls it.
 
 ## The query (role `viewer`)
 
@@ -34,8 +34,9 @@ Issues use the workflow's attention thresholds or the portal's defaults, against
 | `no_data` | A workflow has no summaries in the range |
 | `workflow_events` | A workflow's matches per day rise well above the comparison's |
 | `terminal_spike` | A terminal's matches rise well above its comparison rate, or it is new with many matches |
-| `rule_failures` | A rule's failure share rises well above the comparison's, over enough failures |
-| `rule_slow` | A rule's p95 rises well above the comparison's, over enough timed flows |
+| `rule_failures` | The share of cases a rule calls a problem rises well above the comparison's, over enough of them |
+| `rule_time` | Every case of the rule is a problem (an outage), and the time they lasted per day rises well above the comparison's |
+| `rule_slow` | A rule's p95 rises well above the comparison's, over enough cases with a length |
 | `category_growth` | A top category value's matches per day grow from above zero |
 | `missing_days` | A workflow has data on some days of the range but not all |
 

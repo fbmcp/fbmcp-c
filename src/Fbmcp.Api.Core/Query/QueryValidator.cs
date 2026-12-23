@@ -16,7 +16,7 @@ internal sealed class QueryValidator
 
     public static readonly IReadOnlySet<string> ValidAggs = new HashSet<string>(StringComparer.Ordinal)
     {
-        "count", "sum", "avg", "min", "max", "p10", "p50", "p90", "p95", "first", "last",
+        "count", "sum", "avg", "min", "max", "p10", "p50", "p90", "p95", "first", "last", "ratio",
     };
 
     public static readonly IReadOnlySet<string> ValidBuckets = new HashSet<string>(StringComparer.Ordinal)
@@ -118,6 +118,15 @@ internal sealed class QueryValidator
                     errors[$"{path}.field"] = [$"agg '{m.Agg}' requires an attribute field"];
                 else if (m.Field is { Length: > 0 } mf && !RowSeriesService.AttrName().IsMatch(mf))
                     errors[$"{path}.field"] = ["invalid field name"];
+                if (m.Agg == "ratio")
+                {
+                    if (string.IsNullOrEmpty(m.Denominator) || !RowSeriesService.AttrName().IsMatch(m.Denominator))
+                        errors[$"{path}.denominator"] = ["agg 'ratio' requires a valid denominator attribute field"];
+                }
+                else if (m.Denominator is not null)
+                {
+                    errors[$"{path}.denominator"] = ["denominator is valid only with agg 'ratio'"];
+                }
                 string alias = AliasOf(m);
                 if (!aliases.Add(alias))
                     errors[$"{path}.alias"] = [$"duplicate metric alias '{alias}'"];
@@ -182,6 +191,10 @@ internal sealed class QueryValidator
                 if (workflows.Any(w => IsPersonal(w, m.Field)))
                 {
                     errors[$"metrics[{i}].field"] = [$"'{m.Field}' is personal"];
+                }
+                if (workflows.Any(w => IsPersonal(w, m.Denominator)))
+                {
+                    errors[$"metrics[{i}].denominator"] = [$"'{m.Denominator}' is personal"];
                 }
             }
         }

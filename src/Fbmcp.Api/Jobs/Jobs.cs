@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Fbmcp.Api.Core;
+using Fbmcp.Api.Core.Dedupe;
 using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Maintenance;
 using Fbmcp.Api.Core.Work;
@@ -56,12 +57,6 @@ internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimePr
                 await scope.ServiceProvider.GetRequiredService<PartitionService>().AnalyzeAsync(stoppingToken);
                 RetentionReport r = await scope.ServiceProvider.GetRequiredService<RetentionService>().RunAsync(stoppingToken);
                 LogRetention(log, r.RunEvents, r.Runs, r.Summaries, r.AuditEntries, r.Partitions.Count);
-                if (options.Value.SnapshotStaleHours > 0)
-                {
-                    int stale = await scope.ServiceProvider.GetRequiredService<Fbmcp.Api.Core.Runs.Snapshots>()
-                        .CleanStaleAsync(time.GetUtcNow().AddHours(-options.Value.SnapshotStaleHours), stoppingToken);
-                    if (stale > 0) LogStaleSnapshots(log, stale);
-                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -74,9 +69,39 @@ internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimePr
     [LoggerMessage(LogLevel.Information, "Retention deleted {Events} run events, {Runs} runs, {Summaries} summaries, {Audit} audit entries, {Partitions} row partitions.")]
     private static partial void LogRetention(ILogger log, long events, long runs, long summaries, long audit, int partitions);
 
-    [LoggerMessage(LogLevel.Information, "Deleted the data of {Runs} snapshot runs that never committed.")]
-    private static partial void LogStaleSnapshots(ILogger log, int runs);
-
     [LoggerMessage(LogLevel.Error, "The maintenance job failed.")]
+    private static partial void LogFailed(ILogger log, Exception ex);
+}
+
+/// <summary>
+/// Dedupes the runs of dedupe workflows that ended (docs/features/datasets.md): rows read before are dropped, replaced
+/// versions move to the history, and the totals are computed again.
+/// </summary>
+internal sealed partial class DedupeJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<DedupeOptions> options, ILogger<DedupeJob> log)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, options.Value.IntervalSeconds)), time);
+        do
+        {
+            try
+            {
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+                int runs = await scope.ServiceProvider.GetRequiredService<DedupeService>().ProcessPendingAsync(stoppingToken);
+                if (runs > 0) LogDeduped(log, runs);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogFailed(log, ex);
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    [LoggerMessage(LogLevel.Information, "Deduped {Runs} runs.")]
+    private static partial void LogDeduped(ILogger log, int runs);
+
+    [LoggerMessage(LogLevel.Error, "The dedupe job failed.")]
     private static partial void LogFailed(ILogger log, Exception ex);
 }

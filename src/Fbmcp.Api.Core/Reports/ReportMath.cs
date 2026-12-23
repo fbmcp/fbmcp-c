@@ -139,29 +139,32 @@ internal static class ReportMath
     /// <summary>Rule counts from totals split by outcome, plus (when given) the unsplit total's durations.</summary>
     public static ReportRuleCounts RuleCounts(IEnumerable<RuleTotal> byOutcome, RuleTotal? plain = null)
     {
-        long instances = 0, failures = 0;
+        long instances = 0, failures = 0, badMs = 0;
         foreach (RuleTotal t in byOutcome)
         {
             instances += t.Count;
-            if (t.Outcome is RuleOutcomes.Failed or RuleOutcomes.Timeout) failures += t.Count;
+            if (!t.IsBad) continue;
+            failures += t.Count;
+            badMs += t.TotalMs;
         }
         if (instances == 0 && plain is null) return ReportRuleCounts.None;
         return new ReportRuleCounts(instances, failures, instances > 0 ? Share(failures, instances) : null,
-            plain?.Durations.Count ?? 0, plain?.Durations.P95);
+            plain?.Durations.Count ?? 0, plain?.Durations.P95, badMs);
     }
 
     /// <summary>Adds rule counts up. Percentiles do not add, so the sum has no p95.</summary>
     public static ReportRuleCounts Add(IEnumerable<ReportRuleCounts> counts)
     {
-        long instances = 0, failures = 0, timed = 0;
+        long instances = 0, failures = 0, timed = 0, badMs = 0;
         foreach (ReportRuleCounts c in counts)
         {
             instances += c.Instances;
             failures += c.Failures;
             timed += c.Timed;
+            badMs += c.BadMs;
         }
         return instances == 0 ? ReportRuleCounts.None
-            : new ReportRuleCounts(instances, failures, Share(failures, instances), timed, null);
+            : new ReportRuleCounts(instances, failures, Share(failures, instances), timed, null, badMs);
     }
 
     public static ReportFacts Facts(IReadOnlyList<string> x, IReadOnlyList<double?> values)

@@ -60,6 +60,8 @@ internal sealed record AgentLicenses
     public ModuleLicense? Fbme { get; init; }
     public ModuleLicense? Fbmp { get; init; }
     public ModuleLicense? Fbmdr { get; init; }
+    public ModuleLicense? Fbma { get; init; }
+    public ModuleLicense? Fbmq { get; init; }
 }
 
 internal sealed record AgentRegistration
@@ -103,6 +105,42 @@ internal sealed record LeaseDocument
     public required int LeaseSeconds { get; init; }
     public DateTimeOffset? ExpiresAt { get; init; }
     public bool CancelRequested { get; init; }
+}
+
+/// <summary>POST /workflows/{id}/source/lease: the run that is about to read the source.</summary>
+internal sealed record SourceLeaseRequest
+{
+    public string? RunId { get; init; }
+}
+
+/// <summary>The read lease and the cursor the read starts after (docs/features/sources.md).</summary>
+internal sealed record SourceLeaseDocument
+{
+    public required string RunId { get; init; }
+    public required int LeaseSeconds { get; init; }
+    public required DateTimeOffset ExpiresAt { get; init; }
+
+    /// <summary>The stored cursor; null when the workflow has none yet.</summary>
+    public SourceCursorDocument? Cursor { get; init; }
+}
+
+internal sealed record SourceCursorDocument
+{
+    public required string Fingerprint { get; init; }
+    public required string Cursor { get; init; }
+    public string? RunId { get; init; }
+    public DateTimeOffset? SavedAt { get; init; }
+}
+
+/// <summary>PUT /workflows/{id}/source/cursor: a run that read the whole source stores where it ended.</summary>
+internal sealed record SourceCursorSave
+{
+    public string? RunId { get; init; }
+    public string? Fingerprint { get; init; }
+    public string? Cursor { get; init; }
+
+    /// <summary>The rows the run sent; the cursor is stored once fbmcp-c stored that many.</summary>
+    public long? Rows { get; init; }
 }
 
 internal sealed record RunEventDocument

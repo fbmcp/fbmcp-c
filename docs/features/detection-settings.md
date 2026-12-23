@@ -22,7 +22,6 @@ A save is checked; a 400 names each wrong setting. A value equal to its default 
 | `overviewMaxItems` | 8 | 1 to 50, whole | Overview |
 | `quietMinUsual`, `quietShare` | 200, 0.1 | 0 and up, 0 to 1 | Monitoring |
 | `subsystemLimit`, `facetLimit` | 25, 30 | 1 to 200, whole | Monitoring |
-| `ruleBuckets` | 120 | 10 to 500, whole | Monitoring |
 | `heatMinExtraFloor` | 5 | 0 and up | Heatmaps |
 | `liveSlackMinutes` | 60 | 1 to 10080, whole | Every page's "now" |
 

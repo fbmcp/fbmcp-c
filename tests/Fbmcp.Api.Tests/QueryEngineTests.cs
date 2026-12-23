@@ -52,7 +52,7 @@ public class QueryEngineTests
         b.Add(true, day2 + 1_000_000_000L, 4, 0, "r4"u8, [S("MS"), S("low"), S("12"), S("s4"), S("ALPHA two")]);
 
         SegmentMeta meta = b.Finish("term-a", "a.zip", "", "grades.csv");
-        SegmentData decoded = SegmentData.Decode(meta.Data, meta.RawLength, attrs);
+        SegmentData decoded = SegmentData.Decode(meta.Data, attrs);
         return (meta, decoded);
     }
 

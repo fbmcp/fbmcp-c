@@ -16,7 +16,7 @@ The agent calls this once at the end of every cycle and local run:
 ```
 
 - The run is created when its rows have not arrived yet.
-- It sets `status`, `first_event_at`, `last_event_at`, `finished_at` and `runs.result = {status, stats, error}`.
+- It sets `status`, `first_event_at`, `last_event_at`, `finished_at` and `runs.result = {status, stats, error}`, plus `source` for a source run ([sources.md](sources.md)).
 - Sending it again stores the same values. A run with `origin = work` is never changed and answers 204.
 - 204 stored or already stored, 400 malformed, 403 when the run belongs to another agent or the workflow is not registered.
 

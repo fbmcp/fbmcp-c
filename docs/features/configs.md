@@ -21,17 +21,16 @@ A store records the signed-in user and writes `config.stored` to `portal_actions
 
 ## The envelope
 
-fbmcp-c checks the shape of a config, not its content. The agent runs the full checks with the native libraries when it pulls, so a config from a newer agent passes without updating fbmcp-c.
+fbmcp-c checks the shape of a config, not its content. The agent runs the full checks with the native libraries when it pulls.
 
 | Rule | On failure |
 |---|---|
 | The config is a JSON object of at most `Configs:MaxConfigBytes` (1 MB) | Error |
 | `id`, when present, is the string `{workflowId}` | Error |
-| `schemaVersion`, when present, is an integer of 1 or more | Error |
-| `schemaVersion` above `Configs:MaxSchemaVersion` (4) | Warning |
+| `schemaVersion` is present and is 9, the config format version of this release | Error |
 | `description` is a string or null | Error |
-| `extract`, `parse`, `report`, `bridge`, `terminal`, `summary`, `audit`, `categories`, `rules`, `dataset`, when present, are objects | Error |
-| Any other top-level key | Warning; kept |
+| `extract`, `parse`, `report`, `bridge`, `terminal`, `summary`, `audit`, `categories`, `rules`, `dataset`, `source`, when present, are objects | Error |
+| Any other top-level key | Error |
 | No `http` reporter in `report.reporters` whose URL ends in `/ingest/rows` | Warning |
 | No `http` reporter in `summary.reporters` whose URL ends in `/ingest/summaries` | Warning |
 | `dataset.views`, when present, is a list of at most 20 views | Error, per view and field |

@@ -13,7 +13,7 @@ internal static class Helpers
 {
     public static JsonObject Workflow(string id, string? description = null) => new()
     {
-        ["schemaVersion"] = 1,
+        ["schemaVersion"] = 10,
         ["id"] = id,
         ["description"] = description,
         ["parse"] = new JsonObject { ["parser"] = "pattern" },

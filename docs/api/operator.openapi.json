@@ -401,6 +401,107 @@
         }
       }
     },
+    "/api/v1/workflows/{workflowId}/source": {
+      "get": {
+        "tags": [
+          "Workflows"
+        ],
+        "operationId": "getWorkflowSource",
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceStateDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/workflows/{workflowId}/source/cursor": {
+      "delete": {
+        "tags": [
+          "Workflows"
+        ],
+        "operationId": "resetWorkflowSourceCursor",
+        "parameters": [
+          {
+            "name": "workflowId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/workflows/{workflowId}/thresholds": {
       "put": {
         "tags": [
@@ -1581,6 +1682,13 @@
             }
           },
           {
+            "name": "Filters",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "Rule",
             "in": "query",
             "schema": {
@@ -1719,6 +1827,13 @@
           },
           {
             "name": "Attrs",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Filters",
             "in": "query",
             "schema": {
               "type": "string"
@@ -1870,6 +1985,13 @@
           },
           {
             "name": "Attrs",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Filters",
             "in": "query",
             "schema": {
               "type": "string"
@@ -2977,6 +3099,99 @@
         }
       }
     },
+    "/api/v1/measures/asof": {
+      "get": {
+        "tags": [
+          "Measures"
+        ],
+        "operationId": "listMeasuresAsOf",
+        "parameters": [
+          {
+            "name": "workflow",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "asOf",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "dimension",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "measure",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeasuresAsOfDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/measures/join": {
       "post": {
         "tags": [
@@ -3441,6 +3656,181 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/RuleDurationSeriesDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/results": {
+      "get": {
+        "tags": [
+          "Rules"
+        ],
+        "operationId": "getRuleResults",
+        "parameters": [
+          {
+            "name": "Workflow",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Rule",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "From",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "To",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "Terminal",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Filters",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Items",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          },
+          {
+            "name": "Groups",
+            "in": "query",
+            "schema": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int32"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuleResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/rules/preview": {
+      "post": {
+        "tags": [
+          "Rules"
+        ],
+        "operationId": "previewRule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RulePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulePreviewDto"
                 }
               }
             }
@@ -5877,6 +6267,26 @@
                 "$ref": "#/components/schemas/ModuleLicense"
               }
             ]
+          },
+          "fbma": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
+          },
+          "fbmq": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ModuleLicense"
+              }
+            ]
           }
         }
       },
@@ -6352,8 +6762,7 @@
       },
       "CreateWorkRequest": {
         "required": [
-          "workflowId",
-          "archives"
+          "workflowId"
         ],
         "type": "object",
         "properties": {
@@ -6370,7 +6779,10 @@
             "format": "int64"
           },
           "archives": {
-            "type": "array",
+            "type": [
+              "null",
+              "array"
+            ],
             "items": {
               "type": "string"
             }
@@ -6660,6 +7072,31 @@
           "private",
           "everyone"
         ]
+      },
+      "DedupeDto": {
+        "required": [
+          "runId",
+          "at",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "runId": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "rows": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
       },
       "DetectionSettingsDto": {
         "required": [
@@ -7339,6 +7776,49 @@
           }
         }
       },
+      "MeasureAsOfDto": {
+        "required": [
+          "day",
+          "value",
+          "n",
+          "sum",
+          "mean"
+        ],
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string"
+          },
+          "value": {
+            "type": "string"
+          },
+          "n": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "sum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "mean": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "MeasureChangeDto": {
         "required": [
           "dimension",
@@ -7590,6 +8070,25 @@
               "string"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "MeasuresAsOfDto": {
+        "required": [
+          "asOf",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeasureAsOfDto"
+            }
           }
         }
       },
@@ -7914,7 +8413,8 @@
           "rule",
           "kind",
           "last24h",
-          "baseline"
+          "baseline",
+          "display"
         ],
         "type": "object",
         "properties": {
@@ -7932,6 +8432,9 @@
           },
           "baseline": {
             "$ref": "#/components/schemas/OverviewRuleWindowDto"
+          },
+          "display": {
+            "$ref": "#/components/schemas/RuleDisplayDto"
           }
         }
       },
@@ -7942,7 +8445,8 @@
           "failures",
           "failed",
           "timed",
-          "p95"
+          "p95",
+          "badMs"
         ],
         "type": "object",
         "properties": {
@@ -7990,6 +8494,14 @@
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "badMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
               "integer",
               "string"
             ],
@@ -10041,6 +10553,15 @@
               "string"
             ],
             "format": "int64"
+          },
+          "badMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64",
+            "default": 0
           }
         }
       },
@@ -10050,7 +10571,11 @@
           "rule",
           "kind",
           "current",
-          "previous"
+          "previous",
+          "question",
+          "caseOne",
+          "caseMany",
+          "caseIsProblem"
         ],
         "type": "object",
         "properties": {
@@ -10071,6 +10596,18 @@
           },
           "previous": {
             "$ref": "#/components/schemas/ReportRuleCounts"
+          },
+          "question": {
+            "type": "string"
+          },
+          "caseOne": {
+            "type": "string"
+          },
+          "caseMany": {
+            "type": "string"
+          },
+          "caseIsProblem": {
+            "type": "boolean"
           }
         }
       },
@@ -10760,6 +11297,239 @@
           }
         }
       },
+      "RuleCaseDto": {
+        "required": [
+          "start",
+          "end",
+          "durationMs",
+          "outcome",
+          "group",
+          "terminal",
+          "rowId",
+          "impact",
+          "impactFrom",
+          "buckets",
+          "missing",
+          "worst",
+          "values"
+        ],
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "end": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "durationMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "group": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "terminal": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowId": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "impact": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "impactFrom": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "buckets": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "missing": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "worst": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "values": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RuleConditionDto": {
+        "required": [
+          "field",
+          "agg",
+          "by",
+          "bucket",
+          "start",
+          "end",
+          "minBuckets"
+        ],
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "agg": {
+            "type": "string"
+          },
+          "by": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "bucket": {
+            "type": "string"
+          },
+          "start": {
+            "$ref": "#/components/schemas/RuleLimitDto"
+          },
+          "end": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuleLimitDto"
+              }
+            ]
+          },
+          "minBuckets": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "RuleDisplayDto": {
+        "required": [
+          "question",
+          "caseOne",
+          "caseMany",
+          "outcomes",
+          "splitBy",
+          "impact",
+          "layout",
+          "show",
+          "minLengthMs",
+          "caseIsProblem"
+        ],
+        "type": "object",
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "caseOne": {
+            "type": "string"
+          },
+          "caseMany": {
+            "type": "string"
+          },
+          "outcomes": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RuleOutcomeDto"
+            }
+          },
+          "splitBy": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "impact": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuleImpactDto"
+              }
+            ]
+          },
+          "layout": {
+            "type": "string"
+          },
+          "show": {
+            "type": "string"
+          },
+          "minLengthMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "caseIsProblem": {
+            "type": "boolean"
+          }
+        }
+      },
       "RuleDto": {
         "required": [
           "workflow",
@@ -10769,7 +11539,11 @@
           "within",
           "steps",
           "inConfig",
-          "hasResults"
+          "hasResults",
+          "display",
+          "condition",
+          "filterFields",
+          "writesRows"
         ],
         "type": "object",
         "properties": {
@@ -10807,6 +11581,28 @@
             "type": "boolean"
           },
           "hasResults": {
+            "type": "boolean"
+          },
+          "display": {
+            "$ref": "#/components/schemas/RuleDisplayDto"
+          },
+          "condition": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuleConditionDto"
+              }
+            ]
+          },
+          "filterFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "writesRows": {
             "type": "boolean"
           }
         }
@@ -10924,6 +11720,358 @@
           }
         }
       },
+      "RuleGroupDto": {
+        "required": [
+          "key",
+          "cases",
+          "outcomes",
+          "totalMs",
+          "badMs",
+          "medianMs",
+          "maxMs",
+          "watchedMs",
+          "caseBuckets",
+          "watchedBuckets",
+          "impact"
+        ],
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cases": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "outcomes": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          "totalMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "badMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "medianMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "maxMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "watchedMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "caseBuckets": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "watchedBuckets": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "impact": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RuleImpactStatsDto"
+              }
+            ]
+          }
+        }
+      },
+      "RuleImpactDto": {
+        "required": [
+          "label",
+          "kind",
+          "lastYear",
+          "unit"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "lastYear": {
+            "type": "boolean"
+          },
+          "unit": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "RuleImpactStatsDto": {
+        "required": [
+          "count",
+          "sum",
+          "median",
+          "medianPct",
+          "below",
+          "before"
+        ],
+        "type": "object",
+        "properties": {
+          "count": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "sum": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "median": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "medianPct": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "below": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "before": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
+      "RuleLimitDto": {
+        "required": [
+          "op",
+          "value",
+          "compareTo"
+        ],
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string"
+          },
+          "value": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "compareTo": {
+            "type": "string"
+          }
+        }
+      },
+      "RuleOutcomeDto": {
+        "required": [
+          "label",
+          "tone",
+          "hide"
+        ],
+        "type": "object",
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "tone": {
+            "type": "string"
+          },
+          "hide": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RulePreviewDto": {
+        "required": [
+          "rule",
+          "result"
+        ],
+        "type": "object",
+        "properties": {
+          "rule": {
+            "$ref": "#/components/schemas/RuleDto"
+          },
+          "result": {
+            "$ref": "#/components/schemas/RuleResultDto"
+          }
+        }
+      },
+      "RulePreviewRequest": {
+        "required": [
+          "workflow",
+          "condition"
+        ],
+        "type": "object",
+        "properties": {
+          "workflow": {
+            "type": "string"
+          },
+          "condition": {
+            "$ref": "#/components/schemas/JsonObject"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "RuleResultDto": {
+        "required": [
+          "from",
+          "to",
+          "total",
+          "groups",
+          "groupCount",
+          "trendBucket",
+          "trend",
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "total": {
+            "$ref": "#/components/schemas/RuleGroupDto"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleGroupDto"
+            }
+          },
+          "groupCount": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          },
+          "trendBucket": {
+            "type": "string"
+          },
+          "trend": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleTrendPointDto"
+            }
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleCaseDto"
+            }
+          }
+        }
+      },
       "RuleStepDto": {
         "required": [
           "name",
@@ -11017,6 +12165,68 @@
           }
         }
       },
+      "RuleTrendPointDto": {
+        "required": [
+          "start",
+          "cases",
+          "outcomes",
+          "totalMs",
+          "medianMs",
+          "impact"
+        ],
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cases": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "outcomes": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          "totalMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "medianMs": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          },
+          "impact": {
+            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d\u002B)?(?:[eE][\u002B-]?\\d\u002B)?$",
+            "type": [
+              "null",
+              "number",
+              "string"
+            ],
+            "format": "double"
+          }
+        }
+      },
       "RunDetailDto": {
         "required": [
           "run",
@@ -11056,7 +12266,7 @@
           "firstEventAt",
           "lastEventAt",
           "finishedAt",
-          "snapshot"
+          "dedupe"
         ],
         "type": "object",
         "properties": {
@@ -11143,7 +12353,7 @@
             ],
             "format": "date-time"
           },
-          "snapshot": {
+          "dedupe": {
             "type": [
               "null",
               "string"
@@ -12357,28 +13567,64 @@
           }
         }
       },
-      "SnapshotDto": {
+      "SourceStateDto": {
         "required": [
-          "runId",
-          "at",
-          "rows"
+          "workflowId"
         ],
         "type": "object",
         "properties": {
-          "runId": {
+          "workflowId": {
             "type": "string"
           },
-          "at": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "rows": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
+          "fingerprint": {
             "type": [
-              "integer",
+              "null",
+              "string"
+            ]
+          },
+          "cursor": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cursorRunId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cursorAgentId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "savedAt": {
+            "type": [
+              "null",
               "string"
             ],
-            "format": "int64"
+            "format": "date-time"
+          },
+          "leaseAgentId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "leaseRunId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "leaseUntil": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -12631,6 +13877,7 @@
           "sum",
           "median",
           "p90",
+          "ratio",
           null
         ]
       },
@@ -12652,6 +13899,7 @@
       "TileCompare": {
         "enum": [
           "previousPeriod",
+          "samePeriodLastYear",
           null
         ]
       },
@@ -12726,7 +13974,8 @@
           "note",
           "measures",
           "measureSpread",
-          "query"
+          "query",
+          "pace"
         ]
       },
       "TileSpec": {
@@ -12930,6 +14179,21 @@
             "items": {
               "type": "string"
             }
+          },
+          "denominator": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "lookbackDays": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int32"
           },
           "thresholds": {
             "oneOf": [
@@ -13315,8 +14579,9 @@
           "updatedAt",
           "thresholds",
           "dataset",
-          "snapshot",
-          "preset"
+          "dedupe",
+          "preset",
+          "source"
         ],
         "type": "object",
         "properties": {
@@ -13361,18 +14626,24 @@
               }
             ]
           },
-          "snapshot": {
+          "dedupe": {
             "oneOf": [
               {
                 "type": "null"
               },
               {
-                "$ref": "#/components/schemas/SnapshotDto"
+                "$ref": "#/components/schemas/DedupeDto"
               }
             ]
           },
           "preset": {
             "type": "string"
+          },
+          "source": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

@@ -68,7 +68,7 @@ public class ViewTests
     private static List<string> Views(string views)
     {
         var config = JsonNode.Parse("""
-            {"schemaVersion":4,"id":"grades","dataset":{"shape":"measurements",
+            {"schemaVersion":10,"id":"grades","dataset":{"shape":"measurements",
              "fields":{"grade":"measure","subject":"dimension","name":"personal","temp":"personal","student_id":"id"},
              "subject":{"field":"student_id","label":"Student"}}}
             """)!.AsObject();

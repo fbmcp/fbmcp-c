@@ -49,12 +49,18 @@ internal sealed record ReportCounts(long Matched, int DaysWithData, double? PerD
 }
 
 /// <summary>Rule instances of one scope. Failures are failed plus timed out. <see cref="P95Ms"/> is null for periods.</summary>
-internal sealed record ReportRuleCounts(long Instances, long Failures, double? FailureShare, long Timed, long? P95Ms)
+internal sealed record ReportRuleCounts(long Instances, long Failures, double? FailureShare, long Timed, long? P95Ms, long BadMs = 0)
 {
     public static readonly ReportRuleCounts None = new(0, 0, null, 0, null);
 }
 
-internal sealed record ReportRuleSummary(string Workflow, string Rule, string? Kind, ReportRuleCounts Current, ReportRuleCounts Previous);
+/// <summary>
+/// A rule in the report. <see cref="CaseIsProblem"/>: every case is itself the problem (an outage), so read how many there
+/// are and <c>badMs</c>, not the failure share.
+/// </summary>
+internal sealed record ReportRuleSummary(
+    string Workflow, string Rule, string? Kind, ReportRuleCounts Current, ReportRuleCounts Previous,
+    string Question, string CaseOne, string CaseMany, bool CaseIsProblem);
 
 internal sealed record ReportWorkflowSummary(
     string Workflow, string? Description, ReportCounts Current, ReportCounts Previous, double? ChangePct,

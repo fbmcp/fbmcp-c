@@ -25,7 +25,12 @@ internal sealed class PostgresFc2QueryEngine(
     ExecutionContextGate? gate = null,
     EntitlementPolicy? entitlements = null) : IAnalyticalQueryEngine
 {
-    public async Task<QueryResponse> ExecuteAsync(QueryRequest request, CancellationToken ct)
+    public Task<QueryResponse> ExecuteAsync(QueryRequest request, CancellationToken ct) => ExecuteAsync(request, unpaged: false, ct);
+
+    /// <summary>The same query with every group in one page, for readers inside fbmcp-c. Same checks; page and page size are not used.</summary>
+    public Task<QueryResponse> ExecuteUnpagedAsync(QueryRequest request, CancellationToken ct) => ExecuteAsync(request, unpaged: true, ct);
+
+    private async Task<QueryResponse> ExecuteAsync(QueryRequest request, bool unpaged, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         gate?.RequireExecutionTag(LicenseProducts.FbmcpC);
@@ -38,6 +43,7 @@ internal sealed class PostgresFc2QueryEngine(
         Dictionary<string, JsonObject?> datasetOf = await datasets.OfAsync(workflows, ct);
         Dictionary<string, HashSet<string>> personal = await datasets.PersonalAsync(workflows, ct);
         QueryValidator.ValidatePrivacy(request, personal, datasetOf);
+        if (unpaged) request = request with { Page = 1, PageSize = int.MaxValue };
 
         IReadOnlyList<QueryGroupBy> groupBy = request.GroupBy ?? [];
         IReadOnlyList<QueryMetric> metrics = request.Metrics is { Count: > 0 }
@@ -80,6 +86,8 @@ internal sealed class PostgresFc2QueryEngine(
             if (m.Agg is "first" or "last") return false;
             if (m.Agg == "count" && string.IsNullOrEmpty(m.Field)) continue;
             if (string.IsNullOrEmpty(m.Field) || roles.GetValueOrDefault(m.Field) != "measure") return false;
+            if (m.Agg == "ratio" && (string.IsNullOrEmpty(m.Denominator) || roles.GetValueOrDefault(m.Denominator) != "measure"))
+                return false;
         }
         return true;
     }
@@ -101,7 +109,11 @@ internal sealed class PostgresFc2QueryEngine(
         bool anyMeasures = await db.RunMeasures.AsNoTracking().AnyAsync(m => m.Workflow == req.Workflow, ct);
         if (!anyMeasures) return null;
 
-        string[] distinctMeasureFields = [.. metrics.Select(m => m.Agg == "count" && string.IsNullOrEmpty(m.Field) ? "" : m.Field!).Distinct(StringComparer.Ordinal)];
+        string[] distinctMeasureFields = [.. metrics
+            .SelectMany(m => m.Agg == "ratio"
+                ? new[] { m.Field!, m.Denominator! }
+                : new[] { m.Agg == "count" && string.IsNullOrEmpty(m.Field) ? "" : m.Field! })
+            .Distinct(StringComparer.Ordinal)];
         bool needSketches = metrics.Any(m => m.Agg is "p10" or "p50" or "p90" or "p95");
 
         List<RollupAggRow> rows = await db.Database.SqlQuery<RollupAggRow>($"""
@@ -184,9 +196,11 @@ internal sealed class PostgresFc2QueryEngine(
                 QueryMetric spec = metrics[m];
                 string mf = spec.Agg == "count" && string.IsNullOrEmpty(spec.Field) ? "" : spec.Field!;
                 map.TryGetValue(mf, out RollupAggRow? mr);
+                RollupAggRow? dr = null;
+                if (spec.Agg == "ratio" && spec.Denominator is { Length: > 0 } df) map.TryGetValue(df, out dr);
                 MeasureSketch? sk = null;
                 sketches?.TryGetValue((key, mf), out sk);
-                vals[metricCols[m]] = EvalRollupMetric(spec, mr, count, sk);
+                vals[metricCols[m]] = EvalRollupMetric(spec, mr, count, sk, dr);
             }
             materialized.Add((dim.Length == 0 ? null : key, count, vals));
         }
@@ -211,19 +225,25 @@ internal sealed class PostgresFc2QueryEngine(
             QueryMetric spec = metrics[m];
             string mf = spec.Agg == "count" && string.IsNullOrEmpty(spec.Field) ? "" : spec.Field!;
             overallMap.TryGetValue(mf, out RollupAggRow? mr);
+            RollupAggRow? dr = null;
+            if (spec.Agg == "ratio" && spec.Denominator is { Length: > 0 } df) overallMap.TryGetValue(df, out dr);
             MeasureSketch? sk = null;
             sketches?.TryGetValue(("", mf), out sk);
-            overallVals[metricCols[m]] = EvalRollupMetric(spec, mr, totalRows, sk);
+            overallVals[metricCols[m]] = EvalRollupMetric(spec, mr, totalRows, sk, dr);
         }
 
         return new QueryResponse(groupCols, metricCols, pageRows, overallVals, totalRows, totalGroups, req.Page, req.PageSize, "rollup", sw.ElapsedMilliseconds);
     }
 
-    private static double? EvalRollupMetric(QueryMetric spec, RollupAggRow? r, long groupRows, MeasureSketch? sketch)
+    private static double? EvalRollupMetric(QueryMetric spec, RollupAggRow? r, long groupRows, MeasureSketch? sketch, RollupAggRow? denom = null)
     {
         if (spec.Agg == "count")
         {
             return string.IsNullOrEmpty(spec.Field) ? groupRows : (r?.N ?? 0);
+        }
+        if (spec.Agg == "ratio")
+        {
+            return denom is { N: > 0 } && denom.Sum != 0 ? (r?.Sum ?? 0) / denom.Sum : null;
         }
         if (r is null || r.N == 0) return null;
         return spec.Agg switch
@@ -410,46 +430,8 @@ internal sealed class PostgresFc2QueryEngine(
                     best[r.Subject] = (r.Value, r.N);
             }
             foreach ((string s, var v) in best) map[s] = v.Val;
-            linkedMaps[key] = map;
-            return;
         }
 
-        // Fallback if run_subject_dims has no entries for legacy runs.
-        JsonObject? ds = (await datasets.OfAsync([workflow], ct)).GetValueOrDefault(workflow);
-        string? subjField = QueryValidator.SubjectField(ds);
-        if (!string.IsNullOrEmpty(subjField))
-        {
-            CompiledFilter cf = await segments.CompileAsync(new RowFilter { Workflow = workflow }, ct);
-            var counts = new Dictionary<string, Dictionary<string, long>>(StringComparer.Ordinal);
-            await segments.ScanProjectedAsync(
-                cf, null,
-                s => Array.IndexOf(s.Attrs, subjField) >= 0 && Array.IndexOf(s.Attrs, field) >= 0,
-                s => [Array.IndexOf(s.Attrs, subjField), Array.IndexOf(s.Attrs, field)],
-                needTime: false, needMeta: false, needRaw: false, decodeTextForNumeric: true,
-                body: (_, d) =>
-                {
-                    if (d is null) return true;
-                    int sa = d.AttrIndex(subjField), fa = d.AttrIndex(field);
-                    if (sa < 0 || fa < 0) return true;
-                    for (int i = 0; i < d.Count; i++)
-                    {
-                        if (d.AttrTag(sa, i) == SegmentFormat.TagNull || d.AttrTag(fa, i) == SegmentFormat.TagNull) continue;
-                        string subj = Encoding.UTF8.GetString(d.AttrBytes(sa, i));
-                        string val = Encoding.UTF8.GetString(d.AttrBytes(fa, i));
-                        if (subj.Length == 0 || val.Length == 0) continue;
-                        lock (counts)
-                        {
-                            if (!counts.TryGetValue(subj, out var dMap)) counts[subj] = dMap = new(StringComparer.Ordinal);
-                            dMap[val] = dMap.GetValueOrDefault(val) + 1;
-                        }
-                    }
-                    return true;
-                }, ct);
-            foreach ((string subj, var dMap) in counts)
-            {
-                map[subj] = dMap.OrderByDescending(kv => kv.Value).ThenBy(kv => kv.Key, StringComparer.Ordinal).First().Key;
-            }
-        }
         linkedMaps[key] = map;
     }
 
@@ -538,9 +520,11 @@ internal sealed class PostgresFc2QueryEngine(
                 ? d.AttrIndex(gb.Field) : -1;
         }
         var metricIdx = new int[metrics.Count];
+        var denomIdx = new int[metrics.Count];
         for (int m = 0; m < metrics.Count; m++)
         {
             metricIdx[m] = string.IsNullOrEmpty(metrics[m].Field) ? -1 : d.AttrIndex(metrics[m].Field!);
+            denomIdx[m] = string.IsNullOrEmpty(metrics[m].Denominator) ? -1 : d.AttrIndex(metrics[m].Denominator!);
         }
 
         // Pre-resolve DictString codes for same-workflow eq/in filters on dictionary columns!
@@ -582,6 +566,8 @@ internal sealed class PostgresFc2QueryEngine(
 
         Span<double> rowNumVals = metrics.Count <= 8 ? stackalloc double[metrics.Count] : new double[metrics.Count];
         Span<bool> rowNumPresent = metrics.Count <= 8 ? stackalloc bool[metrics.Count] : new bool[metrics.Count];
+        Span<double> rowDenomVals = metrics.Count <= 8 ? stackalloc double[metrics.Count] : new double[metrics.Count];
+        Span<bool> rowDenomPresent = metrics.Count <= 8 ? stackalloc bool[metrics.Count] : new bool[metrics.Count];
 
         for (int i = 0; i < d.Count; i++)
         {
@@ -690,10 +676,21 @@ internal sealed class PostgresFc2QueryEngine(
                     rowNumPresent[m] = false;
                     rowNumVals[m] = 0;
                 }
+                int dcol = denomIdx[m];
+                if (dcol >= 0 && d.TryGetDouble(dcol, i, out double dv))
+                {
+                    rowDenomPresent[m] = true;
+                    rowDenomVals[m] = dv;
+                }
+                else
+                {
+                    rowDenomPresent[m] = false;
+                    rowDenomVals[m] = 0;
+                }
             }
 
             long rowId = (segId << SegmentFormat.IdShift) + i;
-            acc.Add(k0, k1, hasTime ? ts : 0, rowId, rowNumPresent, rowNumVals);
+            acc.Add(k0, k1, hasTime ? ts : 0, rowId, rowNumPresent, rowNumVals, rowDenomPresent, rowDenomVals);
         }
     }
 
@@ -781,16 +778,16 @@ internal sealed class PostgresFc2QueryEngine(
 
         public long TotalRows => _overall.Rows;
 
-        public void Add(string? k0, string? k1, long ts, long rowId, ReadOnlySpan<bool> present, ReadOnlySpan<double> vals)
+        public void Add(string? k0, string? k1, long ts, long rowId, ReadOnlySpan<bool> present, ReadOnlySpan<double> vals, ReadOnlySpan<bool> denomPresent = default, ReadOnlySpan<double> denomVals = default)
         {
-            _overall.Add(ts, rowId, present, vals);
+            _overall.Add(ts, rowId, present, vals, denomPresent, denomVals);
             var key = (k0, k1);
             if (!_groups.TryGetValue(key, out GroupBucket? b))
             {
                 b = new GroupBucket(metricCount, needSketches, needFirstLast);
                 _groups[key] = b;
             }
-            b.Add(ts, rowId, present, vals);
+            b.Add(ts, rowId, present, vals, denomPresent, denomVals);
         }
 
         public void Merge(QueryAccumulator other)
@@ -829,12 +826,13 @@ internal sealed class PostgresFc2QueryEngine(
         public long Rows;
         private readonly MetricAcc[] _metrics = [.. Enumerable.Range(0, metricCount).Select(_ => new MetricAcc(needSketches, needFirstLast))];
 
-        public void Add(long ts, long rowId, ReadOnlySpan<bool> present, ReadOnlySpan<double> vals)
+        public void Add(long ts, long rowId, ReadOnlySpan<bool> present, ReadOnlySpan<double> vals, ReadOnlySpan<bool> denomPresent = default, ReadOnlySpan<double> denomVals = default)
         {
             Rows++;
             for (int m = 0; m < _metrics.Length; m++)
             {
                 if (present[m]) _metrics[m].Add(vals[m], ts, rowId);
+                if (m < denomPresent.Length && denomPresent[m]) _metrics[m].AddDenom(denomVals[m]);
             }
         }
 
@@ -859,12 +857,20 @@ internal sealed class PostgresFc2QueryEngine(
     {
         public long N;
         public double Sum;
+        public long DenomN;
+        public double DenomSum;
         public double Min = double.MaxValue;
         public double Max = double.MinValue;
         public long FirstTs = long.MaxValue, LastTs = long.MinValue;
         public long FirstId = long.MaxValue, LastId = long.MinValue;
         public double First, Last;
         private MeasureSketch? _sketch = needSketches ? new MeasureSketch() : null;
+
+        public void AddDenom(double v)
+        {
+            DenomN++;
+            DenomSum += v;
+        }
 
         public void Add(double v, long ts, long rowId)
         {
@@ -888,6 +894,8 @@ internal sealed class PostgresFc2QueryEngine(
 
         public void Merge(MetricAcc src)
         {
+            DenomN += src.DenomN;
+            DenomSum += src.DenomSum;
             if (src.N == 0) return;
             if (N == 0)
             {
@@ -926,6 +934,7 @@ internal sealed class PostgresFc2QueryEngine(
         public double? Eval(string agg, string? field, long groupRows)
         {
             if (agg == "count") return string.IsNullOrEmpty(field) ? groupRows : N;
+            if (agg == "ratio") return DenomN > 0 && DenomSum != 0 ? Sum / DenomSum : null;
             if (N == 0) return null;
             return agg switch
             {

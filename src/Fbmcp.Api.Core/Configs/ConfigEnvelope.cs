@@ -13,17 +13,20 @@ internal sealed record EnvelopeResult(JsonObject Config, IReadOnlyList<string> E
 }
 
 /// <summary>
-/// Checks the shape of a workflow config, not its content (docs/features/configs.md). The agent runs the
-/// full checks with the native libraries when it pulls, so newer fbmcp-w configs pass here unchanged.
+/// Checks the shape of a workflow config, not its content (docs/features/configs.md). The agent runs the full checks
+/// with the native libraries when it pulls.
 /// </summary>
 internal static class ConfigEnvelope
 {
+    /// <summary>The only workflow config format version fbmcp-c stores (fbmcp-w's <c>CurrentSchemaVersion</c>).</summary>
+    public const int SchemaVersion = 10;
+
     /// <summary>The sections fbmcp-w's workflow schema has; each must be an object when present.</summary>
-    public static readonly IReadOnlyList<string> Sections = ["extract", "parse", "report", "bridge", "terminal", "summary", "audit", "categories", "rules", "dataset"];
+    public static readonly IReadOnlyList<string> Sections = ["extract", "parse", "report", "bridge", "terminal", "summary", "audit", "categories", "rules", "dataset", "source"];
 
     private static readonly HashSet<string> Known = new(["schemaVersion", "id", "description", "derive", .. Sections], StringComparer.Ordinal);
 
-    public static EnvelopeResult Check(string workflowId, JsonNode? node, int maxSchemaVersion, int maxBytes)
+    public static EnvelopeResult Check(string workflowId, JsonNode? node, int maxBytes)
     {
         var errors = new List<string>();
         var warnings = new List<string>();
@@ -50,18 +53,18 @@ internal static class ConfigEnvelope
         int? schemaVersion = null;
         if (config.TryGetPropertyValue("schemaVersion", out JsonNode? sv))
         {
-            if (sv is JsonValue v && v.TryGetValue(out long n) && n >= 1 && n <= int.MaxValue)
+            if (sv is JsonValue v && v.TryGetValue(out long n) && n == SchemaVersion)
             {
                 schemaVersion = (int)n;
-                if (n > maxSchemaVersion)
-                {
-                    warnings.Add($"schemaVersion {n} is newer than fbmcp-c knows ({maxSchemaVersion}); it is stored unchanged");
-                }
             }
             else
             {
-                errors.Add("schemaVersion must be an integer of 1 or more");
+                errors.Add($"schemaVersion must be {SchemaVersion}");
             }
+        }
+        else
+        {
+            errors.Add($"schemaVersion is required and must be {SchemaVersion}");
         }
 
         string? description = null;
@@ -93,7 +96,7 @@ internal static class ConfigEnvelope
 
         foreach (string key in config.Select(p => p.Key).Where(k => !Known.Contains(k)))
         {
-            warnings.Add($"unknown top-level key \"{key}\"; it is stored unchanged");
+            errors.Add($"unknown top-level key \"{key}\"");
         }
 
         if (!HasIngestReporter(config, "report", "/ingest/rows"))
@@ -103,6 +106,11 @@ internal static class ConfigEnvelope
         if (!HasIngestReporter(config, "summary", "/ingest/summaries"))
         {
             warnings.Add("no http reporter in summary.reporters sends summaries to fbmcp-c (/ingest/summaries)");
+        }
+        if (config["parse"] is JsonObject parse && parse["decimal"] is { } mark
+            && !(mark is JsonValue m && m.TryGetValue(out string? decimalMark) && decimalMark is "." or ","))
+        {
+            errors.Add("parse.decimal must be \".\" or \",\"");
         }
         return new EnvelopeResult(config, errors, warnings, schemaVersion, description);
     }

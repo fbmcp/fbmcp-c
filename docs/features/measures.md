@@ -38,12 +38,30 @@ The spread of one `value`: its totals, `p10` to `p90`, `exact`, and `points` (va
 
 ### `GET /api/v1/measures/changes`
 
-What changed between a snapshot workflow's current export and the one it replaced, from the digest kept at the commit ([datasets.md](datasets.md#snapshots)). It takes one `workflow`, `minRows` (default 10) and `limit` (1-100, default 20).
+What the last read of a `dedupe` workflow changed ([datasets.md](datasets.md#rows-read-again-dedupe)). It takes one `workflow`, `minRows` (default 10) and `limit` (1-100, default 20).
 
-- **`previous` and `current`.** Each export's run, when it committed and its rows. `previous` is null until a second export has committed.
-- **`items`.** One per dimension value and measure, with `beforeN`, `beforeMean`, `afterN` and `afterMean`. A side is null when the value was not in that export.
-- **What is listed.** A row count whose change is at least `minRows`; a measure's mean when both exports have at least `minRows` rows of it.
+- **`previous` and `current`.** The read before the last and the last one: each run, when it was deduped and the rows stored after it. `previous` is null until a second read is done.
+- **After** is every row stored now. **Before** is the same without the rows the last read added, and with the versions it replaced (`row_history`) back.
+- **`items`.** One per dimension value and measure, with `beforeN`, `beforeMean`, `afterN` and `afterMean`. A side is null when the value had no rows then.
+- **What is listed.** A row count whose change is at least `minRows`; a measure's mean when both sides have at least `minRows` rows of it.
 - **Order.** By `score`, the relative change, largest first, at most `limit`. Personal fields are left out.
+
+### `GET /api/v1/measures/asof`
+
+A `dedupe` workflow's measure per UTC day and dimension value as it stood at an earlier time: what the data said then, before later reads added or corrected rows. Hotels call it pace: the bookings held for each stay day 30 days before, against those held now.
+
+| Parameter | Meaning |
+|---|---|
+| `workflow` | One `dedupe` workflow; any other answers 400. |
+| `asOf` | The time to look back to. |
+| `dimension` | A dimension field, `@source`, or empty for every row. |
+| `measure` | A measure field, or empty to count rows. |
+| `from`, `to` | The rows' UTC days, both included, at most 400 days apart. |
+
+- **What counts.** A row version counts when its run was deduped and finished at or before `asOf`, and it was not replaced by then.
+- **Answer.** `asOf` and `items`, each with `day`, `value`, `n`, `sum` and `mean` (null for the row count). Rows without a time have day `""`.
+- **Not yet deduped.** A run still `pending` does not count until the dedupe job has handled it.
+- **Personal fields** are refused with 400.
 
 ### `POST /api/v1/measures/join`
 
@@ -72,4 +90,4 @@ Every subject that has rows in any column's workflow is returned; `total` is the
 
 ## Deletion
 
-`run_measures` rows belong to a run, so deleting the run deletes them. A snapshot commit deletes the measures of older runs; an abort deletes the run's own. `Retention:SummariesDays` covers them ([retention.md](retention.md)).
+`run_measures` rows belong to a run, so deleting the run deletes them. For a `dedupe` workflow the dedupe job rewrites them from the rows it keeps, and a failed or cancelled run loses its own. `Retention:SummariesDays` covers them ([retention.md](retention.md)).

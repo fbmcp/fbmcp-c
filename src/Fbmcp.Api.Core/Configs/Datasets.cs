@@ -17,7 +17,14 @@ internal sealed class Datasets(FbmcpDbContext db)
     public const string PersonalRole = "personal";
 
     /// <summary>The dataset block of each workflow's latest revision, by workflow id; null when it has none.</summary>
-    public async Task<Dictionary<string, JsonObject?>> OfAsync(IReadOnlyCollection<string>? workflowIds, CancellationToken ct)
+    public Task<Dictionary<string, JsonObject?>> OfAsync(IReadOnlyCollection<string>? workflowIds, CancellationToken ct) =>
+        ReadAsync(workflowIds, Dataset, ct);
+
+    /// <summary>What each workflow's latest revision reads, by workflow id: "api", "db", or null for archives.</summary>
+    public Task<Dictionary<string, string?>> SourceKindsAsync(IReadOnlyCollection<string> workflowIds, CancellationToken ct) =>
+        ReadAsync(workflowIds, SourceKind, ct);
+
+    private async Task<Dictionary<string, T>> ReadAsync<T>(IReadOnlyCollection<string>? workflowIds, Func<string, T> read, CancellationToken ct)
     {
         IQueryable<WorkflowRevision> q =
             from w in db.Workflows.AsNoTracking()
@@ -29,17 +36,26 @@ internal sealed class Datasets(FbmcpDbContext db)
         }
         List<(string WorkflowId, string Config)> rows = [.. (await q.Select(r => new { r.WorkflowId, r.Config }).ToListAsync(ct))
             .Select(r => (r.WorkflowId, r.Config))];
-        return rows.ToDictionary(r => r.WorkflowId, r => Dataset(r.Config), StringComparer.Ordinal);
+        return rows.ToDictionary(r => r.WorkflowId, r => read(r.Config), StringComparer.Ordinal);
     }
 
-    /// <summary>The committed snapshot run of each snapshot workflow that has one, by workflow id.</summary>
-    public async Task<Dictionary<string, CommittedSnapshot>> CommittedAsync(IReadOnlyCollection<string> workflowIds, CancellationToken ct) =>
+    /// <summary>
+    /// Each dedupe workflow's stored data, by workflow id (docs/features/datasets.md): its last deduped run, when, and
+    /// how many rows are stored now. Workflows with no deduped run are left out.
+    /// </summary>
+    public async Task<Dictionary<string, DedupedData>> DedupedAsync(IReadOnlyCollection<string> workflowIds, CancellationToken ct) =>
         (await db.Runs.AsNoTracking()
-            .Where(r => workflowIds.Contains(r.WorkflowId) && r.Snapshot == SnapshotStates.Committed)
-            .Select(r => new CommittedSnapshot(r.WorkflowId, r.RunId, r.SnapshotAt ?? r.CreatedAt, r.RowCount))
+            .Where(r => workflowIds.Contains(r.WorkflowId) && r.Dedupe == DedupeStates.Done)
+            .GroupBy(r => r.WorkflowId)
+            .Select(g => new
+            {
+                WorkflowId = g.Key,
+                RunId = g.Max(r => r.RunId),
+                At = g.Max(r => r.DedupeAt),
+                Rows = g.Sum(r => r.RowCount),
+            })
             .ToListAsync(ct))
-        .GroupBy(s => s.WorkflowId, StringComparer.Ordinal)
-        .ToDictionary(g => g.Key, g => g.MaxBy(s => s.RunId, StringComparer.Ordinal)!, StringComparer.Ordinal);
+        .ToDictionary(x => x.WorkflowId, x => new DedupedData(x.WorkflowId, x.RunId!, x.At ?? DateTimeOffset.UnixEpoch, x.Rows), StringComparer.Ordinal);
 
     /// <summary>The personal fields of each workflow that has any, by workflow id.</summary>
     public async Task<Dictionary<string, HashSet<string>>> PersonalAsync(IReadOnlyCollection<string>? workflowIds, CancellationToken ct)
@@ -65,9 +81,18 @@ internal sealed class Datasets(FbmcpDbContext db)
         }
     }
 
-    /// <summary>A snapshot workflow: every committed run replaces the earlier ones.</summary>
-    internal static bool IsSnapshot(JsonObject? dataset) =>
-        dataset?["mode"] is JsonValue v && v.TryGetValue(out string? mode) && mode == "snapshot";
+    internal static string? SourceKind(string config)
+    {
+        try
+        {
+            return JsonNode.Parse(config) is JsonObject o && o["source"] is JsonObject s
+                && s["kind"] is JsonValue v && v.TryGetValue(out string? kind) ? kind : null;
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return null;
+        }
+    }
 
     internal static string? FieldRoleOf(JsonNode? node)
     {
@@ -88,8 +113,8 @@ internal sealed class Datasets(FbmcpDbContext db)
     }
 }
 
-/// <summary>A snapshot workflow's current data: the run that committed last, when, and its rows.</summary>
-internal sealed record CommittedSnapshot(string WorkflowId, string RunId, DateTimeOffset At, long Rows);
+/// <summary>A dedupe workflow's stored data: its last deduped run, when it was deduped, and the rows stored now.</summary>
+internal sealed record DedupedData(string WorkflowId, string RunId, DateTimeOffset At, long Rows);
 
 /// <summary>
 /// Hides personal values in a row (docs/features/datasets.md): each personal attribute becomes <see cref="Token"/>,

@@ -11,6 +11,7 @@ The portal reads matched rows four ways. All take the same filters and read the 
 | `from`, `to` | Event time, `[from, to)`. Rows without a time never match a time range. |
 | `text` | Text the raw line contains, ignoring case. |
 | `attrs` | A JSON object every attribute of which must equal the row's. A personal field is a 400 for non-admins ([datasets.md](datasets.md)). |
+| `filters` | A JSON list of conditions, `[{"field","op","value"}]`, with the operators of `POST /query`: `eq`, `neq`, `in` (`values`), `range` (`min`, `max`), `contains`, `isNull`, `notNull`. `@source` is the terminal. A condition that cannot be used is a 400, never ignored. |
 | `rule` | `''` (default) for match rows, or a rule's name for its rule rows ([rules.md](rules.md)). The two never mix. |
 
 A filter becomes SQL over segment metadata plus a per-row check run on decoded segments.

@@ -16,6 +16,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- XxHash128 for row identity in dedupe workflows (Dedupe/RowIdentity.cs). -->
+    <PackageReference Include="System.IO.Hashing" Version="$(AspNetPatch)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <AdditionalFiles Include="Licensing/PubKeys.Generated.cs" />
     <AdditionalFiles Include="Licensing/DaphPubKeys.cs" />
   </ItemGroup>

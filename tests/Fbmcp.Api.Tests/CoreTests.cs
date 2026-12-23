@@ -49,22 +49,25 @@ public class AuditChainCheckTests
 
 public class ConfigEnvelopeTests
 {
-    private static EnvelopeResult Check(string json) => ConfigEnvelope.Check("driver-logs", JsonNode.Parse(json), 1, 1024 * 1024);
+    private static EnvelopeResult Check(string json) => ConfigEnvelope.Check("driver-logs", JsonNode.Parse(json), 1024 * 1024);
 
     [Fact]
-    public void A_full_workflow_passes_with_its_unknown_keys_as_warnings()
+    public void A_full_workflow_passes_and_an_unknown_key_is_refused()
     {
-        EnvelopeResult r = Check("""{"schemaVersion":1,"id":"driver-logs","revision":7,"$schema":"x","parse":{"parser":"pattern"},"future":{}}""");
+        EnvelopeResult r = Check("""{"schemaVersion":10,"id":"driver-logs","revision":7,"$schema":"x","parse":{"parser":"pattern"}}""");
         Assert.True(r.Ok);
         Assert.False(r.Config.ContainsKey("revision"));
         Assert.False(r.Config.ContainsKey("$schema"));
-        Assert.Contains(r.Warnings, w => w.Contains("\"future\"", StringComparison.Ordinal));
+
+        EnvelopeResult typo = Check("""{"schemaVersion":10,"id":"driver-logs","future":{}}""");
+        Assert.Contains(typo.Errors, e => e.Contains("\"future\"", StringComparison.Ordinal));
     }
 
     [Theory]
     [InlineData("""[]""", "config must be a JSON object")]
     [InlineData("""{"id":"other"}""", "id must be the string \"driver-logs\"")]
-    [InlineData("""{"schemaVersion":0}""", "schemaVersion must be an integer of 1 or more")]
+    [InlineData("""{"schemaVersion":0}""", "schemaVersion must be 10")]
+    [InlineData("""{"id":"driver-logs"}""", "schemaVersion is required and must be 10")]
     [InlineData("""{"extract":[]}""", "extract must be an object")]
     [InlineData("""{"description":5}""", "description must be a string or null")]
     [InlineData("""{"categories":[]}""", "categories must be an object")]
@@ -73,37 +76,22 @@ public class ConfigEnvelopeTests
     [Fact]
     public void Categories_are_an_object_with_entries_and_reporters_as_fbmcp_w_has_them()
     {
-        EnvelopeResult r = Check("""{"schemaVersion":2,"categories":{"entries":[{"name":"exception","attr":"detail"}],"reporters":[]}}""");
+        EnvelopeResult r = Check("""{"schemaVersion":10,"categories":{"entries":[{"name":"exception","attr":"detail"}],"reporters":[]}}""");
         Assert.True(r.Ok);
         Assert.DoesNotContain(r.Warnings, w => w.Contains("categories", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void A_newer_schema_version_is_kept_with_a_warning()
+    public void Only_the_current_schema_version_is_stored()
     {
-        EnvelopeResult r = Check("""{"schemaVersion":3}""");
-        Assert.True(r.Ok);
-        Assert.Equal(3, r.SchemaVersion);
-        Assert.Contains(r.Warnings, w => w.StartsWith("schemaVersion 3", StringComparison.Ordinal));
-    }
+        EnvelopeResult current = Check("""{"schemaVersion":10,"derive":[{"name":"sym","fromFile":"^([A-Z]+)-"}]}""");
+        Assert.True(current.Ok);
+        Assert.Equal(10, current.SchemaVersion);
+        Assert.DoesNotContain(current.Warnings, w => w.StartsWith("schemaVersion", StringComparison.Ordinal));
 
-    [Fact]
-    public void Schema_version_5_with_derive_array_is_accepted_without_warning()
-    {
-        EnvelopeResult ok = ConfigEnvelope.Check(
-            "driver-logs",
-            JsonNode.Parse("""{"schemaVersion":5,"derive":[{"name":"sym","fromFile":"^([A-Z]+)-"}]}"""),
-            maxSchemaVersion: 5,
-            maxBytes: 1024 * 1024);
-        Assert.True(ok.Ok);
-        Assert.DoesNotContain(ok.Warnings, w => w.Contains("schemaVersion 5", StringComparison.Ordinal) || w.Contains("\"derive\"", StringComparison.Ordinal));
-
-        EnvelopeResult bad = ConfigEnvelope.Check(
-            "driver-logs",
-            JsonNode.Parse("""{"schemaVersion":5,"derive":{}}"""),
-            maxSchemaVersion: 5,
-            maxBytes: 1024 * 1024);
-        Assert.Contains("derive must be an array", bad.Errors);
+        Assert.Contains("schemaVersion must be 10", Check("""{"schemaVersion":11}""").Errors);
+        Assert.Contains("schemaVersion must be 10", Check("""{"schemaVersion":9}""").Errors);
+        Assert.Contains("derive must be an array", Check("""{"schemaVersion":10,"derive":{}}""").Errors);
     }
 
     [Fact]

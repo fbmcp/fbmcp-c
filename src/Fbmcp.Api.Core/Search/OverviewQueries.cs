@@ -12,10 +12,13 @@ internal sealed record OverviewDay(DateOnly Day, long Matched);
 
 internal sealed record OverviewTerminal(string Terminal, long Count);
 
-/// <summary>One rule's flows in one window; <c>Failures</c> is failed plus timed out, <c>Timed</c> the flows with a duration.</summary>
-internal sealed record OverviewRuleWindow(long Count, long Completed, long Failures, long Failed, long Timed, long? P95);
+/// <summary>
+/// One rule's cases in one window. <c>Failures</c> are the ones its display calls bad and <c>BadMs</c> how long they lasted
+/// together; <c>Timed</c> the cases with a duration.
+/// </summary>
+internal sealed record OverviewRuleWindow(long Count, long Completed, long Failures, long Failed, long Timed, long? P95, long BadMs);
 
-internal sealed record OverviewRule(string Rule, string? Kind, OverviewRuleWindow Last24h, OverviewRuleWindow Baseline);
+internal sealed record OverviewRule(string Rule, string? Kind, OverviewRuleWindow Last24h, OverviewRuleWindow Baseline, RuleDisplay Display);
 
 internal sealed record OverviewWorkflow(
     string Workflow, string? Description, IReadOnlyList<OverviewDay> Days, DateTimeOffset? LastTs, long Last24h,
@@ -81,14 +84,15 @@ internal sealed class OverviewQueries(FbmcpDbContext db, SummaryQueries summarie
         return [.. dayPlain.Concat(basePlain).Select(t => t.Rule).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
             .Where(name => infos.Any(i => i.Name == name))
             .Select(name => new OverviewRule(name, infos.First(i => i.Name == name).Kind,
-                Window(name, dayPlain, dayOut), Window(name, basePlain, baseOut)))];
+                Window(name, dayPlain, dayOut), Window(name, basePlain, baseOut), infos.First(i => i.Name == name).Display))];
     }
 
     private static OverviewRuleWindow Window(string name, IReadOnlyList<RuleTotal> plain, IReadOnlyList<RuleTotal> byOutcome)
     {
         RuleTotal? p = plain.FirstOrDefault(t => t.Rule == name);
         long Of(string outcome) => byOutcome.Where(t => t.Rule == name && t.Outcome == outcome).Sum(t => t.Count);
-        long failed = Of(RuleOutcomes.Failed), failures = failed + Of(RuleOutcomes.Timeout);
-        return new OverviewRuleWindow(p?.Count ?? 0, Of(RuleOutcomes.Completed), failures, failed, p?.Durations.Count ?? 0, p?.Durations.P95);
+        RuleTotal[] bad = [.. byOutcome.Where(t => t.Rule == name && t.IsBad)];
+        return new OverviewRuleWindow(p?.Count ?? 0, Of(RuleOutcomes.Completed), bad.Sum(t => t.Count),
+            bad.Where(t => t.Outcome == RuleOutcomes.Failed).Sum(t => t.Count), p?.Durations.Count ?? 0, p?.Durations.P95, bad.Sum(t => t.TotalMs));
     }
 }

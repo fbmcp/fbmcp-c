@@ -150,26 +150,26 @@ public sealed class Run
     public string? Result { get; set; }
 
     /// <summary>
-    /// A snapshot workflow's run (docs/features/datasets.md): null until it commits or aborts, then one of
-    /// <see cref="SnapshotStates"/>. Always null for append workflows.
+    /// A run of a dedupe workflow (docs/features/datasets.md): null while it runs, then one of <see cref="DedupeStates"/>.
+    /// Always null for other workflows.
     /// </summary>
-    public string? Snapshot { get; set; }
+    public string? Dedupe { get; set; }
 
-    /// <summary>When <see cref="Snapshot"/> last changed.</summary>
-    public DateTimeOffset? SnapshotAt { get; set; }
+    /// <summary>When <see cref="Dedupe"/> last changed.</summary>
+    public DateTimeOffset? DedupeAt { get; set; }
 }
 
-/// <summary>Where a snapshot run stands (docs/features/datasets.md).</summary>
-public static class SnapshotStates
+/// <summary>Where a run of a dedupe workflow stands (docs/features/datasets.md).</summary>
+public static class DedupeStates
 {
-    /// <summary>The workflow's current data: it replaced every earlier run.</summary>
-    public const string Committed = "committed";
+    /// <summary>The run ended well; fbmcp-c has yet to drop its repeated rows and recompute the totals.</summary>
+    public const string Pending = "pending";
 
-    /// <summary>A newer run committed; this run's rows, summaries and categories were deleted.</summary>
-    public const string Superseded = "superseded";
+    /// <summary>Its rows are deduplicated, older versions of its keys moved to the history, and the totals recomputed.</summary>
+    public const string Done = "done";
 
-    /// <summary>The run failed, was cancelled, or never committed; its data was deleted.</summary>
-    public const string Aborted = "aborted";
+    /// <summary>The run failed or was cancelled: its data was deleted, so the next read stores those rows again.</summary>
+    public const string Dropped = "dropped";
 }
 
 public static class RunOrigins
@@ -316,26 +316,6 @@ public sealed class RunSubjectDim
     public DateTimeOffset ReceivedAt { get; set; }
 }
 
-/// <summary>
-/// What the last export of a snapshot workflow held, kept when a newer export replaced it (docs/features/datasets.md):
-/// per dimension value and measure, the rows and the sum, over every day. Dimension, value and measure "" is every row.
-/// Only the newest replaced export is kept per workflow, so "since the last export" can be told without its rows.
-/// </summary>
-public sealed class SnapshotDigest
-{
-    public string Workflow { get; set; } = "";
-    public string Dimension { get; set; } = "";
-    public string Value { get; set; } = "";
-    public string Measure { get; set; } = "";
-
-    /// <summary>The replaced run, and when it had committed.</summary>
-    public string RunId { get; set; } = "";
-    public DateTimeOffset RunAt { get; set; }
-
-    public long N { get; set; }
-    public double Sum { get; set; }
-}
-
 public static class CategorySources
 {
     public const string Result = "result";
@@ -381,7 +361,10 @@ public static class RuleOutcomes
     public const string Timeout = "timeout";
     public const string Abandoned = "abandoned";
 
-    public static IReadOnlyList<string> All { get; } = [Completed, Failed, Timeout, Abandoned];
+    /// <summary>The data ended before the instance did (fbmcp-w's <c>reportOpen</c>): it lasted at least <c>open_ms</c>.</summary>
+    public const string Open = "open";
+
+    public static IReadOnlyList<string> All { get; } = [Completed, Failed, Timeout, Abandoned, Open];
 }
 
 public sealed class IngestRequest
@@ -686,9 +669,33 @@ public sealed class SavedFilterList
 }
 
 /// <summary>
-/// The portal-wide detection settings (what counts as "needs attention", the usual-day window, how long silence
-/// means a stopped run): one row, read and replaced whole. Only the values that differ from the defaults are stored.
+/// The cursor and read lease of a workflow that reads a source (docs/features/sources.md): one row per workflow.
 /// </summary>
+public sealed class SourceCursor
+{
+    public string WorkflowId { get; set; } = "";
+
+    /// <summary>What the source reads, as the agent hashed it; a cursor of another fingerprint is not used.</summary>
+    public string? Fingerprint { get; set; }
+
+    /// <summary>The library's opaque cursor token: the next read starts after it.</summary>
+    public string? Cursor { get; set; }
+
+    /// <summary>The run that stored the cursor. An older run never replaces it.</summary>
+    public string? CursorRunId { get; set; }
+
+    public string? CursorAgentId { get; set; }
+    public DateTimeOffset? SavedAt { get; set; }
+
+    /// <summary>The agent reading the source now, if any (docs/features/sources.md).</summary>
+    public string? LeaseAgentId { get; set; }
+
+    public string? LeaseRunId { get; set; }
+
+    /// <summary>When the read lease ends unless the agent renews it.</summary>
+    public DateTimeOffset? LeaseUntil { get; set; }
+}
+
 public sealed class DetectionSettingsRow
 {
     /// <summary>Always 1: there is one row.</summary>

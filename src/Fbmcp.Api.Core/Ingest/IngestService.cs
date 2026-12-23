@@ -31,7 +31,7 @@ internal enum IngestOutcome
     Invalid,
     Forbidden,
 
-    /// <summary>The request cannot apply yet, or no longer: for example a snapshot commit before every row arrived.</summary>
+    /// <summary>The request cannot apply yet, or no longer.</summary>
     Conflict,
 }
 
@@ -85,7 +85,7 @@ internal sealed class IngestService(
         {
             return InvalidElement(body, agentId);
         }
-        List<SegmentMeta>? segments = ToSegments(batch.Rows);
+        List<SegmentMeta>? segments = ToSegments(batch.Rows, await Configs.NumberFormat.DecimalCommaAsync(db, batch.Workflow, ct, batch.Revision));
         if (segments is null)
         {
             return new IngestResult(IngestOutcome.Invalid, Error: "a row is missing a standard column");
@@ -110,7 +110,9 @@ internal sealed class IngestService(
         await catalog.EnsureDaysAsync(conn, segments.Select(m => m.EventDay), ct);
         long[] ids = await SegmentStore.NextIdsAsync(conn, segments.Count, ct);
         int rows = segments.Sum(m => m.Rows);
+        // A dedupe workflow's subject links are counted by the dedupe job, over the rows it keeps.
         Dictionary<(string Subject, string Dimension, string Value), long>? subjectDims = h.Rule.Length == 0
+            && !await Dedupe.DedupeRuns.IsDedupeAsync(db, h.Workflow, ct)
             ? await ExtractSubjectDimsAsync(h.Workflow, segments, ct)
             : null;
 
@@ -129,6 +131,7 @@ internal sealed class IngestService(
             }
             // A run's row count is its match rows; rule rows are counted by their rule summaries.
             await RunStore.RecordIngestAsync(db, h.RunId, h.Rule.Length > 0 ? 0 : rows, h.Revision, h.ConfigHash, h.CycleId, now, ct);
+            if (h.Rule.Length == 0) await Dedupe.DedupeRuns.ReopenAsync(db, h.RunId, now, ct);
             await tx.CommitAsync(ct);
         }
         finally
@@ -178,7 +181,7 @@ internal sealed class IngestService(
             if (dimIndices.Count == 0) continue;
 
             SegmentData d = SegmentData.DecodeProjected(
-                m.Data, m.RawLength, m.Attrs,
+                m.Data, m.Attrs,
                 needTime: false, needMeta: false, needRaw: false,
                 needAttrs: need.ToArray(), decodeTextForNumeric: true);
             for (int r = 0; r < d.Count; r++)
@@ -205,7 +208,7 @@ internal sealed class IngestService(
     /// JSON rows as segments: consecutive rows of one source, up to 1,000 and one UTC day each. Null when a row
     /// lacks raw or line.
     /// </summary>
-    internal static List<SegmentMeta>? ToSegments(IReadOnlyList<JsonElement> rows)
+    internal static List<SegmentMeta>? ToSegments(IReadOnlyList<JsonElement> rows, bool decimalComma = false)
     {
         var parsed = new List<JsonRow>(rows.Count);
         foreach (JsonElement r in rows)
@@ -231,7 +234,7 @@ internal sealed class IngestService(
                 end++;
             }
             string[] attrs = [.. parsed.Skip(start).Take(end - start).SelectMany(r => r.Attrs.Keys).Distinct().Order(StringComparer.Ordinal)];
-            var builder = new SegmentBuilder(attrs);
+            var builder = new SegmentBuilder(attrs, decimalComma);
             var values = new AttrValueBox[attrs.Length];
             for (int i = start; i < end; i++)
             {
@@ -296,6 +299,11 @@ internal sealed class IngestService(
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
+        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps (docs/features/datasets.md).
+        if (await Dedupe.DedupeRuns.IsDedupeAsync(db, batch.Workflow, ct))
+        {
+            return new IngestResult(IngestOutcome.Stored);
+        }
         if (!await ClaimRequestAsync(batch, IngestKinds.Summaries, batch.Rows.Count, now, ct))
         {
             return new IngestResult(IngestOutcome.Duplicate);
@@ -351,6 +359,10 @@ internal sealed class IngestService(
         {
             result["error"] = error;
         }
+        if (body["source"] is JsonObject source)
+        {
+            result["source"] = SourceOf(source);
+        }
         DateTimeOffset now = time.GetUtcNow();
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         Run? run = await EnsureRunAsync(
@@ -368,9 +380,35 @@ internal sealed class IngestService(
         run.LastEventAt = finished;
         run.FinishedAt = finished;
         run.Result = result.ToJsonString();
+        await Dedupe.DedupeRuns.EndAsync(db, run, now, ct);
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
+        catalog.Bump();
         return new IngestResult(IngestOutcome.Stored);
+    }
+
+    private static readonly string[] SourceNumbers = ["httpStatus", "pages", "requests", "bytes", "recordsSeen", "recordsOld", "recordsMatched", "badTimes"];
+
+    /// <summary>
+    /// What a source run read (docs/features/sources.md): only the known fields, with their types, so a run record
+    /// never keeps more than the agent's run report names.
+    /// </summary>
+    private static JsonObject SourceOf(JsonObject s)
+    {
+        var o = new JsonObject();
+        foreach (string key in (string[])["kind", "name", "status"])
+        {
+            if (JsonValues.String(s[key]) is { } v) o[key] = v.Length <= 512 ? v : v[..512];
+        }
+        foreach (string key in SourceNumbers)
+        {
+            if (s[key] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue(out long n)) o[key] = n;
+        }
+        foreach (string key in (string[])["resumed", "cursorSaved"])
+        {
+            if (s[key] is JsonValue v && v.GetValueKind() is JsonValueKind.True or JsonValueKind.False) o[key] = v.GetValue<bool>();
+        }
+        return o;
     }
 
     /// <summary>/ingest/categories: matched rows per category value and day, from fbmcp-w's own reporter (docs/features/categories.md).</summary>
@@ -394,6 +432,11 @@ internal sealed class IngestService(
         if (await EnsureRunAsync(batch, agentId, now, ct) is null)
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
+        }
+        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps (docs/features/datasets.md).
+        if (await Dedupe.DedupeRuns.IsDedupeAsync(db, batch.Workflow, ct))
+        {
+            return new IngestResult(IngestOutcome.Stored);
         }
         if (!await ClaimRequestAsync(batch, IngestKinds.Categories, batch.Rows.Count, now, ct))
         {
@@ -456,6 +499,11 @@ internal sealed class IngestService(
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
+        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps (docs/features/datasets.md).
+        if (await Dedupe.DedupeRuns.IsDedupeAsync(db, batch.Workflow, ct))
+        {
+            return new IngestResult(IngestOutcome.Stored);
+        }
         if (!await ClaimRequestAsync(batch, IngestKinds.Measures, incoming.Count, now, ct))
         {
             return new IngestResult(IngestOutcome.Duplicate);
@@ -513,6 +561,11 @@ internal sealed class IngestService(
         if (await EnsureRunAsync(batch, agentId, now, ct) is null)
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
+        }
+        // A dedupe workflow's rule summaries are computed by fbmcp-c from the flow instances it keeps.
+        if (await Dedupe.DedupeRuns.IsDedupeAsync(db, batch.Workflow, ct))
+        {
+            return new IngestResult(IngestOutcome.Stored);
         }
         if (!await ClaimRequestAsync(batch, IngestKinds.Rules, rows.Count, now, ct))
         {

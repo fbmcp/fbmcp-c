@@ -36,6 +36,9 @@ internal static class WorkflowAndWorkEndpoints
         wf.MapGet("/{workflowId}/diff", Diff).WithName("diffWorkflowRevisions").RequireAuthorization(Policies.Viewer);
         wf.MapPut("/{workflowId}/config", Store).WithName("storeWorkflowConfig").Produces(StatusCodes.Status412PreconditionFailed).RequireAuthorization(Policies.Operator);
 
+        // The cursor may hold record ids: operators only (docs/features/sources.md).
+        wf.MapGet("/{workflowId}/source", GetSource).WithName("getWorkflowSource").RequireAuthorization(Policies.Operator);
+        wf.MapDelete("/{workflowId}/source/cursor", ResetSourceCursor).WithName("resetWorkflowSourceCursor").RequireAuthorization(Policies.Operator);
         wf.MapPut("/{workflowId}/thresholds", StoreThresholds).WithName("storeWorkflowThresholds").RequireAuthorization(Policies.Operator);
         wf.MapPost("/{workflowId}/ingest", UploadWorkflowFiles)
             .WithName("uploadWorkflowFiles")
@@ -90,8 +93,10 @@ internal static class WorkflowAndWorkEndpoints
     {
         string[] ids = [.. items.Select(w => w.Id)];
         Dictionary<string, JsonObject?> sets = await datasets.OfAsync(ids, ct);
-        Dictionary<string, CommittedSnapshot> snapshots = await datasets.CommittedAsync(ids, ct);
-        return [.. items.Select(w => WorkflowDto.From(w, sets.GetValueOrDefault(w.Id), snapshots.GetValueOrDefault(w.Id)))];
+        Dictionary<string, DedupedData> deduped = await datasets.DedupedAsync(ids, ct);
+        Dictionary<string, string?> sources = await datasets.SourceKindsAsync(ids, ct);
+        return [.. items.Select(w => WorkflowDto.From(
+            w, sets.GetValueOrDefault(w.Id), deduped.GetValueOrDefault(w.Id), sources.GetValueOrDefault(w.Id)))];
     }
 
     private static async Task<Results<Ok<RevisionDto>, NotFound>> GetLatest(string workflowId, ConfigService configs, HttpContext http, CancellationToken ct)
@@ -171,15 +176,48 @@ internal static class WorkflowAndWorkEndpoints
         PortalUser user = PortalUserClaims.Of(principal);
         await log.RecordAsync(user, "thresholds.stored", "workflow", workflowId, new JsonObject { ["thresholds"] = body.Thresholds?.DeepClone() }, ct);
         return TypedResults.Ok(WorkflowDto.From(workflow, (await datasets.OfAsync([workflowId], ct)).GetValueOrDefault(workflowId),
-            (await datasets.CommittedAsync([workflowId], ct)).GetValueOrDefault(workflowId)));
+            (await datasets.DedupedAsync([workflowId], ct)).GetValueOrDefault(workflowId),
+            (await datasets.SourceKindsAsync([workflowId], ct)).GetValueOrDefault(workflowId)));
+    }
+
+    /// <summary>The cursor and read lease of a workflow that reads a source.</summary>
+    private static async Task<Results<Ok<SourceStateDto>, NotFound>> GetSource(
+        string workflowId, Fbmcp.Api.Core.Runs.SourceCursors sources, CancellationToken ct) =>
+        Ids.IsWorkflowId(workflowId) && await sources.GetAsync(workflowId, ct) is { } st
+            ? TypedResults.Ok(SourceStateDto.From(st))
+            : TypedResults.NotFound();
+
+    /// <summary>Forgets the cursor: the next read starts from the beginning of the source.</summary>
+    private static async Task<Results<NoContent, NotFound, Conflict<ProblemDetails>>> ResetSourceCursor(
+        string workflowId, ClaimsPrincipal principal, Fbmcp.Api.Core.Runs.SourceCursors sources, PortalActionLog log, CancellationToken ct)
+    {
+        Fbmcp.Api.Core.Runs.SourceOutcome outcome = Ids.IsWorkflowId(workflowId)
+            ? await sources.ResetAsync(workflowId, ct)
+            : Fbmcp.Api.Core.Runs.SourceOutcome.NotFound;
+        if (outcome == Fbmcp.Api.Core.Runs.SourceOutcome.Conflict)
+        {
+            return TypedResults.Conflict(new ProblemDetails { Title = "a read is in progress", Detail = "try again after the current read ends", Status = 409 });
+        }
+        if (outcome != Fbmcp.Api.Core.Runs.SourceOutcome.Ok)
+        {
+            return TypedResults.NotFound();
+        }
+        await log.RecordAsync(PortalUserClaims.Of(principal), "source.cursor.reset", "workflow", workflowId, new JsonObject(), ct);
+        return TypedResults.NoContent();
     }
 
     private static async Task<Results<Created<WorkItemDto>, Ok<WorkItemDto>, ValidationProblem>> CreateWork(
-        [FromBody] CreateWorkRequest body, ClaimsPrincipal principal, WorkService work, PortalActionLog log, CancellationToken ct)
+        [FromBody] CreateWorkRequest body, ClaimsPrincipal principal, WorkService work, PortalActionLog log,
+        Fbmcp.Api.Core.Runs.SourceCursors sources, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (!Ids.IsWorkflowId(body.WorkflowId)) errors["workflowId"] = ["not a workflow id"];
-        if (body.Archives is null || body.Archives.Count == 0 || body.Archives.Any(string.IsNullOrWhiteSpace)) errors["archives"] = ["at least one archive path"];
+        // A workflow that reads an API or a database takes no archives (docs/features/sources.md).
+        else if (await sources.ReadsSourceAsync(body.WorkflowId, ct))
+        {
+            if (body.Archives is { Count: > 0 }) errors["archives"] = ["the workflow reads a source; it takes no archives"];
+        }
+        else if (body.Archives is null || body.Archives.Count == 0 || body.Archives.Any(string.IsNullOrWhiteSpace)) errors["archives"] = ["at least one archive path"];
         if (body.Sets?.Any(s => !s.Contains('=', StringComparison.Ordinal)) == true) errors["sets"] = ["each set is path=value"];
         if (body.TargetAgentId is not null && !Ids.IsAgentId(body.TargetAgentId)) errors["targetAgentId"] = ["not an agent id"];
         if (body.WorkId is not null && !Ids.IsWorkId(body.WorkId)) errors["workId"] = ["1-128 characters"];
@@ -191,7 +229,7 @@ internal static class WorkflowAndWorkEndpoints
         }
         PortalUser user = PortalUserClaims.Of(principal);
         (CreateWorkOutcome outcome, WorkItem? item) = await work.CreateAsync(new CreateWork(
-            body.WorkflowId, body.Revision, body.Archives!, body.Sets ?? [], body.TargetAgentId, body.RequestId, body.WorkId, user.Name, user.Id), ct);
+            body.WorkflowId, body.Revision, body.Archives ?? [], body.Sets ?? [], body.TargetAgentId, body.RequestId, body.WorkId, user.Name, user.Id), ct);
         switch (outcome)
         {
             case CreateWorkOutcome.Created:

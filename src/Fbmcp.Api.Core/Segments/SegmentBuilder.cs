@@ -13,6 +13,7 @@ namespace Fbmcp.Api.Core.Segments;
 internal sealed class SegmentBuilder
 {
     private readonly string[] _attrs;
+    private readonly bool _decimalComma;
     private readonly ByteWriter _ts = new(8 * 1024);
     private readonly ByteWriter _line = new(4 * 1024);
     private readonly ByteWriter _flags = new(1024);
@@ -31,8 +32,9 @@ internal sealed class SegmentBuilder
     private long _tsMax = long.MinValue;
     private int _timed;
 
-    public SegmentBuilder(string[] attrs)
+    public SegmentBuilder(string[] attrs, bool decimalComma = false)
     {
+        _decimalComma = decimalComma;
         _attrs = attrs;
         _attrCols = new ByteWriter[attrs.Length];
         _colAcc = new ColAcc[attrs.Length];
@@ -92,7 +94,7 @@ internal sealed class SegmentBuilder
 
             if (tag == SegmentFormat.TagJson)
             {
-                if (SegmentFormat.TryNumber(v, out double jnum))
+                if (SegmentFormat.TryNumber(v, false, out double jnum))
                 {
                     acc.AddJsonNumeric(pos, jnum);
                     if (hasTime) AddMinuteNum(a, minute, jnum, ts, pos);
@@ -104,7 +106,7 @@ internal sealed class SegmentBuilder
                 continue;
             }
 
-            if (SegmentFormat.TryNumber(v, out double number))
+            if (SegmentFormat.TryNumber(v, _decimalComma, out double number))
             {
                 bool lossless = number.TryFormat(canonical, out int written, default, CultureInfo.InvariantCulture)
                     && v.SequenceEqual(canonical[..written]);
@@ -188,7 +190,7 @@ internal sealed class SegmentBuilder
         header.Bytes(SegmentFormat.Fc2Magic);
         header.Var((ulong)n);
         header.Var((ulong)_attrs.Length);
-        header.Byte(_timed > 0 ? (byte)1 : (byte)0);
+        header.Byte((byte)((_timed > 0 ? 1 : 0) | (_decimalComma ? 2 : 0)));
 
         var payload = new ByteWriter(Math.Max(256, totalRaw / 2));
         void WriteSec(ReadOnlySpan<byte> sec)

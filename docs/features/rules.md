@@ -1,6 +1,18 @@
 # Rules
 
-A rule answers a business question about a workflow's log lines: how long it takes from a start line to an end line (`duration`), or whether lines happened in order for one transaction (`sequence`). Counting lines is not a rule. The agent evaluates rules while it reads a run; fbmcp-c stores what they found and serves it to the portal.
+A rule answers a business question about a workflow's log lines: how long it takes from a start line to an end line (`duration`), or whether lines happened in order for one transaction (`sequence`). Counting lines is not a rule. The agent evaluates these while it reads a run; fbmcp-c stores what they found and serves it to the portal.
+
+A third kind, `condition`, says when a stored value was outside its limits. The agent does not evaluate it: fbmcp-c does.
+
+## Condition rules
+
+They live in `rules.conditions` of the workflow config (fields: fbmcp-w's `docs/features/rules.md`). Nothing is stored for them: `ConditionCases` works the cases out from the stored rows when they are read, over the whole history, and keeps the answer in memory until rows arrive or the config changes. So a new or changed rule covers past data at once, and a case may span runs.
+
+- `ConditionRule` is a pure function: one number per bucket in, cases out.
+- A bucket without data is never zero. It counts as `missing` inside a case; more than 3 in a row end the case.
+- `usual` is the median of the `usualDays` before the bucket. `lastYear` is the same date a year earlier.
+- A case that the data does not see the end of is `open`, and means the same as a finished one.
+- Totals, the overview and reports read them in the same shape as the other rules.
 
 ## What fbmcp-c receives
 
@@ -31,11 +43,19 @@ Percentiles cannot be added up, so every summary and rollup row keeps a **durati
 
 ## Reading (role `viewer`)
 
-Filters: `workflow`, `rule`, `runId`, `terminal`, `outcome` (`completed`, `failed`, `timeout`, `abandoned`), `from`, `to`. Times are when the instance's first step happened.
+Filters: `workflow`, `rule`, `runId`, `terminal`, `outcome` (`completed`, `failed`, `timeout`, `abandoned`, `open`), `from`, `to`. Times are when the instance's first step happened.
 
 ### `GET /api/v1/rules?workflow=`
 
-The rules of the latest revision, in config order, with `name`, `kind`, `description`, `within`, `steps` and `hasResults`. A rule with results that is no longer configured follows, with `inConfig` false. Without `workflow`, every workflow's rules.
+The rules of the latest revision, in config order, with `name`, `kind`, `description`, `within`, `steps`, `hasResults`, `display` (with every default filled in), `condition` for a condition rule, and `filterFields`: what its results can be filtered by. A rule with results that is no longer configured follows, with `inConfig` false. Without `workflow`, every workflow's rules.
+
+### `GET /api/v1/rules/results?workflow=&rule=`
+
+One rule's whole answer, the same shape for every kind: `total` and `groups` (cases, outcomes, `totalMs`, `badMs`, median and longest, watched and affected buckets, `impact`), `trend` per day, week or month, and `items`, the newest cases. `from`, `to`, `terminal` and `filters` narrow it; `items` and `groups` set how many. A case that touches the range counts, with only its time inside. A filter on a field the rule does not have is a 400, never ignored.
+
+### `POST /api/v1/rules/preview` (role `operator`)
+
+`{ "workflow", "condition" }`: what a condition rule would find in the stored rows, before it is saved. Nothing is stored.
 
 ### `GET /api/v1/rules/totals`
 

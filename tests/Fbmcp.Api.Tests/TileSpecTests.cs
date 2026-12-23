@@ -106,6 +106,31 @@ public class TileSpecTests
     }
 
     [Fact]
+    public void Pace_ratio_and_same_period_last_year_specs_validate()
+    {
+        (TileSpec? pace, var paceErr) = Run("""{"kind":"pace","title":"Booking pace","workflow":"hotel-bookings","measure":"room_revenue","lookbackDays":30}""");
+        Assert.Empty(paceErr);
+        Assert.Equal(TileKind.Pace, pace!.Kind);
+        Assert.Equal(30, pace.LookbackDays);
+
+        (TileSpec? ratio, var ratioErr) = Run("""{"kind":"query","title":"Weighted ADR","workflow":"hotel-pnl","measure":"rev_rooms","denominator":"rooms_sold","agg":"ratio"}""");
+        Assert.Empty(ratioErr);
+        Assert.Equal(TileAgg.Ratio, ratio!.Agg);
+        Assert.Equal("rooms_sold", ratio.Denominator);
+
+        (_, var badRatio) = Run("""{"kind":"query","title":"Weighted ADR","workflow":"hotel-pnl","measure":"rev_rooms","agg":"ratio"}""");
+        Assert.True(badRatio.ContainsKey("denominator"));
+
+        (TileSpec? yoy, var yoyErr) = Run("""{"kind":"total","title":"YoY bookings","range":"last_30d","compare":"samePeriodLastYear"}""");
+        Assert.Empty(yoyErr);
+        Assert.Equal(TileCompare.SamePeriodLastYear, yoy!.Compare);
+
+        (TileSpec? multiYear, var myErr) = Run("""{"kind":"query","title":"3-year trend","workflow":"hotel-pnl","measure":"total_revenue","agg":"sum","from":"2024-01-01T00:00:00Z","to":"2026-12-31T00:00:00Z"}""");
+        Assert.Empty(myErr);
+        Assert.NotNull(multiYear);
+    }
+
+    [Fact]
     public void Dashboard_errors_point_at_the_tile()
     {
         var errors = new Dictionary<string, string[]>();

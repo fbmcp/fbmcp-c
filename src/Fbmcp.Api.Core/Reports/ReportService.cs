@@ -104,7 +104,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         Dictionary<string, (long Instances, long Failures)> ruleByTerminal = ruleSets.SelectMany(s => s.TerminalOutcome)
             .Where(t => t.Terminal is not null).GroupBy(t => t.Terminal!)
             .ToDictionary(g => g.Key, g => (g.Sum(t => t.Count),
-                g.Where(t => t.Outcome is RuleOutcomes.Failed or RuleOutcomes.Timeout).Sum(t => t.Count)));
+                g.Where(t => t.IsBad).Sum(t => t.Count)));
         Dictionary<string, ReportGroup> prevByTerminal = termPrev.Where(t => t.Terminal is not null).ToDictionary(t => t.Terminal!);
         ReportTerminalRow TerminalRow(ReportGroup t, int divisor)
         {
@@ -138,7 +138,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
                 && Grew(nowRate, prevRate, th.EventsRatio, th.EventsMinExtra))
             {
                 issues.Add(new ReportIssue("workflow_events", id, id, Round(nowRate), Round(prevRate), Ratio(nowRate, prevRate),
-                    Invariant($"{id}: {Round(nowRate)} matches per day with data, against {Round(prevRate)} in the comparison range.")));
+                    Invariant($"{id}: {Round(nowRate)} events per day with data, against {Round(prevRate)} in the comparison range.")));
             }
             if (now.DaysWithData > 0 && prev.DaysWithData > 0)
             {
@@ -149,7 +149,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
                     .Where(t => Grew(t.Now, t.Prev, th.TerminalRatio, th.TerminalMinExtra, fromZero: true))
                     .OrderByDescending(t => t.Now - t.Prev).Take(MaxSpikesPerWorkflow)
                     .Select(t => new ReportIssue("terminal_spike", id, t.Item1, Round(t.Now), Round(t.Prev), Ratio(t.Now, t.Prev),
-                        Invariant($"Terminal {t.Item1} in {id}: {Round(t.Now)} matches per day, against {Round(t.Prev)} in the comparison range."))));
+                        Invariant($"Terminal {t.Item1} in {id}: {Round(t.Now)} events per day, against {Round(t.Prev)} in the comparison range."))));
             }
             int missing = days - wfDays.Count(g => g.Workflow == id && g.Period is not null);
             if (missing > 0 && wfDays.Any(g => g.Workflow == id && g.Period is not null))
@@ -165,7 +165,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
             if (prevDataDays > 0 && Grew(nowRate, prevRate, setThresholds.EventsRatio, setThresholds.EventsMinExtra))
             {
                 issues.Add(new ReportIssue("category_growth", null, $"{c.Name}: {c.Value}", Round(nowRate), Round(prevRate), Ratio(nowRate, prevRate),
-                    Invariant($"{c.Name} {c.Value}: {Round(nowRate)} matches per day, against {Round(prevRate)} in the comparison range.")));
+                    Invariant($"{c.Name} {c.Value}: {Round(nowRate)} events per day, against {Round(prevRate)} in the comparison range.")));
             }
         }
         IReadOnlyList<ReportIssue> sorted = Sort(issues);
@@ -211,7 +211,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
             IReadOnlyList<ReportGroup> worstTerminals = await G(wFrom, wTo, false, true, null);
             int worstDivisor = Math.Max(worst.Counts.DaysWithData, 1);
             drill = new ReportDrillDown(worst,
-                Invariant($"Highest matches per day with data: {worst.Counts.PerDay} in {worst.Label}, against {setCounts.PerDay} over the whole range."),
+                Invariant($"Highest events per day with data: {worst.Counts.PerDay} in {worst.Label}, against {setCounts.PerDay} over the whole range."),
                 finer is { } fu ? Unit(fu) : null, parts, worstDay,
                 [.. worstTerminals.Where(t => t.Terminal is not null && t.Matched > 0).OrderByDescending(t => t.Matched)
                     .ThenBy(t => t.Terminal, StringComparer.Ordinal).Take(r.Top).Select(t => TerminalRow(t, worstDivisor))],
@@ -247,7 +247,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         charts.Add(new ReportChart("matches-per-period", "bar", $"Matches per {Unit(r.Granularity)}", "matches", null, px,
         [
             Series("matches", px, [.. periods.Select(p => p.Counts.DaysWithData > 0 ? (double?)p.Counts.Matched : null)]),
-            Series("matches per day with data", px, [.. periods.Select(p => p.Counts.PerDay)]),
+            Series("events per day with data", px, [.. periods.Select(p => p.Counts.PerDay)]),
         ]));
 
         // One category name only (the one of the top value): a match counts once per category name, so stacking
@@ -270,7 +270,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         if (terminals.Worst.Count > 0)
         {
             string[] tx = [.. terminals.Worst.Select(t => t.Terminal)];
-            charts.Add(new ReportChart("terminals-worst", "ranking", "Worst terminals, matches per day with data", "matches per day", null, tx,
+            charts.Add(new ReportChart("terminals-worst", "ranking", "Worst terminals, events per day with data", "events per day", null, tx,
             [
                 Series("range", tx, [.. terminals.Worst.Select(t => (double?)t.PerDay)]),
                 Series("comparison range", tx, [.. terminals.Worst.Select(t => t.PreviousPerDay)]),
@@ -346,9 +346,12 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         IReadOnlyList<RuleTotal> dayPlain = await rules.TotalsAsync(F(from, to), true, false, false, ct);
         IReadOnlyList<RuleTotal> terminalOutcome = await rules.TotalsAsync(F(from, to), false, true, true, ct);
         ReportRuleSummary[] summaries = [.. plain.Concat(prevPlain).Select(t => t.Rule).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)
-            .Select(name => new ReportRuleSummary(workflow, name, infos.FirstOrDefault(i => i.Name == name)?.Kind,
-                RuleCounts(outcome.Where(t => t.Rule == name), plain.FirstOrDefault(t => t.Rule == name)),
-                RuleCounts(prevOutcome.Where(t => t.Rule == name), prevPlain.FirstOrDefault(t => t.Rule == name))))];
+            .Select(name => (Name: name, Info: infos.FirstOrDefault(i => i.Name == name)))
+            .Select(x => (x.Name, x.Info, Display: x.Info?.Display ?? RuleDisplay.Default(x.Name)))
+            .Select(x => new ReportRuleSummary(workflow, x.Name, x.Info?.Kind,
+                RuleCounts(outcome.Where(t => t.Rule == x.Name), plain.FirstOrDefault(t => t.Rule == x.Name)),
+                RuleCounts(prevOutcome.Where(t => t.Rule == x.Name), prevPlain.FirstOrDefault(t => t.Rule == x.Name)),
+                x.Display.Question, x.Display.CaseOne, x.Display.CaseMany, x.Display.CaseIsProblem))];
         return summaries.Length == 0 ? null : new RuleSet(workflow, summaries, dayOutcome, dayPlain, terminalOutcome);
     }
 
@@ -358,16 +361,27 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         foreach (ReportRuleSummary rule in s.Rules)
         {
             ReportRuleCounts now = rule.Current, prev = rule.Previous;
+            if (rule.CaseIsProblem)
+            {
+                // Every case is a problem, so its share says nothing: compare how long they lasted together.
+                if (now.BadMs > 0 && now.BadMs >= th.FailRatio * prev.BadMs)
+                {
+                    double hours = now.BadMs / 3_600_000d, prevHours = prev.BadMs / 3_600_000d;
+                    yield return new ReportIssue("rule_time", s.Workflow, rule.Rule, Round(hours), Round(prevHours), Ratio(hours, prevHours),
+                        Invariant($"{rule.Question} {now.Failures} {(now.Failures == 1 ? rule.CaseOne : rule.CaseMany)}, {Round(hours)} hours in all, against {Round(prevHours)} hours in the comparison range."));
+                }
+                continue;
+            }
             double share = now.FailureShare ?? 0, prevShare = prev.FailureShare ?? 0;
             if (now.Failures >= th.FailMin && now.Failures > 0 && (prevShare <= 0 || share >= th.FailRatio * prevShare))
             {
                 yield return new ReportIssue("rule_failures", s.Workflow, rule.Rule, share, prevShare, Ratio(share, prevShare),
-                    Invariant($"Rule {rule.Rule} in {s.Workflow}: {now.Failures} of {now.Instances} failed or timed out ({Round(share * 100)}%), against {Round(prevShare * 100)}% in the comparison range."));
+                    Invariant($"{rule.Question} {now.Failures} of {now.Instances} {rule.CaseMany} went wrong ({Round(share * 100)}%), against {Round(prevShare * 100)}% in the comparison range."));
             }
             if (now.Timed >= th.SlowMin && now.P95Ms is { } p95 && prev.P95Ms is { } prevP95 && prevP95 > 0 && p95 >= th.SlowRatio * prevP95)
             {
                 yield return new ReportIssue("rule_slow", s.Workflow, rule.Rule, p95, prevP95, Ratio(p95, prevP95),
-                    Invariant($"Rule {rule.Rule} in {s.Workflow}: p95 {p95} ms over {now.Timed} timed flows, against {prevP95} ms in the comparison range."));
+                    Invariant($"{rule.Question} The slowest 5% of {now.Timed} {rule.CaseMany} took {p95} ms or longer, against {prevP95} ms in the comparison range."));
             }
         }
     }

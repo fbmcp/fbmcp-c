@@ -91,7 +91,7 @@ internal sealed class ConfigService(
             return new PutConfigResult(PutOutcome.PreconditionFailed);
         }
         ConfigsOptions o = options.Value;
-        EnvelopeResult envelope = ConfigEnvelope.Check(cmd.WorkflowId, cmd.Config, o.MaxSchemaVersion, o.MaxConfigBytes);
+        EnvelopeResult envelope = ConfigEnvelope.Check(cmd.WorkflowId, cmd.Config, o.MaxConfigBytes);
         if (!envelope.Ok)
         {
             return new PutConfigResult(PutOutcome.Invalid, Errors: envelope.Errors);

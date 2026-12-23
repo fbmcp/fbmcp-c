@@ -27,6 +27,12 @@ internal sealed record RowFilter
     /// <summary>A JSON object the row's attrs must contain, for example {"level":"ERROR"}.</summary>
     public string? Attrs { get; init; }
 
+    /// <summary>
+    /// Further conditions on @source and the attributes, all of which must hold, with the operators and meaning of
+    /// <c>POST /query</c> (docs/features/row-queries.md). Not @time, and not another workflow's fields.
+    /// </summary>
+    public IReadOnlyList<Query.QueryFilter> Filters { get; init; } = [];
+
     /// <summary>"" for match rows; a rule's name for its rule rows (docs/features/rules.md). The two never mix.</summary>
     public string Rule { get; init; } = "";
 

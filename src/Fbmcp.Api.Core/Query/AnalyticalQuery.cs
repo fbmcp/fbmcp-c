@@ -34,7 +34,7 @@ internal sealed record QueryFilter(
 
 internal sealed record QueryGroupBy(string Field, string? Workflow = null, string? Bucket = null);
 
-internal sealed record QueryMetric(string? Field, string Agg, string? Alias = null);
+internal sealed record QueryMetric(string? Field, string Agg, string? Alias = null, string? Denominator = null);
 
 internal sealed record QueryTop(int Limit, string Metric, bool Desc = true);
 

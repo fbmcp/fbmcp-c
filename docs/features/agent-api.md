@@ -12,6 +12,9 @@ The agent API is what fbmcp-w calls. The contract belongs to fbmcp-w; fbmcp-c se
 | `POST /work/{workId}/lease` | Renews the lease and says whether to cancel, or 409. | [work-and-leases.md](work-and-leases.md) |
 | `POST /runs/{runId}/events` | Stores events; `run.result` finishes the work. 204. | [runs.md](runs.md) |
 | `POST /audit/batches` | Stores audit entries that chain; answers `acceptedThroughSeq`. | [audit.md](audit.md) |
+| `POST /workflows/{id}/source/lease` | Takes or renews a source's read lease and returns its cursor; 409 while another run reads it. | [sources.md](sources.md) |
+| `DELETE /workflows/{id}/source/lease` | Ends a run's read lease without a cursor. 204. | [sources.md](sources.md) |
+| `PUT /workflows/{id}/source/cursor` | Stores the cursor once every row of the run is stored (409 until then), and ends the lease; 412 when the lease was lost. | [sources.md](sources.md) |
 
 ## Rules every call follows
 

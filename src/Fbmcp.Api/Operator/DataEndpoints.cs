@@ -50,6 +50,7 @@ internal static class DataEndpoints
         measures.MapGet("", Measures).WithName("listMeasureTotals");
         measures.MapGet("/distribution", MeasureDistribution).WithName("getMeasureDistribution");
         measures.MapGet("/changes", MeasureChangesOf).WithName("listMeasureChanges");
+        measures.MapGet("/asof", MeasuresAsOf).WithName("listMeasuresAsOf");
         measures.MapPost("/join", JoinMeasures).WithName("joinMeasures");
 
         RouteGroupBuilder rules = api.MapGroup("/rules").WithTags("Rules").RequireAuthorization(Policies.Viewer);
@@ -57,6 +58,8 @@ internal static class DataEndpoints
         rules.MapGet("/totals", RuleTotals).WithName("getRuleTotals");
         rules.MapGet("/histogram", RuleHistogram).WithName("getRuleHistogram");
         rules.MapGet("/durations", RuleDurations).WithName("getRuleDurations");
+        rules.MapGet("/results", RuleResultsOf).WithName("getRuleResults");
+        rules.MapPost("/preview", PreviewRule).WithName("previewRule").RequireAuthorization(Policies.Operator);
     }
 
     /// <summary>All workflows' Overview numbers in one answer; <c>at</c> (default now) is the end of the last 24 hours; <c>workflow</c> limits it to one.</summary>
@@ -151,6 +154,7 @@ internal static class DataEndpoints
     {
         RowFilter f = q.ToFilter();
         Dictionary<string, HashSet<string>> personal = await PersonalFor(f, datasets, http, ct);
+        if (RowFilters.Errors(q.Filters) is { } bad) return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["filters"] = bad });
         if (PersonalProbe(f, null, personal) is { } errors) return TypedResults.ValidationProblem(errors);
         (IReadOnlyList<ReportRow> items, int total) = await search.SearchAsync(f, q.P, q.Size, ct);
         return TypedResults.Ok(new PageOf<RowDto>([.. items.Select(r => RowDto.From(r, personal.GetValueOrDefault(r.Workflow)))], q.P, q.Size, total));
@@ -184,6 +188,8 @@ internal static class DataEndpoints
                 // The search reports a bad filter itself.
             }
         }
+        if (f.Filters.FirstOrDefault(x => all.Contains(x.Field)) is { } hidden)
+            errors["filters"] = [$"'{hidden.Field}' is personal data; only admins may filter by it"];
         if (attr is not null && all.Contains(attr)) errors["attr"] = [$"'{attr}' is personal data; only admins may chart it"];
         return errors.Count > 0 ? errors : null;
     }
@@ -207,6 +213,7 @@ internal static class DataEndpoints
             _ => null,
         };
         if (split is null) errors["by"] = ["terminal, workflow, archive, file or empty"];
+        if (RowFilters.Errors(q.Filters) is { } bad) errors["filters"] = bad;
         if (PersonalProbe(q.ToFilter(), null, await PersonalFor(q.ToFilter(), datasets, http, ct)) is { } personalErrors)
             foreach ((string k, string[] v) in personalErrors) errors[k] = v;
         int maxSeries = split == HistogramSplit.Workflow ? RowHistogramService.MaxWorkflowSeries : RowHistogramService.MaxSeries;
@@ -231,6 +238,7 @@ internal static class DataEndpoints
         if (q.To is null) errors["to"] = ["required"];
         if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
         if (q.Attr is null || !RowSeriesService.AttrName().IsMatch(q.Attr)) errors["attr"] = ["1-128 letters, digits, '_', '.', '-'"];
+        if (RowFilters.Errors(q.Filters) is { } bad) errors["filters"] = bad;
         if (q.Buckets is < 1 or > RowSeriesService.MaxBuckets) errors["buckets"] = [$"1-{RowSeriesService.MaxBuckets}"];
         if (!string.IsNullOrEmpty(q.By) && !RowSeriesService.ByName().IsMatch(q.By)) errors["by"] = ["@source or 1-128 letters, digits, '_', '.', '-'"];
         if (PersonalProbe(q.ToFilter(), q.Attr, await PersonalFor(q.ToFilter(), datasets, http, ct)) is { } personalErrors)
@@ -367,8 +375,8 @@ internal static class DataEndpoints
     }
 
     /// <summary>
-    /// What changed between a snapshot workflow's current export and the one it replaced, the largest relative changes
-    /// first (docs/features/measures.md). Empty items without an earlier export.
+    /// What the last read of a dedupe workflow changed, the largest relative changes first (docs/features/measures.md).
+    /// Empty items before a second read.
     /// </summary>
     private static async Task<Results<Ok<MeasureChangesDto>, ValidationProblem>> MeasureChangesOf(
         string? workflow, long? minRows, int? limit, MeasureChanges changes, CancellationToken ct)
@@ -382,6 +390,34 @@ internal static class DataEndpoints
         static ExportSideDto? Side(ExportSide? s) => s is null ? null : new ExportSideDto(s.RunId, s.At, s.Rows);
         return TypedResults.Ok(new MeasureChangesDto(Side(list.Previous), Side(list.Current), [.. list.Items.Select(i =>
             new MeasureChangeDto(i.Dimension, i.Value, i.Measure, i.BeforeN, i.BeforeMean, i.AfterN, i.AfterMean, i.Score))]));
+    }
+
+    /// <summary>
+    /// A dedupe workflow's measure per UTC day and dimension value as it stood at <c>asOf</c> (docs/features/measures.md):
+    /// pace, for example the bookings held for each stay day as of an earlier day. Dimension and measure "" give the row
+    /// count of all rows. At most 400 days from..to.
+    /// </summary>
+    private static async Task<Results<Ok<MeasuresAsOfDto>, ValidationProblem>> MeasuresAsOf(
+        string? workflow, DateTimeOffset? asOf, string? dimension, string? measure, DateOnly? from, DateOnly? to,
+        Fbmcp.Api.Core.Dedupe.AsOfTotals asOfTotals, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrEmpty(workflow) || workflow.Contains(',')) errors["workflow"] = ["one workflow id"];
+        if (asOf is null) errors["asOf"] = ["a time"];
+        if (from is null || to is null) errors["from"] = ["from and to: UTC days"];
+        else if (to < from || to.Value.DayNumber - from.Value.DayNumber >= Fbmcp.Api.Core.Dedupe.AsOfTotals.MaxDays)
+            errors["to"] = [$"from to to: 1-{Fbmcp.Api.Core.Dedupe.AsOfTotals.MaxDays} days"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        (Fbmcp.Api.Core.Dedupe.AsOfOutcome outcome, IReadOnlyList<Fbmcp.Api.Core.Dedupe.AsOfTotal> items) =
+            await asOfTotals.ListAsync(workflow!, asOf!.Value, dimension ?? "", measure ?? "", from!.Value, to!.Value, ct);
+        return outcome switch
+        {
+            Fbmcp.Api.Core.Dedupe.AsOfOutcome.NotDedupe => TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                { ["workflow"] = ["not a dedupe workflow (dataset.dedupe): its rows are never replaced"] }),
+            Fbmcp.Api.Core.Dedupe.AsOfOutcome.Personal => TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                { ["dimension"] = ["personal data is never added up"] }),
+            _ => TypedResults.Ok(new MeasuresAsOfDto(asOf.Value, [.. items.Select(i => new MeasureAsOfDto(i.Day, i.Value, i.N, i.Sum, i.Mean))])),
+        };
     }
 
     /// <summary>
@@ -551,11 +587,72 @@ internal static class DataEndpoints
         }));
     }
 
+    /// <summary>
+    /// A rule's results in one answer (docs/features/rules.md): how many cases, how long, how much of the time, per group,
+    /// over time, and the longest ones. The same shape for event rules and condition rules.
+    /// </summary>
+    private static async Task<Results<Ok<RuleResultDto>, NotFound, ValidationProblem, StatusCodeHttpResult>> RuleResultsOf(
+        [AsParameters] RuleResultQuery q, RuleQueries rules, RuleResults results, ChartCache cache, HttpContext http, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrEmpty(q.Workflow) || q.Workflow.Contains(',')) errors["workflow"] = ["one workflow id"];
+        if (!RuleNames.IsValid(q.Rule)) errors["rule"] = ["a rule name"];
+        if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];
+        if (q.Items is < 1 or > 500) errors["items"] = ["1-500"];
+        if (q.Groups is < 1 or > 200) errors["groups"] = ["1-200"];
+        if (RowFilters.Errors(q.Filters) is { } bad) errors["filters"] = bad;
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        if (await rules.FindAsync(q.Workflow!, q.Rule!, ct) is not { } rule) return TypedResults.NotFound();
+        IReadOnlyList<string> fields = RuleResults.FilterFields(rule);
+        if (RowFilters.Read(q.Filters).FirstOrDefault(f => !fields.Contains(f.Field)) is { } unknown)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]>
+                { ["filters"] = [$"rule '{rule.Name}' has no field '{unknown.Field}'; it has {string.Join(", ", fields)}"] });
+        }
+
+        // The rule is part of the question: its limits and wording can change without new rows.
+        string etag = $"{cache.ETag(http.Request).TrimEnd('"')}-{Hash(rule.Config)}\"";
+        if (ChartCache.NotModified(http, etag)) return TypedResults.StatusCode(StatusCodes.Status304NotModified);
+        try
+        {
+            return TypedResults.Ok(await cache.GetAsync(etag, async () => RuleResultDto.Of(await results.LoadAsync(rule, q.ToFilter(), ct))));
+        }
+        catch (Fbmcp.Api.Core.Query.QueryRefusedException ex)
+        {
+            return TypedResults.ValidationProblem(ex.Errors);
+        }
+    }
+
+    private static string Hash(string text) =>
+        Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)).AsSpan(0, 8));
+
+    /// <summary>What a condition rule would find in the stored rows, before it is saved. Stores nothing.</summary>
+    private static async Task<Results<Ok<RulePreviewDto>, ValidationProblem>> PreviewRule(
+        RulePreviewRequest body, RuleResults results, FbmcpDbContext db, CancellationToken ct)
+    {
+        var errors = new Dictionary<string, string[]>();
+        var config = new JsonObject { ["rules"] = new JsonObject { ["conditions"] = new JsonArray(body.Condition.DeepClone()) } };
+        RuleInfo? rule = RuleQueries.FromConfig(body.Workflow, config.ToJsonString()).FirstOrDefault();
+        if (rule is null) errors["condition"] = ["a name, a field (unless agg is count) and a start limit with op and value"];
+        if (!await db.Workflows.AsNoTracking().AnyAsync(w => w.Id == body.Workflow, ct)) errors["workflow"] = ["unknown workflow"];
+        if (body.From is not null && body.To is not null && body.To <= body.From) errors["to"] = ["must be after from"];
+        if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
+        try
+        {
+            RuleResult r = await results.LoadAsync(rule!, new RuleResultFilter(body.From, body.To, null, []), ct);
+            return TypedResults.Ok(new RulePreviewDto(RuleDto.From(rule!), RuleResultDto.Of(r)));
+        }
+        catch (Fbmcp.Api.Core.Query.QueryRefusedException ex)
+        {
+            return TypedResults.ValidationProblem(ex.Errors);
+        }
+    }
+
     private static Dictionary<string, string[]> RuleErrors(RuleQuery q, bool needRange)
     {
         var errors = new Dictionary<string, string[]>();
         if (q.Rule is not null && !RuleNames.IsValid(q.Rule)) errors["rule"] = ["a rule name"];
-        if (q.Outcome is not null && !RuleOutcomes.All.Contains(q.Outcome)) errors["outcome"] = ["completed, failed, timeout or abandoned"];
+        if (q.Outcome is not null && !RuleOutcomes.All.Contains(q.Outcome)) errors["outcome"] = ["completed, failed, timeout, abandoned or open"];
         if (needRange && q.From is null) errors["from"] = ["required"];
         if (needRange && q.To is null) errors["to"] = ["required"];
         if (q.From is not null && q.To is not null && q.To <= q.From) errors["to"] = ["must be after from"];

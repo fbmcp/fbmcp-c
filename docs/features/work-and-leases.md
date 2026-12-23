@@ -15,6 +15,7 @@ cancelled
 ## Create (`POST /api/v1/work`, role `operator`)
 
 - The workflow must have a revision; a `targetAgentId` must exist.
+- `archives` needs at least one path, except for a workflow that reads a source, which takes none ([sources.md](sources.md)).
 - `requestId` makes creation idempotent: the same `requestId` returns the earlier item.
 - `requestedBy` comes from the checked token, never from the body.
 - `workId` is a new ULID unless the caller gives one.

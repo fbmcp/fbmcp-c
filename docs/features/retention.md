@@ -9,10 +9,9 @@ Every period is in days; 0 keeps forever.
 | Setting | Default | Deletes |
 |---|---|---|
 | `Retention:RunEventsDays` | 90 | `run_events` received before the cutoff. Runs and their results stay. |
-| `Retention:RunResultsDays` | 0 | Runs older than the cutoff that are not still claimed, with their events, summaries, rule summaries, ingest records, segments and rollups. |
-| `Retention:SummariesDays` | 0 | `run_summaries`, `run_categories`, `run_measures` and `run_rule_summaries` received before the cutoff, and `snapshot_digests` of exports that committed before it. |
-| `Retention:SnapshotStaleHours` | 24 | Runs of snapshot workflows that never committed or aborted, started before the cutoff, while the workflow has a committed snapshot: their data is deleted and they are marked `aborted`. |
-| `Retention:ReportRowsDays` | 0 | Whole day partitions of `row_segments` whose event day ended before the cutoff, and rollup minutes before it, `rule_rollup_1m` included. |
+| `Retention:RunResultsDays` | 0 | Runs older than the cutoff that are not still claimed, with their events, summaries, rule summaries, ingest records, segments and rollups. Runs of `dedupe` workflows stay, unless dropped: an old run may hold the only stored copy of a row that later reads repeated. `ReportRowsDays` trims their rows by day. |
+| `Retention:SummariesDays` | 0 | `run_summaries`, `run_categories`, `run_measures` and `run_rule_summaries` received before the cutoff. |
+| `Retention:ReportRowsDays` | 0 | Whole day partitions of `row_segments` whose event day ended before the cutoff, and rollup minutes before it, `rule_rollup_1m` included, with the `row_history` and `row_keys` of those days. Rows without a time keep theirs. |
 | `Retention:UsageDays` | 365 | `usage_events` older than the cutoff. |
 | `Retention:AuditDays` | 0 | `audit_entries` received before the cutoff. The chain state stays, so new entries still chain. |
 

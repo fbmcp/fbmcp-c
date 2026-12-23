@@ -465,7 +465,7 @@ public sealed partial class PortalIngestService : IDisposable
 
         var cfg = new JsonObject
         {
-            ["schemaVersion"] = 1,
+            ["schemaVersion"] = 10,
             ["instanceId"] = SystemAgentId,
             ["workflowsDir"] = workflowsDir,
             ["runtime"] = runtime,

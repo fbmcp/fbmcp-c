@@ -32,12 +32,16 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
         {
             // Finished runs only; their events, summaries and ingest records go with them (cascade). Their rows have
             // no foreign key (it cost 6.1 µs per stored row), so they are deleted here, in the same statement.
+            // A run of a dedupe workflow stays (unless dropped): it may hold the only stored copy of a row that later
+            // reads repeated, and deleting it would make that row look new at the next read. ReportRowsDays trims
+            // those rows by their day instead.
             DateTimeOffset before = now.AddDays(-o.RunResultsDays);
             runs = await InBatches(() => db.Database.ExecuteSqlAsync($"""
                 WITH doomed AS (
                     SELECT r.run_id FROM runs r
                     WHERE COALESCE(r.finished_at, r.last_event_at, r.created_at) < {before}
                       AND NOT EXISTS (SELECT 1 FROM work_items w WHERE w.work_id = r.work_id AND w.status = 'claimed')
+                      AND (r.dedupe IS NULL OR r.dedupe = 'dropped')
                     LIMIT {Batch}),
                 s AS (DELETE FROM row_segments WHERE run_id IN (SELECT run_id FROM doomed)),
                 c AS (DELETE FROM row_rollup_1m WHERE run_id IN (SELECT run_id FROM doomed)),
@@ -62,15 +66,21 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
                 DELETE FROM run_subject_dims WHERE ctid IN (SELECT ctid FROM run_subject_dims WHERE received_at < {before} LIMIT {Batch})
                 """, ct));
             await InBatches(() => db.Database.ExecuteSqlAsync($"""
-                DELETE FROM snapshot_digests WHERE ctid IN (SELECT ctid FROM snapshot_digests WHERE run_at < {before} LIMIT {Batch})
-                """, ct));
-            await InBatches(() => db.Database.ExecuteSqlAsync($"""
                 DELETE FROM run_rule_summaries WHERE ctid IN (SELECT ctid FROM run_rule_summaries WHERE received_at < {before} LIMIT {Batch})
                 """, ct));
         }
         if (o.ReportRowsDays > 0)
         {
             dropped = await partitions.DropBeforeAsync(now.AddDays(-o.ReportRowsDays), ct);
+            // Replaced versions and keys of dedupe workflows go with the rows of their day; like those rows, the ones
+            // without a time (day 1970-01-01) are kept.
+            DateOnly day = DateOnly.FromDateTime(now.AddDays(-o.ReportRowsDays).UtcDateTime);
+            await InBatches(() => db.Database.ExecuteSqlAsync($"""
+                DELETE FROM row_history WHERE seg_id IN (SELECT seg_id FROM row_history WHERE event_day < {day} AND event_day > '1970-01-01' LIMIT {Batch})
+                """, ct));
+            await InBatches(() => db.Database.ExecuteSqlAsync($"""
+                DELETE FROM row_keys WHERE ctid IN (SELECT ctid FROM row_keys WHERE event_day < {day} AND event_day > '1970-01-01' LIMIT {Batch})
+                """, ct));
         }
         if (o.UsageDays > 0)
         {

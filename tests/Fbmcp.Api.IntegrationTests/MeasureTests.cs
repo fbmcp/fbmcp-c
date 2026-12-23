@@ -17,15 +17,14 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private static string NewRun() => Ids.NewUlid(DateTimeOffset.UtcNow);
 
-    private async Task Store(string id, string mode = "append")
+    private async Task Store(string id)
     {
         JsonObject config = Helpers.Workflow(id);
-        config["schemaVersion"] = 4;
+        config["schemaVersion"] = 10;
         config["report"]!["attributes"] = new JsonArray("grade", "subject", "name");
         config["dataset"] = new JsonObject
         {
             ["shape"] = "measurements",
-            ["mode"] = mode,
             ["fields"] = new JsonObject { ["grade"] = "measure", ["subject"] = "dimension", ["name"] = "personal" },
         };
         using HttpClient portal = api.PortalClient("operator");
@@ -120,7 +119,7 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task A_config_with_a_bad_view_is_refused_and_good_views_are_stored()
     {
         JsonObject config = Helpers.Workflow("wf-views");
-        config["schemaVersion"] = 4;
+        config["schemaVersion"] = 10;
         config["report"]!["attributes"] = new JsonArray("grade", "subject");
         config["dataset"] = new JsonObject
         {
@@ -161,77 +160,10 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
             Row("meas-p", wf, NewRun(), "", "subject", "Math", "grade", 3, 14, 6, 8, Sketch(6, 8))));
     }
 
-    [Fact]
-    public async Task A_snapshot_commit_deletes_the_older_runs_measures()
-    {
-        const string wf = "wf-measures-snap";
-        await Store(wf, "snapshot");
-        using HttpClient a = await api.IngestClient("meas-s", wf);
-        string first = NewRun();
-        await Task.Delay(5); // ULIDs of one millisecond are not ordered.
-        string second = NewRun();
-        Assert.Equal(HttpStatusCode.NoContent, await Send(a, 1, Row("meas-s", wf, first, "", "", "", "", 5)));
-        Assert.Equal(HttpStatusCode.NoContent, await Send(a, 1, Row("meas-s", wf, second, "", "", "", "", 3)));
-        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/snapshots", new JsonObject
-        {
-            ["run_id"] = second, ["instance"] = "meas-s", ["workflow"] = wf, ["outcome"] = "commit", ["rows"] = 0,
-        })).StatusCode);
-
-        JsonObject all = await List($"workflow={wf}");
-        Assert.Equal(3, Assert.Single(all["items"]!.AsArray())!["n"]!.GetValue<long>());
-        Assert.Equal(0, await api.WithDb(db => db.RunMeasures.CountAsync(m => m.RunId == first)));
-
-        // A measures request of the superseded run that was still in flight: the cleanup removes it.
-        Assert.Equal(HttpStatusCode.NoContent, await Send(a, 2, Row("meas-s", wf, first, "", "", "", "", 7)));
-        await api.WithScope(sp => sp.GetRequiredService<Fbmcp.Api.Core.Runs.Snapshots>().CleanStaleAsync(DateTimeOffset.UtcNow.AddHours(-1), default));
-        Assert.Equal(0, await api.WithDb(db => db.RunMeasures.CountAsync(m => m.RunId == first)));
-    }
-
-    [Fact]
-    public async Task A_new_export_is_compared_with_the_one_it_replaced()
-    {
-        const string wf = "wf-measures-changes";
-        await Store(wf, "snapshot");
-        using HttpClient a = await api.IngestClient("meas-c", wf);
-        async Task Export(string run, long request, double math, double portuguese, long rows)
-        {
-            Assert.Equal(HttpStatusCode.NoContent, await Send(a, request,
-                Row("meas-c", wf, run, "", "", "", "", rows),
-                Row("meas-c", wf, run, "", "subject", "Math", "grade", 20, 20 * math, math, math, Sketch([.. Enumerable.Repeat(math, 20)])),
-                Row("meas-c", wf, run, "", "subject", "Portuguese", "grade", 20, 20 * portuguese, portuguese, portuguese, Sketch([.. Enumerable.Repeat(portuguese, 20)])),
-                Row("meas-c", wf, run, "", "subject", "Math", "", rows / 2),
-                Row("meas-c", wf, run, "", "name", "Ann", "", rows / 2)));
-            Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/snapshots", new JsonObject
-            {
-                ["run_id"] = run, ["instance"] = "meas-c", ["workflow"] = wf, ["outcome"] = "commit", ["rows"] = 0,
-            })).StatusCode);
-        }
-        using HttpClient viewer = api.PortalClient("viewer");
-        string first = NewRun();
-        await Export(first, 1, 10, 12, 40);
-        JsonObject one = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/measures/changes?workflow={wf}"))!;
-        Assert.Null(one["previous"]);
-        Assert.Empty(one["items"]!.AsArray());
-
-        await Task.Delay(5); // ULIDs of one millisecond are not ordered.
-        await Export(NewRun(), 2, 8, 12, 80);
-        JsonObject two = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/measures/changes?workflow={wf}"))!;
-
-        Assert.Equal(first, two["previous"]!["runId"]!.GetValue<string>());
-        JsonArray items = two["items"]!.AsArray();
-        // Math's rows doubled (20 to 40): +100%; its average fell from 10 to 8: -20%. Portuguese did not change.
-        Assert.Equal(["subject/Math/", "subject/Math/grade"], items.Select(i => $"{i!["dimension"]}/{i["value"]}/{i["measure"]}"));
-        Assert.Equal(10, items[1]!["beforeMean"]!.GetValue<double>(), 6);
-        Assert.Equal(8, items[1]!["afterMean"]!.GetValue<double>(), 6);
-        // The personal field "name" is never compared.
-        Assert.DoesNotContain(items, i => i!["dimension"]!.GetValue<string>() == "name");
-        Assert.Equal(HttpStatusCode.BadRequest, (await viewer.GetAsync($"/api/v1/measures/changes?workflow={wf}&limit=0")).StatusCode);
-    }
-
     private async Task StoreSubject(string id, string subjectField = "student_id", string shape = "measurements")
     {
         JsonObject config = Helpers.Workflow(id);
-        config["schemaVersion"] = 4;
+        config["schemaVersion"] = 10;
         config["report"]!["attributes"] = new JsonArray(subjectField, "grade", "sex", "name");
         config["dataset"] = new JsonObject
         {

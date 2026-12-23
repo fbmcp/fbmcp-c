@@ -1,6 +1,6 @@
 # Ingest
 
-Matched rows, summaries, categories, measures, rules and snapshots reach fbmcp-c through the ingest API, with the agent's own token. The agent contract carries no rows.
+Matched rows, summaries, categories, measures and rules reach fbmcp-c through the ingest API, with the agent's own token. The agent contract carries no rows.
 
 | Call | Body | Sent by |
 |---|---|---|
@@ -11,9 +11,10 @@ Matched rows, summaries, categories, measures, rules and snapshots reach fbmcp-c
 | `POST /ingest/measures` | `{"request": n, "rows": [ ... ]}` | The agent, for dataset measures ([measures.md](measures.md)) |
 | `POST /ingest/rules` | `{"request": n, "rows": [ ... ]}` | An `http` reporter |
 | `POST /ingest/runs` | Run outcome and stats | The agent, at the end of every cycle or local run ([runs.md](runs.md)) |
-| `POST /ingest/snapshots` | `outcome` `commit` or `abort`, and rows | The agent, at the end of a snapshot run ([datasets.md](datasets.md)) |
 
-Every call answers 204 when stored or already stored, 400 when malformed, and 403 when a row or run belongs to another agent. Bodies may be gzip-compressed; the limit is 32 MB.
+Every call answers 204 when stored or already stored, 400 when malformed, and 403 when a row or run belongs to another agent.
+
+For a `dedupe` workflow, fbmcp-c stores the rows and ignores the agent's summaries, categories, measures and rule summaries: it computes them from the rows it keeps once the run has ended ([datasets.md](datasets.md#rows-read-again-dedupe)). Bodies may be gzip-compressed; the limit is 32 MB.
 
 ## Configuring a workflow
 

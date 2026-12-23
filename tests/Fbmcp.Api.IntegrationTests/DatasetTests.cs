@@ -17,7 +17,7 @@ public class DatasetTests(ApiFactory api) : IClassFixture<ApiFactory>
     private async Task StoreKyc(string id)
     {
         JsonObject config = Helpers.Workflow(id);
-        config["schemaVersion"] = 4;
+        config["schemaVersion"] = 10;
         config["dataset"] = new JsonObject
         {
             ["shape"] = "records",

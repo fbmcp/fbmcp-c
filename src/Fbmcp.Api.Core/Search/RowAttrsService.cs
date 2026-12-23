@@ -92,7 +92,7 @@ internal sealed class RowAttrsService(SegmentQuery segments)
                 if (!d.HasTime(i) || !cf.InTime(d, i)) continue;
                 for (int a = 0; a < d.Attrs.Length; a++)
                 {
-                    if (skip[a] || d.AttrTag(a, i) == SegmentFormat.TagNull || !SegmentFormat.TryNumber(d.AttrBytes(a, i), out double v)) continue;
+                    if (skip[a] || d.AttrTag(a, i) == SegmentFormat.TagNull || !SegmentFormat.TryNumber(d.AttrBytes(a, i), d.DecimalComma && d.AttrTag(a, i) != SegmentFormat.TagJson, out double v)) continue;
                     string name = d.Attrs[a];
                     var one = new Acc { N = 1, Min = v, Max = v };
                     local[name] = local.TryGetValue(name, out Acc? have) ? Combine(have, one) : one;
