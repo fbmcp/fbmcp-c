@@ -21,6 +21,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- One recipe per vertical for the automatic reports (AutoReports/ReportRecipe.cs). -->
+    <EmbeddedResource Include="AutoReports/Recipes/*.json" LogicalName="recipe:%(Filename)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <AdditionalFiles Include="Licensing/PubKeys.Generated.cs" />
     <AdditionalFiles Include="Licensing/DaphPubKeys.cs" />
   </ItemGroup>

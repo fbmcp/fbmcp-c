@@ -13,9 +13,12 @@ flowchart LR
   op --> pg
   op -. "token checks" .-> a["fbmcp-a"]
   op --> sbx["sandbox"]
+  jobs["Automatic reports job"] --> pg
+  jobs -. "AI summary" .-> assist["fbmcp-assist"]
 ```
 
 - Agents use tokens issued by fbmcp-c. People and fbmcp-ai use Keycloak tokens, checked by fbmcp-a. Neither is accepted on the other's paths.
+- fbmcp-c calls fbmcp-assist for one thing, the AI summary of an automatic report, with a secret of its own. It sends the report's text and gives no access to data.
 - fbmcp-c never calls an agent; agents poll. It never calls the APIs and databases workflows read either: it stores each source's cursor and read lease (`source_cursors`).
 - Users' own documents (dashboards, saved filters, workflow groups, report documents) and the assistant's notes per vertical are rows with a version; a save names the version it replaces (`If-Match`), so two editors never overwrite each other unseen.
 
@@ -31,6 +34,7 @@ flowchart LR
 
 - **Lease expiry** returns expired work leases every `Work:ExpiryCheckSeconds`.
 - **Maintenance** refreshes statistics and applies retention at start and every `Retention:IntervalHours`.
+- **Automatic reports** makes the due reports every `AutoReports:IntervalSeconds` and asks fbmcp-assist for their AI summaries ([features/automatic-reports.md](features/automatic-reports.md)).
 - **License refresh** runs every `License:RefreshSeconds`.
 - **Dedupe** handles the ended runs of `dedupe` workflows every `Dedupe:IntervalSeconds` (5): it keeps each row once, moves replaced versions to `row_history` and rebuilds the runs' totals from the kept rows ([features/datasets.md](features/datasets.md#rows-read-again-dedupe)).
 

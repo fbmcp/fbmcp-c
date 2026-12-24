@@ -651,6 +651,73 @@ public sealed class ReportDocument
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
+
+    // An automatic report (docs/features/automatic-reports.md). All null or false for a user's own report.
+
+    /// <summary>"daily", "weekly" or "monthly".</summary>
+    public string? Cadence { get; set; }
+
+    /// <summary>The title of the workspace the report is about.</summary>
+    public string? Workspace { get; set; }
+
+    /// <summary>The workflows its numbers come from.</summary>
+    public string[]? Workflows { get; set; }
+
+    /// <summary>When its numbers were read.</summary>
+    public DateTimeOffset? ProducedAt { get; set; }
+
+    /// <summary>True for the report that says a feed has stopped.</summary>
+    public bool NoData { get; set; }
+
+    /// <summary>True when data of its days arrived after <see cref="ProducedAt"/>.</summary>
+    public bool NewerData { get; set; }
+
+    /// <summary>The AI summary: one of <see cref="ReportAiStates"/>.</summary>
+    public string? AiState { get; set; }
+
+    /// <summary>Why there is no AI summary, for people.</summary>
+    public string? AiNote { get; set; }
+
+    public int AiAttempts { get; set; }
+}
+
+/// <summary>Where the AI summary of an automatic report stands.</summary>
+public static class ReportAiStates
+{
+    public const string Pending = "pending";
+    public const string Added = "added";
+
+    /// <summary>AI mode was off, or fbmcp-c does not know fbmcp-assist.</summary>
+    public const string Off = "off";
+
+    public const string Failed = "failed";
+
+    /// <summary>The schedule does not use AI.</summary>
+    public const string Never = "never";
+}
+
+/// <summary>
+/// The settings and progress of one workspace's daily, weekly or monthly automatic report
+/// (docs/features/automatic-reports.md). Without a row the defaults apply.
+/// </summary>
+public sealed class ReportSchedule
+{
+    public string Preset { get; set; } = "";
+    public string Workspace { get; set; } = "";
+    public string Cadence { get; set; } = "";
+    public bool Enabled { get; set; }
+    public bool UseAi { get; set; }
+
+    /// <summary>The first day of the newest period a report was made for. Kept here, so a deleted report does not come back.</summary>
+    public DateOnly? LastFrom { get; set; }
+
+    public DateTimeOffset? LastAt { get; set; }
+    public bool LastNoData { get; set; }
+
+    /// <summary>The user who last changed the settings; empty when nobody has.</summary>
+    public string UpdatedBy { get; set; } = "";
+
+    public DateTimeOffset? UpdatedAt { get; set; }
 }
 
 /// <summary>A user's saved filters for the portal's top filter bar: one row per user, read and replaced whole.</summary>

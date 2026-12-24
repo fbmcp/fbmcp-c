@@ -1,6 +1,6 @@
 # Report documents
 
-A report document is a user's written report: headings, text, charts, tables and figures, in order. daph writes it, by hand or with the assistant, and exports it as PDF or DOCX in the browser. fbmcp-c only stores it.
+A report document is a user's written report: headings, text, charts, tables and figures, in order. daph writes it, by hand or with the assistant, and exports it as PDF or DOCX in the browser. fbmcp-c stores it. fbmcp-c also writes some itself: [automatic reports](automatic-reports.md).
 
 It is a different thing from `GET /api/v1/reports` ([reports.md](reports.md)), which computes the numbers of a date range.
 
@@ -27,7 +27,7 @@ The ETag is `"r{version}"` and comes back in the body as `eTag`.
 | `status` | `draft`, or `final`. fbmcp-c sets `finalizedAt` when a report becomes final |
 | `visibility` | `private` (the owner only) or `everyone` (every signed-in user may read it) |
 
-Only the owner changes or deletes a report. Unlike dashboards, a report is not shared with single users.
+Only the owner changes or deletes a report. Unlike dashboards, a report is not shared with single users. An automatic report has the owner "Automatic" and the field `automatic`; nobody edits it, and operators may delete it.
 
 ## Blocks
 
@@ -37,7 +37,7 @@ Each block has an `id` (unique in the report) and a `type`:
 |---|---|
 | `heading` | `text` (required), `level` 1-3 |
 | `text` | `text`, at most 20,000 characters. It may be empty: then `title` says what to write there (a template's section) |
-| `chart` | `spec`, a tile spec checked as on dashboards ([dashboards.md](dashboards.md)); `title`; `text` as the caption; `snapshot` |
+| `chart` | `spec`, a tile spec checked as on dashboards ([dashboards.md](dashboards.md)); `title`; `text` as the caption; `snapshot`. The `spec` may be missing when there is a `snapshot`: such a chart keeps its numbers for good |
 | `table` | `title`, `columns` (1-20), `rows` (at most 500), cells of at most 500 characters |
 | `kpis` | `kpis`: 1-8 of `label`, `value` and `note` |
 | `pageBreak` | nothing |

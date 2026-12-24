@@ -457,6 +457,8 @@ internal sealed class SegmentQuery(
     {
         if (f.Nothing) return;
         NpgsqlConnection conn = await ConnectionAsync(ct);
+        // The callers name each row's source from the catalog while they read.
+        await catalog.EnsureSourcesAsync(conn, ct);
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var channel = Channel.CreateBounded<SegRow>(new BoundedChannelOptions(QueryParallelism * 4) { SingleWriter = true });
         Task[] workers = [.. Enumerable.Range(0, QueryParallelism).Select(_ => Task.Run(async () =>

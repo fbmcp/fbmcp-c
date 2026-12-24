@@ -32,7 +32,7 @@ internal static class ReportDocumentEndpoints
     private static async Task<Ok<IReadOnlyList<ReportDocumentSummaryDto>>> List(ClaimsPrincipal p, ReportDocumentService reports, CancellationToken ct)
     {
         string me = PortalUserClaims.Of(p).Id;
-        return TypedResults.Ok<IReadOnlyList<ReportDocumentSummaryDto>>([.. (await reports.ListAsync(me, ct)).Select(r => ReportDocumentSummaryDto.From(r, me))]);
+        return TypedResults.Ok<IReadOnlyList<ReportDocumentSummaryDto>>([.. (await reports.ListAsync(me, ct)).Select(r => ReportDocumentSummaryDto.Of(r, me))]);
     }
 
     private static async Task<Results<Ok<ReportDocumentDto>, NotFound>> Get(Guid reportId, ClaimsPrincipal p, ReportDocumentService reports, HttpContext http, CancellationToken ct)
@@ -80,9 +80,10 @@ internal static class ReportDocumentEndpoints
         }
     }
 
+    /// <summary>Deletes the user's own report. Operators and admins may also delete an automatic one; it is not made again by itself.</summary>
     private static async Task<Results<NoContent, NotFound, StatusCodeHttpResult>> Delete(
         Guid reportId, ClaimsPrincipal p, ReportDocumentService reports, CancellationToken ct) =>
-        await reports.DeleteAsync(reportId, PortalUserClaims.Of(p).Id, ct) switch
+        await reports.DeleteAsync(reportId, PortalUserClaims.Of(p).Id, p.IsInRole(Fbmcp.Auth.AuthRoles.Operator) || p.IsInRole(Fbmcp.Auth.AuthRoles.Admin), ct) switch
         {
             SaveOutcome.Saved => TypedResults.NoContent(),
             SaveOutcome.Forbidden => TypedResults.StatusCode(StatusCodes.Status403Forbidden),

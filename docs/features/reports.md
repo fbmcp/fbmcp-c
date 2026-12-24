@@ -31,7 +31,7 @@ Issues use the workflow's attention thresholds or the portal's defaults, against
 
 | Kind | When |
 |---|---|
-| `no_data` | A workflow has no summaries in the range |
+| `no_data` | A workflow has no summaries in the range. A workflow that only has rules counts by its rules' results: none in the range, but some in the comparison range |
 | `workflow_events` | A workflow's matches per day rise well above the comparison's |
 | `terminal_spike` | A terminal's matches rise well above its comparison rate, or it is new with many matches |
 | `rule_failures` | The share of cases a rule calls a problem rises well above the comparison's, over enough of them |

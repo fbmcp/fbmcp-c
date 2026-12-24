@@ -1056,21 +1056,52 @@ internal sealed record SaveAssistantPromptRequest(string? Instructions, IReadOnl
 /// <summary>A report in the list, without its blocks. Mine is false for another user's report shared with everyone, which is read-only.</summary>
 internal sealed record ReportDocumentSummaryDto(
     Guid Id, string Title, string? Preset, string Status, Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine,
-    string OwnerName, int Blocks, DateTimeOffset UpdatedAt)
+    string OwnerName, int Blocks, DateTimeOffset UpdatedAt, DateTimeOffset? From, DateTimeOffset? To, AutomaticReportDto? Automatic)
 {
-    public static ReportDocumentSummaryDto From(Fbmcp.Api.Core.ReportDocuments.ReportDocumentModel r, string userId) =>
-        new(r.Id, r.Title, r.Preset, r.Status, r.Visibility, r.OwnerId == userId, r.OwnerName, r.Blocks.Count, r.UpdatedAt);
+    public static ReportDocumentSummaryDto Of(Fbmcp.Api.Core.ReportDocuments.ReportListItem r, string userId) =>
+        new(r.Id, r.Title, r.Preset, r.Status, r.Visibility, r.OwnerId == userId, r.OwnerName, r.Blocks, r.UpdatedAt, r.From, r.To,
+            AutomaticReportDto.Of(r.Automatic));
 }
+
+/// <summary>
+/// Only on a report that was made by itself (docs/features/automatic-reports.md). <c>Cadence</c> is daily, weekly or
+/// monthly. <c>NewerData</c>: data of its days arrived after it was made. <c>Ai</c> says where the AI summary stands:
+/// pending, added, off, failed or never; <c>AiNote</c> says why there is none.
+/// </summary>
+internal sealed record AutomaticReportDto(
+    string Workspace, string Cadence, DateTimeOffset ProducedAt, bool NoData, bool NewerData, string Ai, string? AiNote)
+{
+    public static AutomaticReportDto? Of(Fbmcp.Api.Core.ReportDocuments.AutomaticReport? a) =>
+        a is null ? null : new(a.Workspace, a.Cadence, a.ProducedAt, a.NoData, a.NewerData, a.Ai, a.AiNote);
+}
+
+/// <summary>
+/// One workspace's daily, weekly or monthly automatic report. <c>UseAi</c>: add an AI summary when AI mode is on.
+/// <c>UpdatedBy</c> is empty while the defaults apply; <c>NewestData</c> is the workspace's newest event.
+/// </summary>
+internal sealed record ReportScheduleDto(
+    string Preset, string Workspace, string Cadence, bool Enabled, bool UseAi, string UpdatedBy, DateTimeOffset? UpdatedAt, DateTimeOffset? NewestData)
+{
+    public static ReportScheduleDto Of(Fbmcp.Api.Core.AutoReports.ReportScheduleModel s) =>
+        new(s.Preset, s.Workspace, s.Cadence, s.Enabled, s.UseAi, s.UpdatedBy, s.UpdatedAt, s.NewestData);
+}
+
+/// <summary>Which schedule, and its settings.</summary>
+internal sealed record SaveReportScheduleRequest(string? Preset, string? Workspace, string? Cadence, bool Enabled, bool UseAi);
+
+/// <summary>Which report to make: a schedule and any day of the period. Without a day, the last period with data that is over.</summary>
+internal sealed record ProduceReportRequest(string? Preset, string? Workspace, string? Cadence, DateOnly? Day = null);
 
 /// <summary>A whole report. Send its eTag as If-Match when you save it.</summary>
 internal sealed record ReportDocumentDto(
     Guid Id, string Title, string? Preset, string? Range, DateTimeOffset? From, DateTimeOffset? To,
     IReadOnlyList<Fbmcp.Api.Core.ReportDocuments.ReportBlock> Blocks, string Status, DateTimeOffset? FinalizedAt,
-    Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine, string OwnerName, string ETag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+    Fbmcp.Api.Core.Dashboards.DashboardVisibility Visibility, bool Mine, string OwnerName, string ETag, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt,
+    AutomaticReportDto? Automatic)
 {
     public static ReportDocumentDto Of(Fbmcp.Api.Core.ReportDocuments.ReportDocumentModel r, string userId) =>
         new(r.Id, r.Title, r.Preset, r.Range, r.From, r.To, r.Blocks, r.Status, r.FinalizedAt, r.Visibility, r.OwnerId == userId,
-            r.OwnerName, r.ETag, r.CreatedAt, r.UpdatedAt);
+            r.OwnerName, r.ETag, r.CreatedAt, r.UpdatedAt, AutomaticReportDto.Of(r.Automatic));
 }
 
 /// <summary>

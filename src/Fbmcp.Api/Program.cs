@@ -127,12 +127,19 @@ s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
 s.Configure<DedupeOptions>(builder.Configuration.GetSection(DedupeOptions.Section));
 s.AddHostedService<DedupeJob>();
+s.Configure<AutoReportOptions>(builder.Configuration.GetSection(AutoReportOptions.Section));
+s.Configure<AssistOptions>(builder.Configuration.GetSection(AssistOptions.Section));
+s.AddHttpClient<Fbmcp.Api.Core.AutoReports.ReportSummaryClient>(c => c.Timeout = Timeout.InfiniteTimeSpan); // It has its own: Assist:TimeoutSeconds.
+s.AddScoped<Fbmcp.Api.Core.AutoReports.ReportBuilder>();
+s.AddScoped<Fbmcp.Api.Core.AutoReports.AutoReportService>();
+s.AddSingleton<Fbmcp.Api.Core.AutoReports.AutoReportRunner>();
 s.AddSingleton(LicenseKeys.Production);
 s.AddSingleton<LicenseService>();
 s.AddSingleton<EntitlementPolicy>();
 s.AddScoped<ExecutionContextGate>();
 s.AddHostedService<LicenseRefreshJob>();
 s.AddHostedService<IntegrityHostedService>();
+s.AddHostedService<AutoReportJob>(); // After the two above: its first round needs the licenses they load.
 
 // Portal users: tokens checked by fbmcp-a, which owns the Keycloak integration (docs/features/auth.md).
 s.AddFbmcpAuth(builder.Configuration);
@@ -215,6 +222,7 @@ SavedFilterEndpoints.Map(api);
 DetectionSettingsEndpoints.Map(api);
 AssistantEndpoints.Map(api);
 ReportDocumentEndpoints.Map(api);
+ReportScheduleEndpoints.Map(api);
 UsageEndpoints.Map(api);
 SandboxEndpoints.Map(api);
 EntitlementEndpoints.Map(api);

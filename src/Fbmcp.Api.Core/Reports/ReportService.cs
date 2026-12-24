@@ -128,6 +128,18 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         {
             ReportThresholds th = workflows.TryGetValue(id, out Workflow? w) ? ReportThresholds.Parse(w.Thresholds, portal) : portal;
             ReportCounts now = Counts(wfNow.FirstOrDefault(g => g.Workflow == id)), prev = Counts(wfPrev.FirstOrDefault(g => g.Workflow == id));
+            RuleSet? own = ruleSets.FirstOrDefault(s => s.Workflow == id);
+            if (now.Runs == 0 && await IsRulesOnlyAsync(workflows.GetValueOrDefault(id), ct))
+            {
+                // It has no rows, so no summaries: its data is what its rules found.
+                if (own is null) continue;
+                if (own.Rules.All(x => x.Current.Instances == 0) && own.Rules.Any(x => x.Previous.Instances > 0))
+                {
+                    issues.Add(new ReportIssue("no_data", id, id, 0, 0, null, $"No rule results of {id} in the range."));
+                }
+                issues.AddRange(RuleIssues(own, th));
+                continue;
+            }
             if (now.Runs == 0)
             {
                 issues.Add(new ReportIssue("no_data", id, id, 0, prev.PerDay ?? 0, null,
@@ -156,7 +168,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
             {
                 issues.Add(new ReportIssue("missing_days", id, id, missing, 0, null, Invariant($"{id} has no data on {missing} of the {days} days.")));
             }
-            if (ruleSets.FirstOrDefault(s => s.Workflow == id) is { } rs) issues.AddRange(RuleIssues(rs, th));
+            if (own is not null) issues.AddRange(RuleIssues(own, th));
         }
         foreach (ReportCategory c in topCategories)
         {
@@ -306,6 +318,11 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         var range = new ReportRange(r.Workflows, r.From, r.To, days, Unit(r.Granularity), r.CompareFrom, r.CompareTo, Days(r.CompareFrom, r.CompareTo));
         return new Report(range, coverage, summary, periods, drill, sorted, topCategories, terminals, charts, notes);
     }
+
+    /// <summary>True for a workflow that only runs rules (<c>dataset.dashboard.role: "rules"</c>, docs/features/rules.md): it never has summaries.</summary>
+    private async Task<bool> IsRulesOnlyAsync(Workflow? w, CancellationToken ct) =>
+        w is not null && await db.WorkflowRevisions.AsNoTracking().Where(r => r.WorkflowId == w.Id && r.Revision == w.LatestRevision)
+            .Select(r => r.Config).FirstOrDefaultAsync(ct) is { } config && Configs.Datasets.IsRulesOnly(Configs.Datasets.Dataset(config));
 
     private static (DateTimeOffset From, DateTimeOffset To) Instants(DateOnly from, DateOnly to) =>
         (new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero),

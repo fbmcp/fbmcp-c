@@ -626,10 +626,29 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<int>("AiAttempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("ai_attempts");
+
+                    b.Property<string>("AiNote")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("ai_note");
+
+                    b.Property<string>("AiState")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("ai_state");
+
                     b.Property<string>("Blocks")
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("blocks");
+
+                    b.Property<string>("Cadence")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("cadence");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -642,6 +661,14 @@ namespace Fbmcp.Api.Data.Migrations
                     b.Property<DateTimeOffset?>("From")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("from");
+
+                    b.Property<bool>("NewerData")
+                        .HasColumnType("boolean")
+                        .HasColumnName("newer_data");
+
+                    b.Property<bool>("NoData")
+                        .HasColumnType("boolean")
+                        .HasColumnName("no_data");
 
                     b.Property<string>("OwnerId")
                         .IsRequired()
@@ -659,6 +686,10 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("preset");
+
+                    b.Property<DateTimeOffset?>("ProducedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("produced_at");
 
                     b.Property<string>("Range")
                         .HasMaxLength(16)
@@ -696,13 +727,80 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("visibility");
 
+                    b.PrimitiveCollection<string[]>("Workflows")
+                        .HasColumnType("text[]")
+                        .HasColumnName("workflows");
+
+                    b.Property<string>("Workspace")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("workspace");
+
                     b.HasKey("Id")
                         .HasName("pk_report_documents");
 
                     b.HasIndex("OwnerId")
                         .HasDatabaseName("ix_report_documents_owner_id");
 
+                    b.HasIndex("Preset", "Workspace", "Cadence", "From")
+                        .IsUnique()
+                        .HasDatabaseName("ix_report_documents_preset_workspace_cadence_from")
+                        .HasFilter("cadence IS NOT NULL");
+
                     b.ToTable("report_documents", (string)null);
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.ReportSchedule", b =>
+                {
+                    b.Property<string>("Preset")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("preset");
+
+                    b.Property<string>("Workspace")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("workspace");
+
+                    b.Property<string>("Cadence")
+                        .HasMaxLength(8)
+                        .HasColumnType("character varying(8)")
+                        .HasColumnName("cadence");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("boolean")
+                        .HasColumnName("enabled");
+
+                    b.Property<DateTimeOffset?>("LastAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_at");
+
+                    b.Property<DateOnly?>("LastFrom")
+                        .HasColumnType("date")
+                        .HasColumnName("last_from");
+
+                    b.Property<bool>("LastNoData")
+                        .HasColumnType("boolean")
+                        .HasColumnName("last_no_data");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("updated_by");
+
+                    b.Property<bool>("UseAi")
+                        .HasColumnType("boolean")
+                        .HasColumnName("use_ai");
+
+                    b.HasKey("Preset", "Workspace", "Cadence")
+                        .HasName("pk_report_schedules");
+
+                    b.ToTable("report_schedules", (string)null);
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.Run", b =>

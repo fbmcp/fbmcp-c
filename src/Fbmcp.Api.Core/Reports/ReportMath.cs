@@ -237,7 +237,7 @@ internal static class ReportMath
     public static double? Ratio(double current, double previous) => previous > 0 ? Round(current / previous) : null;
 
     private static readonly string[] KindOrder =
-        ["no_data", "workflow_events", "terminal_spike", "rule_failures", "rule_slow", "category_growth", "missing_days"];
+        ["no_data", "rule_time", "workflow_events", "terminal_spike", "rule_failures", "rule_slow", "category_growth", "missing_days"];
 
     /// <summary>By kind, then the biggest change first (a null ratio, new since the comparison range, first of all).</summary>
     public static IReadOnlyList<ReportIssue> Sort(IEnumerable<ReportIssue> issues) =>

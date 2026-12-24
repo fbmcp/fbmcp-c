@@ -34,12 +34,12 @@ internal sealed record ReportBlock
 
     public string? Title { get; init; }
 
-    /// <summary>A chart's tile spec, checked like a dashboard tile's.</summary>
+    /// <summary>A chart's tile spec, checked like a dashboard tile's. Without one the chart only shows its snapshot.</summary>
     public TileSpec? Spec { get; init; }
 
     /// <summary>
-    /// A chart's numbers as the portal drew them when the report was finalised. fbmcp-c stores it as it is and never
-    /// reads it; at most 256 KB.
+    /// A chart's numbers as the portal drew them when the report was finalised, or as an automatic report was made with.
+    /// fbmcp-c stores what the portal sends as it is and never reads it; at most 256 KB.
     /// </summary>
     public JsonElement? Snapshot { get; init; }
 
@@ -64,11 +64,20 @@ internal static class ReportStatus
     public const string Final = "final";
 }
 
+/// <summary>What an automatic report is about and where its AI summary stands (docs/features/automatic-reports.md).</summary>
+internal sealed record AutomaticReport(
+    string Workspace, string Cadence, DateTimeOffset ProducedAt, bool NoData, bool NewerData, string Ai, string? AiNote);
+
+/// <summary>A report in the list, without its blocks.</summary>
+internal sealed record ReportListItem(
+    Guid Id, string Title, string? Preset, DateTimeOffset? From, DateTimeOffset? To, string Status, DashboardVisibility Visibility,
+    string OwnerId, string OwnerName, int Blocks, DateTimeOffset UpdatedAt, AutomaticReport? Automatic);
+
 /// <summary>A report as stored, with its blocks read back.</summary>
 internal sealed record ReportDocumentModel(
     Guid Id, string Title, string? Preset, string? Range, DateTimeOffset? From, DateTimeOffset? To, IReadOnlyList<ReportBlock> Blocks,
     string Status, DateTimeOffset? FinalizedAt, DashboardVisibility Visibility, string OwnerId, string OwnerName, int Version,
-    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt)
+    DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, AutomaticReport? Automatic)
 {
     public string ETag => $"\"r{Version}\"";
 }
@@ -101,12 +110,12 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
     public const int MaxSources = 50;
 
     private static readonly string[] Types = ["heading", "text", "chart", "table", "kpis", "pageBreak"];
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
         Converters = { new JsonStringEnumConverter() },
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
-    private const string Everyone = "everyone";
+    internal const string Everyone = "everyone";
 
     /// <summary>Checks a report and returns it cleaned. Errors are keyed by field ("blocks[3].spec.range").</summary>
     public static ReportContent Check(ReportInput input, Dictionary<string, string[]> errors)
@@ -186,14 +195,15 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
                 // An empty paragraph is a place to write in (a template's section); its title says what goes there.
                 return result with { Text = text ?? "", Title = title };
             case "chart":
-                if (b.Spec is null)
+                bool hasSnapshot = b.Snapshot is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined };
+                if (b.Spec is null && !hasSnapshot)
                 {
-                    Error("spec", "the chart's tile spec");
+                    Error("spec", "the chart's tile spec, or a snapshot of its numbers");
                     return null;
                 }
-                TileSpec spec = TileSpecs.Check(b.Spec, at + "spec.", errors);
+                TileSpec? spec = b.Spec is null ? null : TileSpecs.Check(b.Spec, at + "spec.", errors);
                 if (b.Snapshot is { } snap && snap.GetRawText().Length > MaxSnapshot) Error("snapshot", $"at most {MaxSnapshot / 1024} KB");
-                return result with { Title = title, Text = text, Spec = spec, Snapshot = b.Snapshot is { ValueKind: not JsonValueKind.Null and not JsonValueKind.Undefined } s2 ? s2.Clone() : null };
+                return result with { Title = title, Text = text, Spec = spec, Snapshot = hasSnapshot ? b.Snapshot!.Value.Clone() : null };
             case "table":
                 List<string> columns = [.. (b.Columns ?? []).Select(c => (c ?? "").Trim())];
                 if (columns.Count is 0 or > MaxColumns || columns.Any(c => c.Length > MaxCell)) Error("columns", $"1-{MaxColumns} columns of at most {MaxCell} characters");
@@ -213,11 +223,33 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
     }
 
     /// <summary>The user's own reports (newest change first), then those shared with everyone.</summary>
-    public async Task<IReadOnlyList<ReportDocumentModel>> ListAsync(string userId, CancellationToken ct) =>
-        [.. (await db.ReportDocuments.AsNoTracking()
+    public async Task<IReadOnlyList<ReportListItem>> ListAsync(string userId, CancellationToken ct)
+    {
+        // The blocks hold every chart's numbers: the list counts them in the database and leaves them there.
+        Dictionary<Guid, int> blocks = (await db.Database.SqlQuery<BlockCount>($"""
+            SELECT id AS "Id", jsonb_array_length(blocks) AS "Blocks" FROM report_documents
+            WHERE owner_id = {userId} OR visibility = {Everyone}
+            """).ToListAsync(ct)).ToDictionary(b => b.Id, b => b.Blocks);
+        var rows = await db.ReportDocuments.AsNoTracking()
             .Where(r => r.OwnerId == userId || r.Visibility == Everyone)
             .OrderBy(r => r.OwnerId != userId).ThenByDescending(r => r.UpdatedAt)
-            .ToListAsync(ct)).Select(From)];
+            .Select(r => new
+            {
+                r.Id, r.Title, r.Preset, r.From, r.To, r.Status, r.Visibility, r.OwnerId, r.OwnerName, r.UpdatedAt,
+                r.Workspace, r.Cadence, r.ProducedAt, r.NoData, r.NewerData, r.AiState, r.AiNote,
+            })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => new ReportListItem(r.Id, r.Title, r.Preset, r.From, r.To, r.Status, VisibilityOf(r.Visibility),
+            r.OwnerId, r.OwnerName, blocks.GetValueOrDefault(r.Id), r.UpdatedAt,
+            AutomaticOf(r.Workspace, r.Cadence, r.ProducedAt, r.NoData, r.NewerData, r.AiState, r.AiNote)))];
+    }
+
+    private sealed record BlockCount(Guid Id, int Blocks);
+
+    private static DashboardVisibility VisibilityOf(string v) => v == Everyone ? DashboardVisibility.Everyone : DashboardVisibility.Private;
+
+    private static AutomaticReport? AutomaticOf(string? workspace, string? cadence, DateTimeOffset? at, bool noData, bool newer, string? ai, string? note) =>
+        cadence is null ? null : new AutomaticReport(workspace ?? "", cadence, at ?? default, noData, newer, ai ?? ReportAiStates.Never, note);
 
     public async Task<ReportDocumentModel?> GetAsync(Guid id, string userId, CancellationToken ct) =>
         await db.ReportDocuments.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && (r.OwnerId == userId || r.Visibility == Everyone), ct) is { } r
@@ -259,13 +291,14 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
         return (SaveOutcome.Saved, From(r));
     }
 
-    public async Task<SaveOutcome> DeleteAsync(Guid id, string userId, CancellationToken ct)
+    /// <summary>Deletes the user's own report, or, for operators and admins, an automatic one.</summary>
+    public async Task<SaveOutcome> DeleteAsync(Guid id, string userId, bool isOperator, CancellationToken ct)
     {
-        if (await db.ReportDocuments.Where(r => r.Id == id && r.OwnerId == userId).ExecuteDeleteAsync(ct) > 0) return SaveOutcome.Saved;
+        if (await db.ReportDocuments.Where(r => r.Id == id && (r.OwnerId == userId || (isOperator && r.Cadence != null))).ExecuteDeleteAsync(ct) > 0) return SaveOutcome.Saved;
         return await db.ReportDocuments.AnyAsync(r => r.Id == id && r.Visibility == Everyone, ct) ? SaveOutcome.Forbidden : SaveOutcome.NotFound;
     }
 
-    private static void Apply(ReportDocument r, string ownerName, ReportContent c, DateTimeOffset now)
+    internal static void Apply(ReportDocument r, string ownerName, ReportContent c, DateTimeOffset now)
     {
         bool finalising = c.Status == ReportStatus.Final && r.Status != ReportStatus.Final;
         r.OwnerName = ownerName.Length > 256 ? ownerName[..256] : ownerName;
@@ -282,10 +315,11 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
         r.UpdatedAt = now;
     }
 
-    private static ReportDocumentModel From(ReportDocument r) => new(
+    internal static ReportDocumentModel From(ReportDocument r) => new(
         r.Id, r.Title, r.Preset, r.Range, r.From, r.To, JsonSerializer.Deserialize<List<ReportBlock>>(r.Blocks, Json) ?? [],
-        r.Status, r.FinalizedAt, r.Visibility == Everyone ? DashboardVisibility.Everyone : DashboardVisibility.Private,
-        r.OwnerId, r.OwnerName, r.Version, r.CreatedAt, r.UpdatedAt);
+        r.Status, r.FinalizedAt, VisibilityOf(r.Visibility),
+        r.OwnerId, r.OwnerName, r.Version, r.CreatedAt, r.UpdatedAt,
+        AutomaticOf(r.Workspace, r.Cadence, r.ProducedAt, r.NoData, r.NewerData, r.AiState, r.AiNote));
 
     /// <summary>Line ends made "\n", no other control characters, trimmed; null when empty.</summary>
     private static string? Clean(string? s)

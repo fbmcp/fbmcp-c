@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Fbmcp.Api.Core;
+using Fbmcp.Api.Core.AutoReports;
 using Fbmcp.Api.Core.Dedupe;
 using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Maintenance;
@@ -103,5 +104,29 @@ internal sealed partial class DedupeJob(IServiceScopeFactory scopes, TimeProvide
     private static partial void LogDeduped(ILogger log, int runs);
 
     [LoggerMessage(LogLevel.Error, "The dedupe job failed.")]
+    private static partial void LogFailed(ILogger log, Exception ex);
+}
+
+/// <summary>Makes the automatic reports that are due and adds their AI summaries (docs/features/automatic-reports.md).</summary>
+internal sealed partial class AutoReportJob(AutoReportRunner runner, IOptions<AutoReportOptions> options, ILogger<AutoReportJob> log)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try
+            {
+                await runner.RunAsync(options.Value.Enabled, stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogFailed(log, ex);
+            }
+            await runner.WaitAsync(TimeSpan.FromSeconds(Math.Max(5, options.Value.IntervalSeconds)), stoppingToken);
+        }
+    }
+
+    [LoggerMessage(LogLevel.Error, "The automatic reports job failed.")]
     private static partial void LogFailed(ILogger log, Exception ex);
 }

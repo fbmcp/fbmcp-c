@@ -116,3 +116,38 @@ public sealed class DedupeOptions
     /// <summary>How often the job looks for runs of dedupe workflows that ended.</summary>
     public int IntervalSeconds { get; set; } = 5;
 }
+
+/// <summary>The job that makes the automatic reports (docs/features/automatic-reports.md).</summary>
+public sealed class AutoReportOptions
+{
+    public const string Section = "AutoReports";
+
+    /// <summary>False: nothing is made by itself. A report can still be made by hand in the portal.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>How often the job looks for a report that is due.</summary>
+    public int IntervalSeconds { get; set; } = 300;
+
+    /// <summary>How long after a period's end the job waits for its last data, unless newer data came already.</summary>
+    public int GraceHours { get; set; } = 12;
+
+    /// <summary>How long a due report waits for running imports before it is made with what is there.</summary>
+    public int MaxWaitHours { get; set; } = 6;
+
+    /// <summary>How many reports of each schedule are kept; older ones are deleted. 0 keeps all.</summary>
+    public int Keep { get; set; } = 52;
+}
+
+/// <summary>fbmcp-assist, for the AI summary of the automatic reports. Empty: those reports have no AI summary.</summary>
+public sealed class AssistOptions
+{
+    public const string Section = "Assist";
+
+    /// <summary>The address inside the network, for example http://fbmcp-assist:5100.</summary>
+    public string BaseUrl { get; set; } = "";
+
+    /// <summary>The secret both services share (fbmcp-assist: Internal:Secret). Not fbmcp-a's service secret.</summary>
+    public string Secret { get; set; } = "";
+
+    public int TimeoutSeconds { get; set; } = 180;
+}

@@ -24,6 +24,7 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
     private readonly SemaphoreSlim _ddl = new(1, 1);
     private long _version = DateTime.UtcNow.Ticks;
     private volatile bool _daysLoaded;
+    private volatile int _loadedUpTo = -1;
 
     /// <summary>Concurrent COPYs. More sessions mostly add contention (docs/performance/ingest-path.md).</summary>
     public SemaphoreSlim Writers { get; } = new(Math.Max(1, options.Value.Writers), Math.Max(1, options.Value.Writers));
@@ -71,6 +72,22 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
             if (!_sources.TryGetValue(sources[i], out keys[i])) throw new InvalidOperationException("A source has no key after it was inserted.");
         }
         return keys;
+    }
+
+    /// <summary>
+    /// Loads the sources when new ones were stored since the last load: after a restart, or by another instance.
+    /// Until then <see cref="Source"/> has no name for its rows.
+    /// </summary>
+    public async Task EnsureSourcesAsync(NpgsqlConnection conn, CancellationToken ct)
+    {
+        int upTo;
+        await using (var newest = new NpgsqlCommand("SELECT max(source_key) FROM sources", conn))
+        {
+            if (await newest.ExecuteScalarAsync(ct) is not int key || key == _loadedUpTo) return;
+            upTo = key;
+        }
+        await LoadSourcesAsync(conn, ct);
+        _loadedUpTo = upTo;
     }
 
     /// <summary>Loads every source (they are few: one per file read), so reads can name them without a join.</summary>

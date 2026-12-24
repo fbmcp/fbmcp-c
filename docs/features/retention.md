@@ -15,6 +15,8 @@ Every period is in days; 0 keeps forever.
 | `Retention:UsageDays` | 365 | `usage_events` older than the cutoff. |
 | `Retention:AuditDays` | 0 | `audit_entries` received before the cutoff. The chain state stays, so new entries still chain. |
 
+Automatic reports have their own limit, a number of reports and not days: `AutoReports:Keep` ([automatic-reports.md](automatic-reports.md)).
+
 ## How it deletes
 
 - Row deletes go in batches of 5,000, so no statement holds locks for long.

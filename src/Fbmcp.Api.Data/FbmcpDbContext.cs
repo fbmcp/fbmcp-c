@@ -41,6 +41,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<AssistantPrompt> AssistantPrompts => Set<AssistantPrompt>();
     public DbSet<AssistantFeedback> AssistantFeedback => Set<AssistantFeedback>();
     public DbSet<ReportDocument> ReportDocuments => Set<ReportDocument>();
+    public DbSet<ReportSchedule> ReportSchedules => Set<ReportSchedule>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -425,6 +426,22 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Status).HasMaxLength(8);
             e.Property(x => x.Version).IsConcurrencyToken();
             e.HasIndex(x => x.OwnerId);
+            e.Property(x => x.Cadence).HasMaxLength(8);
+            e.Property(x => x.Workspace).HasMaxLength(256);
+            e.Property(x => x.AiState).HasMaxLength(8);
+            e.Property(x => x.AiNote).HasMaxLength(300);
+            // One automatic report per workspace, cadence and period, however many fbmcp-c instances run.
+            e.HasIndex(x => new { x.Preset, x.Workspace, x.Cadence, x.From }).IsUnique().HasFilter("cadence IS NOT NULL");
+        });
+
+        modelBuilder.Entity<ReportSchedule>(e =>
+        {
+            e.ToTable("report_schedules");
+            e.HasKey(x => new { x.Preset, x.Workspace, x.Cadence });
+            e.Property(x => x.Preset).HasMaxLength(16);
+            e.Property(x => x.Workspace).HasMaxLength(256);
+            e.Property(x => x.Cadence).HasMaxLength(8);
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
         });
 
         ApplySnakeCase(modelBuilder);

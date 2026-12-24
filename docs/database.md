@@ -29,7 +29,8 @@ PostgreSQL 17 or newer. Names are snake_case. Times are `timestamptz` in UTC. St
 | `workflow_groups` | portal user | The user's named workflow groups as jsonb and a version. |
 | `assistant_prompts` | vertical (`preset`) | The installation's notes and starter questions for the assistant, and a version. |
 | `assistant_feedback` | rating of an answer | Up or down, question, answer, vertical, model, comment. The newest 5,000 are kept. |
-| `report_documents` | report of one user | Title, period, blocks as jsonb, `draft` or `final`, visibility and a version. |
+| `report_documents` | report of one user | Title, period, blocks as jsonb, `draft` or `final`, visibility and a version. An automatic report also has its cadence, workspace, workflows, when it was made, and the state of its AI summary. Unique per (`preset`, `workspace`, `cadence`, `from`). |
+| `report_schedules` | (`preset`, `workspace`, `cadence`) | Whether an automatic report is made, with AI or not, and the last period made. No row: the defaults ([automatic-reports.md](features/automatic-reports.md)). |
 | `source_cursors` | workflow that reads a source | The cursor token, its fingerprint, the run and agent that stored it, and the read lease (`lease_agent_id`, `lease_run_id`, `lease_until`) ([sources.md](features/sources.md)). |
 | `license_state` | key (`clock`) | The latest time the server has seen. |
 | `sources` | (terminal, archive, inner archive, file) | `source_key` identity; text columns `COLLATE "C"`. |

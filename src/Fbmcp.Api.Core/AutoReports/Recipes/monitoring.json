@@ -1,0 +1,27 @@
+{
+  "preset": "monitoring",
+  "sections": [
+    { "kind": "summary", "heading": "Summary" },
+    {
+      "kind": "figures",
+      "heading": "Key figures",
+      "rules": true,
+      "figures": [
+        { "role": "crashes", "label": "Crashes" },
+        { "role": "device-faults", "label": "Device faults" },
+        { "role": "errors", "label": "Errors" },
+        { "role": "reboots", "label": "Reboots" },
+        { "role": "*" }
+      ]
+    },
+    {
+      "kind": "issues",
+      "heading": "Needs attention",
+      "issues": ["rule_time", "rule_failures", "rule_slow", "workflow_events", "terminal_spike", "category_growth"]
+    },
+    { "kind": "rules" },
+    { "kind": "ranking", "heading": "Worst {entities}", "roles": ["crashes", "device-faults", "errors"], "slot": "entity" },
+    { "kind": "breakdown", "heading": "Most common faults", "roles": ["crashes", "device-faults", "errors"], "slot": "symptom" },
+    { "kind": "coverage", "heading": "Data coverage", "sources": true }
+  ]
+}

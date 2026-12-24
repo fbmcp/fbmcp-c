@@ -5859,6 +5859,161 @@
         }
       }
     },
+    "/api/v1/report-schedules": {
+      "get": {
+        "tags": [
+          "Report schedules"
+        ],
+        "operationId": "listReportSchedules",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReportScheduleDto"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Report schedules"
+        ],
+        "operationId": "storeReportSchedule",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReportScheduleRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportScheduleDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/report-schedules/produce": {
+      "post": {
+        "tags": [
+          "Report schedules"
+        ],
+        "operationId": "produceReport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProduceReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportDocumentDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found"
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/usage": {
       "post": {
         "tags": [
@@ -6582,6 +6737,45 @@
           },
           "entry": {
             "$ref": "#/components/schemas/JsonObject"
+          }
+        }
+      },
+      "AutomaticReportDto": {
+        "required": [
+          "workspace",
+          "cadence",
+          "producedAt",
+          "noData",
+          "newerData",
+          "ai",
+          "aiNote"
+        ],
+        "type": "object",
+        "properties": {
+          "workspace": {
+            "type": "string"
+          },
+          "cadence": {
+            "type": "string"
+          },
+          "producedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "noData": {
+            "type": "boolean"
+          },
+          "newerData": {
+            "type": "boolean"
+          },
+          "ai": {
+            "type": "string"
+          },
+          "aiNote": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -9131,6 +9325,41 @@
           }
         }
       },
+      "ProduceReportRequest": {
+        "required": [
+          "preset",
+          "workspace",
+          "cadence"
+        ],
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workspace": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cadence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "day": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          }
+        }
+      },
       "ProductLicenseDto": {
         "required": [
           "product",
@@ -10067,7 +10296,8 @@
           "ownerName",
           "eTag",
           "createdAt",
-          "updatedAt"
+          "updatedAt",
+          "automatic"
         ],
         "type": "object",
         "properties": {
@@ -10139,6 +10369,16 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "automatic": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AutomaticReportDto"
+              }
+            ]
           }
         }
       },
@@ -10152,7 +10392,10 @@
           "mine",
           "ownerName",
           "blocks",
-          "updatedAt"
+          "updatedAt",
+          "from",
+          "to",
+          "automatic"
         ],
         "type": "object",
         "properties": {
@@ -10192,6 +10435,30 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "automatic": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/AutomaticReportDto"
+              }
+            ]
           }
         }
       },
@@ -10608,6 +10875,53 @@
           },
           "caseIsProblem": {
             "type": "boolean"
+          }
+        }
+      },
+      "ReportScheduleDto": {
+        "required": [
+          "preset",
+          "workspace",
+          "cadence",
+          "enabled",
+          "useAi",
+          "updatedBy",
+          "updatedAt",
+          "newestData"
+        ],
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": "string"
+          },
+          "workspace": {
+            "type": "string"
+          },
+          "cadence": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "useAi": {
+            "type": "boolean"
+          },
+          "updatedBy": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "newestData": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -13516,6 +13830,42 @@
           }
         }
       },
+      "SaveReportScheduleRequest": {
+        "required": [
+          "preset",
+          "workspace",
+          "cadence",
+          "enabled",
+          "useAi"
+        ],
+        "type": "object",
+        "properties": {
+          "preset": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workspace": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "cadence": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "useAi": {
+            "type": "boolean"
+          }
+        }
+      },
       "SaveSavedFiltersRequest": {
         "required": [
           "filters"
@@ -14914,6 +15264,9 @@
     },
     {
       "name": "Report documents"
+    },
+    {
+      "name": "Report schedules"
     },
     {
       "name": "Usage"

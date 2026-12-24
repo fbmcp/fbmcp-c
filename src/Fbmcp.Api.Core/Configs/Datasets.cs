@@ -81,6 +81,10 @@ internal sealed class Datasets(FbmcpDbContext db)
         }
     }
 
+    /// <summary>True when the workflow only runs rules and never has rows of its own.</summary>
+    internal static bool IsRulesOnly(JsonObject? dataset) =>
+        dataset?["dashboard"] is JsonObject d && d["role"] is JsonValue v && v.TryGetValue(out string? role) && role == "rules";
+
     internal static string? SourceKind(string config)
     {
         try
