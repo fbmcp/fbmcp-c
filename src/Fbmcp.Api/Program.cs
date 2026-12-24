@@ -130,6 +130,8 @@ s.AddHostedService<DedupeJob>();
 s.Configure<AutoReportOptions>(builder.Configuration.GetSection(AutoReportOptions.Section));
 s.Configure<AssistOptions>(builder.Configuration.GetSection(AssistOptions.Section));
 s.AddHttpClient<Fbmcp.Api.Core.AutoReports.ReportSummaryClient>(c => c.Timeout = Timeout.InfiniteTimeSpan); // It has its own: Assist:TimeoutSeconds.
+s.Configure<MlOptions>(builder.Configuration.GetSection(MlOptions.Section));
+s.AddHttpClient<Fbmcp.Api.Core.Ml.MlClient>(c => c.Timeout = Timeout.InfiniteTimeSpan); // It has its own: Ml:TimeoutSeconds.
 s.AddScoped<Fbmcp.Api.Core.AutoReports.ReportBuilder>();
 s.AddScoped<Fbmcp.Api.Core.AutoReports.AutoReportService>();
 s.AddSingleton<Fbmcp.Api.Core.AutoReports.AutoReportRunner>();
@@ -226,6 +228,7 @@ ReportScheduleEndpoints.Map(api);
 UsageEndpoints.Map(api);
 SandboxEndpoints.Map(api);
 EntitlementEndpoints.Map(api);
+MlEndpoints.Map(api);
 
 if (portalFiles is not null)
 {

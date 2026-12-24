@@ -151,3 +151,17 @@ public sealed class AssistOptions
 
     public int TimeoutSeconds { get; set; } = 180;
 }
+
+/// <summary>fbmcp-ml, the optional domain-agnostic classical ML engine. Empty BaseUrl leaves ML endpoints disabled.</summary>
+public sealed class MlOptions
+{
+    public const string Section = "Ml";
+
+    /// <summary>The internal address inside the network, for example http://fbmcp-ml:5250.</summary>
+    public string BaseUrl { get; set; } = "";
+
+    /// <summary>Optional shared Bearer token (fbmcp-ml: FBMCP_ML_API_TOKEN).</summary>
+    public string Secret { get; set; } = "";
+
+    public int TimeoutSeconds { get; set; } = 60;
+}
