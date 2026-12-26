@@ -73,4 +73,4 @@ Both chart calls carry an ETag. Buckets are at least a minute, and the rule char
 
 ## Retention
 
-`run_rule_summaries` goes with `Retention:SummariesDays` and with its run. `rule_rollup_1m` goes with its run and with old minutes. Rule rows are segments and go with their day partition ([retention.md](retention.md)).
+`run_rule_summaries` goes with `Retention:SummariesDays` and with its run. `rule_rollup_1m` goes with its run and with old minutes. Rule rows are segments and go with their day ([retention.md](retention.md)).

@@ -45,8 +45,10 @@ Build a migration bundle where the SDK is, and run it before starting a new vers
 
 ```bat
 dotnet ef migrations bundle --project src\Fbmcp.Api.Data --self-contained -r win-x64 -o efbundle.exe
-efbundle.exe --connection "Host=localhost;Database=fbmcpc;Username=fbmcpc;Password=..."
+efbundle.exe --connection "Host=localhost;Database=fbmcpc;Username=fbmcpc;Password=...;Command Timeout=0"
 ```
+
+`Command Timeout=0` matters: a migration may copy every stored row, which takes longer than the 30 seconds a command normally gets.
 
 Or set `Database:MigrateOnStartup` to `true`. `/health/ready` answers 503 while a migration is missing.
 

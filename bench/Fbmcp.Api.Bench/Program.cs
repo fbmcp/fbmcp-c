@@ -159,7 +159,7 @@ static async Task Load(string connection, Options opt, DateTimeOffset start)
             var header = new SegmentRequestHeader(request++, runs[(w, d)], "bench-agent", $"C{d:00000}", "/backup", workflows[w], 1, "bench");
             int[] keys = await catalog.KeysAsync(conn,
                 [.. segments[w].Select(m => new SourceKey(m.Terminal, m.Archive, m.InnerArchive, m.File))], default);
-            await catalog.EnsureDaysAsync(conn, segments[w].Select(m => m.EventDay), default);
+            await catalog.EnsureMonthsAsync(conn, segments[w].Select(m => m.EventDay), default);
             long[] ids = await SegmentStore.NextIdsAsync(conn, segments[w].Count, default);
             await using var tx = await conn.BeginTransactionAsync();
             await SegmentStore.CopyAsync(conn, header, segments[w], ids, keys, start.AddDays(d + 1), default);

@@ -11,7 +11,7 @@ Many agents' rows are accepted at once without the database becoming the bottlen
 | Atomic counter update | `row_count = row_count + n` at the end of the transaction, without locking the run first, so concurrent requests of one run do not wait for each other. |
 | Capped writers | At most `Ingest:Writers` (4) COPYs at once; more requests wait. |
 | Cached source keys | A process-wide dictionary. Only new sources hit the database, in one `INSERT ... SELECT unnest(...)` and one `SELECT`. |
-| Cached partitions | Known days are in memory. A missing day creates its whole month, because creating a partition waits for the COPYs in flight. An advisory lock serializes this across fbmcp-c instances. |
+| Cached partitions | Known months are in memory. Creating a partition waits for the COPYs in flight, so there is one per month, not one per day. An advisory lock serializes this across fbmcp-c instances. |
 | Ids in one round trip | `nextval` for every segment of the request in one query; the sequence caches 100 values. |
 | De-duplication in the transaction | `INSERT ... ON CONFLICT DO NOTHING` on (`run_id`, `kind`, `request`) is the first statement. A retry stops there. |
 | No JSON tree | `/ingest/rows` reads the body with `JsonDocument`/`JsonElement`, not a `JsonNode` tree. |

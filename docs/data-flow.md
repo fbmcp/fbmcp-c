@@ -27,7 +27,7 @@ fbmcp-w groups matched rows by source (terminal, archive, inner archive, file) a
 
 1. The token identifies the agent.
 2. The magic, CRC, header and lengths are checked; only the metadata is parsed.
-3. The run is created if new; the source key and day partition are resolved.
+3. The run is created if new; the source key and month partition are resolved.
 4. In one transaction the request number is claimed, the segments and rollups are written, and the run's row count grows.
 5. The store's version changes, so cached chart answers expire.
 
@@ -37,7 +37,7 @@ The answer is `204 No Content`.
 
 | Table | Holds |
 |---|---|
-| `row_segments_pyyyyMMdd` | One segment: run, workflow, source, row count, time span, attribute value sets and tags, compressed columns. |
+| `row_segments_pyyyyMM` | One segment: run, workflow, source, row count, time span, attribute value sets and tags, compressed columns. |
 | `row_rollup_1m` | Rows per run, workflow, source and minute. |
 | `row_rollup_num_1m` | Per numeric attribute and minute: count, min, max, sum, first and last value. |
 

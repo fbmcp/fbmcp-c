@@ -16,7 +16,7 @@ internal sealed class QueryValidator
 
     public static readonly IReadOnlySet<string> ValidAggs = new HashSet<string>(StringComparer.Ordinal)
     {
-        "count", "sum", "avg", "min", "max", "p10", "p50", "p90", "p95", "first", "last", "ratio",
+        "count", "sum", "avg", "min", "max", "p10", "p25", "p50", "p75", "p90", "p95", "first", "last", "ratio",
     };
 
     public static readonly IReadOnlySet<string> ValidBuckets = new HashSet<string>(StringComparer.Ordinal)

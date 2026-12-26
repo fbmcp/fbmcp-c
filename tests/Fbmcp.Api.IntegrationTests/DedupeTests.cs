@@ -137,6 +137,109 @@ public class DedupeTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
+    public async Task With_source_and_time_as_the_key_a_changed_day_replaces_the_stored_day()
+    {
+        // Rows without an id, as the Abu Dhabi sales: a plug sends every changed day whole.
+        const string wf = "wf-dedupe-day";
+        await Store(wf, new JsonArray("@source", "@time"), c => c["dataset"]!["shape"] = "events");
+        using HttpClient a = await api.IngestClient("dd-day", wf);
+        async Task Days(params (int Day, string Id, double Grade)[] rows)
+        {
+            string run = await NewRun();
+            JsonObject[] detail = [.. rows.Select((r, i) =>
+            {
+                JsonObject row = Rows.Detail("dd-day", run, $"{r.Id},{r.Grade}", ts: new DateTimeOffset(2026, 12, r.Day, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds() * 1_000_000, line: i + 1,
+                    attrs: new JsonObject { ["student_id"] = r.Id, ["subject"] = "Math", ["grade"] = r.Grade.ToString(System.Globalization.CultureInfo.InvariantCulture), ["name"] = "Ann" });
+                row["workflow"] = wf;
+                row["msg"] = null;
+                return row;
+            })];
+            Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(1, detail))).StatusCode);
+            await End(a, "dd-day", wf, run);
+            Assert.Equal(1, await Dedupe(wf));
+        }
+
+        await Days((1, "a", 10), (1, "b", 20), (2, "c", 30));
+        Assert.Equal(3, await RowTotal(wf));
+        // Day 1 again: one row corrected, one gone. Day 2 is not sent and stays.
+        await Days((1, "a", 11));
+        Assert.Equal(2, await RowTotal(wf));
+        Assert.Equal(41, (await Grade(wf, "Math"))["sum"]!.GetValue<double>(), 6);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(200_000)]
+    public async Task Many_waiting_runs_give_the_same_rows_in_small_batches_as_at_once(long maxRows)
+    {
+        // Three reads wait. Each version of booking b has nights on two days, and a later read moves one of them.
+        string wf = $"wf-dedupe-batch-{maxRows}", agent = $"dd-batch-{maxRows}";
+        await Store(wf, new JsonArray("student_id"));
+        using HttpClient a = await api.IngestClient(agent, wf);
+        (int Day, string Id, double Grade)[][] reads =
+        [
+            [(1, "a", 1), (1, "b", 10), (5, "b", 20)],
+            [(1, "a", 1), (1, "b", 10), (6, "b", 30), (2, "c", 5)],
+            [(1, "b", 10), (6, "b", 30), (2, "c", 7)],
+        ];
+        foreach ((int Day, string Id, double Grade)[] read in reads)
+        {
+            string run = await NewRun();
+            JsonObject[] detail = [.. read.Select((r, i) =>
+            {
+                JsonObject row = Rows.Detail(agent, run, $"{r.Id},{r.Grade}", ts: new DateTimeOffset(2026, 12, r.Day, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds() * 1_000_000, line: i + 1,
+                    attrs: new JsonObject { ["student_id"] = r.Id, ["subject"] = "Math", ["grade"] = r.Grade.ToString(System.Globalization.CultureInfo.InvariantCulture), ["name"] = "Ann" });
+                row["workflow"] = wf;
+                row["msg"] = null;
+                return row;
+            })];
+            Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(1, detail))).StatusCode);
+            await End(a, agent, wf, run);
+        }
+
+        Assert.Equal(3, await api.WithScope(sp => new DedupeService(sp.GetRequiredService<FbmcpDbContext>(), sp.GetRequiredService<SegmentCatalog>(),
+            sp.GetRequiredService<TimeProvider>(), Microsoft.Extensions.Options.Options.Create(new DedupeOptions { MaxRows = maxRows })).ProcessWorkflowAsync(wf, default)));
+
+        Assert.Equal(4, await RowTotal(wf)); // a, b twice, c.
+        Assert.Equal(1 + 10 + 30 + 7, (await Grade(wf, "Math"))["sum"]!.GetValue<double>(), 6);
+        Assert.Equal(4, await MatchedTotal(wf));
+        // The first version of b (two rows) and of c (one) are history.
+        Assert.Equal(3, await api.WithDb(db => db.Database.SqlQuery<int>($"SELECT sum(row_count)::int AS \"Value\" FROM row_history WHERE workflow = {wf}").SingleAsync()));
+        Assert.Equal(0, await api.WithDb(db => db.Runs.CountAsync(r => r.WorkflowId == wf && r.Dedupe == DedupeStates.Pending)));
+    }
+
+    [Fact]
+    public async Task Rows_without_a_time_between_days_are_counted_once_in_the_totals()
+    {
+        // The totals are written day by day; rows without a time share segments with several days.
+        const string wf = "wf-dedupe-untimed", agent = "dd-untimed";
+        await Store(wf, new JsonArray("student_id"), c => c["categories"] = new JsonObject { ["entries"] = new JsonArray(new JsonObject { ["name"] = "subject", ["attr"] = "subject" }) });
+        using HttpClient a = await api.IngestClient(agent, wf);
+        string run = await NewRun();
+        (int? Day, string Id, double Grade)[] rows = [(null, "u1", 1), (1, "a", 2), (null, "u2", 4), (2, "b", 8), (null, "u3", 16)];
+        JsonObject[] detail = [.. rows.Select((r, i) =>
+        {
+            JsonObject row = Rows.Detail(agent, run, r.Id, line: i + 1,
+                ts: r.Day is { } d ? new DateTimeOffset(2026, 12, d, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds() * 1_000_000 : null,
+                attrs: new JsonObject { ["student_id"] = r.Id, ["subject"] = "Math", ["grade"] = r.Grade.ToString(System.Globalization.CultureInfo.InvariantCulture), ["name"] = "Ann" });
+            row["workflow"] = wf;
+            row["msg"] = null;
+            return row;
+        })];
+        Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(1, detail))).StatusCode);
+        await End(a, agent, wf, run);
+        Assert.Equal(1, await Dedupe(wf));
+
+        JsonObject math = await Grade(wf, "Math");
+        Assert.Equal(5, math["n"]!.GetValue<long>());
+        Assert.Equal(31, math["sum"]!.GetValue<double>(), 6);
+        Assert.Equal(["", "2026-12-01", "2026-12-02"], await api.WithDb(db => db.RunMeasures
+            .Where(m => m.RunId == run && m.Dimension == "" && m.Measure == "").OrderBy(m => m.Day).Select(m => m.Day).ToListAsync()));
+        Assert.Equal(5, await api.WithDb(db => db.RunCategories.Where(c => c.RunId == run).SumAsync(c => c.Matched)));
+        Assert.Equal(5, await api.WithDb(db => db.RunSubjectDims.Where(c => c.RunId == run).SumAsync(c => c.N)));
+    }
+
+    [Fact]
     public async Task A_row_read_again_is_stored_once()
     {
         const string wf = "wf-dedupe-again";

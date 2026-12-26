@@ -4,6 +4,7 @@
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.AutoReports;
 using Fbmcp.Api.Core.Dedupe;
+using Fbmcp.Api.Core.Homes;
 using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Maintenance;
 using Fbmcp.Api.Core.Work;
@@ -128,5 +129,37 @@ internal sealed partial class AutoReportJob(AutoReportRunner runner, IOptions<Au
     }
 
     [LoggerMessage(LogLevel.Error, "The automatic reports job failed.")]
+    private static partial void LogFailed(ILogger log, Exception ex);
+}
+
+/// <summary>Finds the adverts of one home after an agency was read (docs/features/homes.md).</summary>
+internal sealed partial class HomesJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<HomesOptions> options, ILogger<HomesJob> log)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(5, options.Value.IntervalSeconds)), time);
+        do
+        {
+            try
+            {
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+                foreach (string market in await scope.ServiceProvider.GetRequiredService<HomeService>().RunAsync(stoppingToken))
+                {
+                    LogUpdated(log, market);
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogFailed(log, ex);
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    [LoggerMessage(LogLevel.Information, "Updated the homes of the {Market} market.")]
+    private static partial void LogUpdated(ILogger log, string market);
+
+    [LoggerMessage(LogLevel.Error, "The homes job failed.")]
     private static partial void LogFailed(ILogger log, Exception ex);
 }

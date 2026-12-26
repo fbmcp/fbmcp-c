@@ -12,7 +12,7 @@ namespace Fbmcp.Api.Core.Segments;
 internal sealed record SourceKey(string Terminal, string Archive, string InnerArchive, string File);
 
 /// <summary>
-/// Process-wide state of the segment store: source keys and existing day partitions (both cached, so a request
+/// Process-wide state of the segment store: source keys and existing month partitions (both cached, so a request
 /// usually needs neither query), the cap on concurrent writers, and a version that changes with every stored
 /// request (the ETag of chart answers, docs/performance/chart-rollups.md).
 /// </summary>
@@ -20,10 +20,10 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
 {
     private readonly ConcurrentDictionary<SourceKey, int> _sources = new();
     private readonly ConcurrentDictionary<int, SourceKey> _sourcesByKey = new();
-    private readonly ConcurrentDictionary<DateOnly, bool> _days = new();
+    private readonly ConcurrentDictionary<DateOnly, bool> _months = new();
     private readonly SemaphoreSlim _ddl = new(1, 1);
     private long _version = DateTime.UtcNow.Ticks;
-    private volatile bool _daysLoaded;
+    private volatile bool _monthsLoaded;
     private volatile int _loadedUpTo = -1;
 
     /// <summary>Concurrent COPYs. More sessions mostly add contention (docs/performance/ingest-path.md).</summary>
@@ -113,36 +113,39 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
     }
 
     /// <summary>
-    /// Creates the day partitions the segments need. A missing day creates its whole month at once: creating a
-    /// partition waits for the COPYs in flight, so it should happen rarely, not once per day of logs.
+    /// Creates the month partitions the segments need. Creating one waits for the COPYs in flight, so it should happen
+    /// rarely; and every partition costs PostgreSQL memory and locks, so a long history must not mean thousands of them.
     /// </summary>
-    public async Task EnsureDaysAsync(NpgsqlConnection conn, IEnumerable<DateOnly> days, CancellationToken ct)
+    public async Task EnsureMonthsAsync(NpgsqlConnection conn, IEnumerable<DateOnly> days, CancellationToken ct)
     {
-        if (!_daysLoaded) await LoadDaysAsync(conn, ct);
-        var months = days.Where(d => !_days.ContainsKey(d)).Select(d => new DateOnly(d.Year, d.Month, 1)).Distinct().ToList();
-        if (months.Count == 0) return;
+        if (!_monthsLoaded)
+        {
+            foreach (DateOnly m in await ExistingMonthsAsync(conn, ct)) _months[m] = true;
+            _monthsLoaded = true;
+        }
+        var missing = days.Select(MonthOf).Distinct().Where(m => !_months.ContainsKey(m)).ToList();
+        if (missing.Count == 0) return;
         await _ddl.WaitAsync(ct);
         try
         {
-            foreach (DateOnly month in months)
+            foreach (DateOnly month in missing)
             {
+                if (_months.ContainsKey(month)) continue;
                 await using NpgsqlTransaction tx = await conn.BeginTransactionAsync(ct);
                 // Several fbmcp-c instances may share the database.
                 await using (var lockCmd = new NpgsqlCommand("SELECT pg_advisory_xact_lock(7243001)", conn, tx))
                 {
                     await lockCmd.ExecuteNonQueryAsync(ct);
                 }
-                for (DateOnly d = month; d < month.AddMonths(1); d = d.AddDays(1))
-                {
-                    if (_days.ContainsKey(d)) continue;
 #pragma warning disable CA2100 // The name and bounds are built from dates only.
-                    await using var cmd = new NpgsqlCommand(
-                        $"CREATE TABLE IF NOT EXISTS {PartitionName(d)} PARTITION OF row_segments FOR VALUES FROM ('{Iso(d)}') TO ('{Iso(d.AddDays(1))}')", conn, tx);
+                await using (var cmd = new NpgsqlCommand(
+                    $"CREATE TABLE IF NOT EXISTS {PartitionName(month)} PARTITION OF row_segments FOR VALUES FROM ('{Iso(month)}') TO ('{Iso(month.AddMonths(1))}')", conn, tx))
 #pragma warning restore CA2100
+                {
                     await cmd.ExecuteNonQueryAsync(ct);
                 }
                 await tx.CommitAsync(ct);
-                for (DateOnly d = month; d < month.AddMonths(1); d = d.AddDays(1)) _days[d] = true;
+                _months[month] = true;
             }
         }
         finally
@@ -152,54 +155,45 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
     }
 
     /// <summary>Forgets the partitions, after retention dropped some.</summary>
-    public void ForgetDays()
+    public void ForgetMonths()
     {
-        _days.Clear();
-        _daysLoaded = false;
-    }
-
-    private async Task LoadDaysAsync(NpgsqlConnection conn, CancellationToken ct)
-    {
-        await using var cmd = new NpgsqlCommand("""
-            SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
-            WHERE p.relname = 'row_segments'
-            """, conn);
-        await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
-        while (await r.ReadAsync(ct))
-        {
-            if (TryParseDay(r.GetString(0), out DateOnly d)) _days[d] = true;
-        }
-        _daysLoaded = true;
+        _months.Clear();
+        _monthsLoaded = false;
     }
 
     /// <summary>
-    /// The day partitions that exist now, read from the system catalog. Unlike the cache, this sees partitions another
-    /// fbmcp-c instance created, and it locks none of them.
+    /// The first day of every month partition that exists now, read from the system catalog. Unlike the cache, this sees
+    /// partitions another fbmcp-c instance created, and it locks none of them.
     /// </summary>
-    public static async Task<List<DateOnly>> ExistingDaysAsync(NpgsqlConnection conn, CancellationToken ct)
+    public static async Task<List<DateOnly>> ExistingMonthsAsync(NpgsqlConnection conn, CancellationToken ct)
     {
         await using var cmd = new NpgsqlCommand("""
             SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
             WHERE p.relname = 'row_segments'
             """, conn);
         await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
-        var days = new List<DateOnly>();
+        var months = new List<DateOnly>();
         while (await r.ReadAsync(ct))
         {
-            if (TryParseDay(r.GetString(0), out DateOnly d)) days.Add(d);
+            if (TryParseMonth(r.GetString(0), out DateOnly m)) months.Add(m);
         }
-        return days;
+        return months;
     }
 
     public const string PartitionPrefix = "row_segments_p";
 
-    public static string PartitionName(DateOnly d) => PartitionPrefix + d.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+    /// <summary>The first day of the month of <paramref name="d"/>.</summary>
+    public static DateOnly MonthOf(DateOnly d) => new(d.Year, d.Month, 1);
 
-    public static bool TryParseDay(string name, out DateOnly day)
+    /// <summary>The partition that holds the day <paramref name="d"/>.</summary>
+    public static string PartitionName(DateOnly d) => PartitionPrefix + d.ToString("yyyyMM", CultureInfo.InvariantCulture);
+
+    /// <summary>The first day of the month a partition holds.</summary>
+    public static bool TryParseMonth(string name, out DateOnly month)
     {
-        day = default;
+        month = default;
         return name.StartsWith(PartitionPrefix, StringComparison.Ordinal)
-            && DateOnly.TryParseExact(name[PartitionPrefix.Length..], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
+            && DateOnly.TryParseExact(name[PartitionPrefix.Length..], "yyyyMM", CultureInfo.InvariantCulture, DateTimeStyles.None, out month);
     }
 
     private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);

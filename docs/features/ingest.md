@@ -47,7 +47,7 @@ The agent recognizes the `/ingest/rows` reporter and sends those rows as segment
 
 1. Ensure the run exists and is this agent's.
 2. Look up the source keys (cached; new sources are inserted).
-3. Ensure the day partitions exist (cached; a missing day creates its whole month).
+3. Ensure the month partitions exist (cached).
 4. Take segment ids from the sequence.
 5. Wait for a writer slot (`Ingest:Writers`, default 4).
 6. In one transaction: claim the request number, `COPY` the segments and their rollups, add the row count to the run.

@@ -16,7 +16,7 @@ Log lines of one file repeat a lot, so a block of them gives the compressor some
 - **No double compression.** `data` is `STORAGE EXTERNAL`, so PostgreSQL does not compress it again.
 - **Byte comparisons.** Every text key is `COLLATE "C"`: identifiers need no linguistic order.
 - **Small source keys.** The four source strings live once in `sources`; segments and rollups carry a 4-byte `source_key`.
-- **Day partitions.** `row_segments` is partitioned by event day. A time filter prunes partitions, and retention drops a day with one `DROP TABLE`.
+- **Month partitions.** `row_segments` is partitioned by the month of the event day. A time filter prunes partitions, and retention drops a month with one `DROP TABLE`. PostgreSQL keeps memory and locks for every partition, so fifty years of history is 600 tables, not 18,000.
 
 ## The cost on reads
 

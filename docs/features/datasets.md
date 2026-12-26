@@ -48,7 +48,8 @@ flowchart LR
 ### When a run ends
 
 - **Failed or cancelled** (from `/ingest/runs` or a work result): the run is `dropped` and its data deleted. Rows that arrive for it later are deleted too.
-- **Any other status**: the run is `pending`. The dedupe job (`Dedupe:IntervalSeconds`, 5) handles pending runs one workflow at a time, under an advisory lock, oldest run first, and marks them `done`.
+- **Any other status**: the run is `pending`. The dedupe job (`Dedupe:IntervalSeconds`, 5) handles pending runs one workflow at a time, under an advisory lock, oldest run first, and marks them `done`. Runs are handled in batches of at most `Dedupe:MaxRows` rows (200,000), because their rows and the stored rows of their days are in memory. A run is never split: the largest run sets the memory fbmcp-c needs.
+- **Totals** of a run whose rows changed are counted again one run at a time and written day by day. A run may cover years, with a total per day, dimension value and measure, so all of them together would not fit in memory.
 - **Late rows** for a pending or done run reopen it to `pending`, so they are deduped too.
 
 ### Which rows are kept

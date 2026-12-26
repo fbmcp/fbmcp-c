@@ -14,7 +14,7 @@ namespace Fbmcp.Api.IntegrationTests;
 public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     [Fact]
-    public async Task Ingest_creates_the_month_of_partitions_of_an_event_day()
+    public async Task Ingest_creates_one_partition_for_the_month_of_an_event_day()
     {
         using HttpClient a = await api.IngestClient("part-a");
         string runId = Ids.NewUlid(DateTimeOffset.UtcNow);
@@ -22,9 +22,8 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
         Assert.Equal(System.Net.HttpStatusCode.NoContent,
             (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, Rows.Detail("part-a", runId, "old line", ts: March3)))).StatusCode);
         List<string> names = await api.WithDb(db => db.Database.SqlQueryRaw<string>(
-            "SELECT relname AS \"Value\" FROM pg_class WHERE relname ~ '^row_segments_p201903[0-9]{{2}}$' ORDER BY 1").ToListAsync());
-        Assert.Equal(31, names.Count);
-        Assert.Equal("row_segments_p20190301", names[0]);
+            "SELECT relname AS \"Value\" FROM pg_class WHERE relname ~ '^row_segments_p201903[0-9]*$' ORDER BY 1").ToListAsync());
+        Assert.Equal(["row_segments_p201903"], names);
         Assert.Equal(1, await api.WithDb(db => Helpers.StoredRows(db, runId)));
     }
 
@@ -59,14 +58,34 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
     }
 
     [Fact]
-    public async Task Old_row_partitions_are_dropped_whole()
+    public async Task Retention_drops_old_months_whole_and_only_the_old_days_of_the_month_it_cuts()
     {
-        await api.WithDb(db => db.Database.ExecuteSqlRawAsync(
-            "CREATE TABLE row_segments_p20200131 PARTITION OF row_segments FOR VALUES FROM ('2020-01-31') TO ('2020-02-01');" +
-            "CREATE TABLE row_segments_p20200201 PARTITION OF row_segments FOR VALUES FROM ('2020-02-01') TO ('2020-02-02')"));
+        using HttpClient a = await api.IngestClient("cut-a");
+        string runId = Ids.NewUlid(DateTimeOffset.UtcNow);
+        JsonObject On(string raw, int line, DateTimeOffset? when)
+        {
+            JsonObject row = Rows.Detail("cut-a", runId, raw, line: line, ts: when?.ToUnixTimeMilliseconds() * 1_000_000L);
+            row["event_date"] = when?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+            row["event_time"] = when?.ToString("HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture);
+            return row;
+        }
+        static DateTimeOffset Day(int month, int day) => new(2015, month, day, 12, 0, 0, TimeSpan.Zero);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0,
+            On("january", 2, Day(1, 31)), On("march 14", 3, Day(3, 14)), On("march 15", 4, Day(3, 15)),
+            On("april", 5, Day(4, 1))))).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent,
+            (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(1, On("untimed", 1, null)))).StatusCode);
+
         IReadOnlyList<string> dropped = await api.WithScope(sp => sp.GetRequiredService<PartitionService>()
-            .DropBeforeAsync(new DateTimeOffset(2020, 3, 1, 0, 0, 0, TimeSpan.Zero), default));
-        Assert.Equal(["row_segments_p20200131", "row_segments_p20200201"], dropped);
+            .DropBeforeAsync(new DateTimeOffset(2015, 3, 15, 8, 0, 0, TimeSpan.Zero), default));
+
+        Assert.Equal(["row_segments_p201501"], dropped);
+        List<DateOnly> left = await api.WithDb(db => db.Database.SqlQuery<DateOnly>(
+            $"""SELECT event_day AS "Value" FROM row_segments WHERE run_id = {runId} ORDER BY 1""").ToListAsync());
+        Assert.Equal([new DateOnly(1970, 1, 1), new DateOnly(2015, 3, 15), new DateOnly(2015, 4, 1)], left);
+        // A late row of a dropped month gets its partition again.
+        Assert.Equal(System.Net.HttpStatusCode.NoContent,
+            (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(2, On("late", 6, Day(1, 31))))).StatusCode);
     }
 
     [Fact]

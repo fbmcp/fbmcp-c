@@ -20,7 +20,7 @@ internal sealed class Datasets(FbmcpDbContext db)
     public Task<Dictionary<string, JsonObject?>> OfAsync(IReadOnlyCollection<string>? workflowIds, CancellationToken ct) =>
         ReadAsync(workflowIds, Dataset, ct);
 
-    /// <summary>What each workflow's latest revision reads, by workflow id: "api", "db", or null for archives.</summary>
+    /// <summary>What each workflow's latest revision reads, by workflow id: "api", "db", "plug", or null for archives.</summary>
     public Task<Dictionary<string, string?>> SourceKindsAsync(IReadOnlyCollection<string> workflowIds, CancellationToken ct) =>
         ReadAsync(workflowIds, SourceKind, ct);
 

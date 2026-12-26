@@ -56,7 +56,7 @@ internal sealed class MeasureChanges(FbmcpDbContext db, Datasets datasets, TimeP
             var conn = (NpgsqlConnection)db.Database.GetDbConnection();
             var builder = new TotalsBuilder(DedupeSpec.Of(config), time.GetUtcNow());
             foreach (StoredSegment s in await HistorySegments.ReplacedByAsync(conn, workflow, last, ct)) builder.Add(s);
-            foreach (RunMeasure m in builder.MeasureRows(workflow)) Add(replaced, m.Dimension, m.Value, m.Measure, m.N, m.Sum);
+            foreach (RunMeasure m in builder.TakeMeasures(workflow, "", timed: null)) Add(replaced, m.Dimension, m.Value, m.Measure, m.N, m.Sum);
         }
         var before = new Dictionary<(string, string, string), (long N, double Sum)>(others);
         foreach ((var k, var v) in replaced) Add(before, k.Item1, k.Item2, k.Item3, v.N, v.Sum);

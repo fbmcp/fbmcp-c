@@ -44,7 +44,7 @@ internal sealed class AsOfTotals(FbmcpDbContext db, Datasets datasets, TimeProvi
             totals.Add(s);
         }
         var sums = new Dictionary<(string Day, string Value), (long N, double Sum)>();
-        foreach (RunMeasure m in totals.MeasureRows(workflow))
+        foreach (RunMeasure m in totals.TakeMeasures(workflow, "", timed: null))
         {
             if (m.Dimension != dimension || m.Measure != measure) continue;
             var key = (m.Day, m.Value);

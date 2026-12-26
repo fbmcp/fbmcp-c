@@ -13,29 +13,18 @@ using Fbmcp.Api.Data;
 namespace Fbmcp.Api.Core.Dedupe;
 
 /// <summary>
-/// A dedupe workflow's totals per run, computed by fbmcp-c from the rows it stores (docs/features/datasets.md): the
+/// The totals of one run of a dedupe workflow, computed by fbmcp-c from the rows it stores (docs/features/datasets.md): the
 /// summary, the categories, the measures and the subject links, counted as fbmcp-w counts them while it reads.
 /// </summary>
 internal sealed class TotalsBuilder(DedupeSpec spec, DateTimeOffset now)
 {
     private const int MaxValue = 512;
 
-    private readonly Dictionary<string, RunTotals> _runs = new(StringComparer.Ordinal);
-
-    /// <summary>The runs added so far.</summary>
-    public IReadOnlyCollection<string> Runs => _runs.Keys;
-
-    /// <summary>Makes sure a run gets totals (empty ones too), so its old totals are replaced.</summary>
-    public void Touch(string runId) => _runs.TryAdd(runId, new RunTotals());
+    private readonly RunTotals _totals = new();
 
     public void Add(StoredSegment s)
     {
-        if (!_runs.TryGetValue(s.RunId, out RunTotals? t))
-        {
-            t = new RunTotals();
-            _runs[s.RunId] = t;
-        }
-        t.Header ??= s;
+        _totals.Header ??= s;
         SegmentData d = s.Data;
         int[] groupCols = [.. spec.SummaryGroupBy.Select(g => g.StartsWith("attrs.", StringComparison.Ordinal) ? d.AttrIndex(g["attrs.".Length..]) : -1)];
         int[] catCols = [.. spec.Categories.Select(d.AttrIndex)];
@@ -67,10 +56,10 @@ internal sealed class TotalsBuilder(DedupeSpec spec, DateTimeOffset now)
                 };
             }
             string groupId = string.Join('\u001f', values);
-            if (!t.Summary.TryGetValue(groupId, out Counted? sg))
+            if (!_totals.Summary.TryGetValue(groupId, out Counted? sg))
             {
                 sg = new Counted(values);
-                t.Summary[groupId] = sg;
+                _totals.Summary[groupId] = sg;
             }
             sg.Add(at);
 
@@ -80,10 +69,10 @@ internal sealed class TotalsBuilder(DedupeSpec spec, DateTimeOffset now)
                 string value = IngestService.CategoryValue(Text(d, catCols[c], i));
                 if (value.Length == 0) continue;
                 var key = (spec.Categories[c], value, day);
-                if (!t.Categories.TryGetValue(key, out Counted? cc))
+                if (!_totals.Categories.TryGetValue(key, out Counted? cc))
                 {
                     cc = new Counted([]);
-                    t.Categories[key] = cc;
+                    _totals.Categories[key] = cc;
                 }
                 cc.Add(at);
             }
@@ -92,12 +81,12 @@ internal sealed class TotalsBuilder(DedupeSpec spec, DateTimeOffset now)
             if (spec.Measures.Count > 0 || spec.Dimensions.Count > 0)
             {
                 for (int m = 0; m < measureCols.Length; m++) cells[m] = CellOf(d, measureCols[m], i, out numbers[m]);
-                t.MeasureGroup(day, "", "", spec.Measures.Count).Add(cells, numbers);
+                _totals.MeasureGroup(day, "", "", spec.Measures.Count).Add(cells, numbers);
                 for (int k = 0; k < dimCols.Length; k++)
                 {
-                    t.MeasureGroup(day, spec.Dimensions[k], Cut(Text(d, dimCols[k], i)), spec.Measures.Count).Add(cells, numbers);
+                    _totals.MeasureGroup(day, spec.Dimensions[k], Cut(Text(d, dimCols[k], i)), spec.Measures.Count).Add(cells, numbers);
                 }
-                t.MeasureGroup(day, DedupeSpec.SourceDimension, Cut(s.Terminal), spec.Measures.Count).Add(cells, numbers);
+                _totals.MeasureGroup(day, DedupeSpec.SourceDimension, Cut(s.Terminal), spec.Measures.Count).Add(cells, numbers);
             }
 
             // Subject links: which dimension values each subject has.
@@ -110,83 +99,75 @@ internal sealed class TotalsBuilder(DedupeSpec spec, DateTimeOffset now)
                     string value = Cut(Text(d, subjectDimCols[k], i));
                     if (value.Length == 0) continue;
                     var key = (subject, spec.SubjectDimensions[k], value);
-                    t.SubjectDims[key] = t.SubjectDims.GetValueOrDefault(key) + 1;
+                    _totals.SubjectDims[key] = _totals.SubjectDims.GetValueOrDefault(key) + 1;
                 }
             }
         }
     }
 
-    /// <summary>The summary rows of every run.</summary>
-    public IEnumerable<RunSummary> Summaries(string workflow)
+    public IEnumerable<RunSummary> Summaries(string workflow, string runId)
     {
-        foreach ((string runId, RunTotals t) in _runs)
+        foreach (Counted g in _totals.Summary.Values)
         {
-            foreach (Counted g in t.Summary.Values)
+            var group = new JsonObject();
+            for (int k = 0; k < spec.SummaryGroupBy.Count; k++)
             {
-                var group = new JsonObject();
-                for (int k = 0; k < spec.SummaryGroupBy.Count; k++)
-                {
-                    string col = spec.SummaryGroupBy[k].StartsWith("attrs.", StringComparison.Ordinal) ? spec.SummaryGroupBy[k]["attrs.".Length..] : spec.SummaryGroupBy[k];
-                    group[col] = g.Values[k];
-                }
-                yield return RunStore.Summary(runId, group, g.N, g.First, g.Last, workflow, t.Header?.Revision, t.Header?.ConfigHash ?? "",
-                    t.Header?.Instance ?? "", t.Header?.CycleId ?? "", SummarySources.Result, now);
+                string col = spec.SummaryGroupBy[k].StartsWith("attrs.", StringComparison.Ordinal) ? spec.SummaryGroupBy[k]["attrs.".Length..] : spec.SummaryGroupBy[k];
+                group[col] = g.Values[k];
             }
+            yield return RunStore.Summary(runId, group, g.N, g.First, g.Last, workflow, _totals.Header?.Revision, _totals.Header?.ConfigHash ?? "",
+                _totals.Header?.Instance ?? "", _totals.Header?.CycleId ?? "", SummarySources.Result, now);
         }
     }
 
-    public IEnumerable<RunCategory> CategoryRows(string workflow)
+    /// <summary>The categories counted since the last call: those of rows with a time, or the others. They are forgotten here.</summary>
+    public List<RunCategory> TakeCategories(string workflow, string runId, bool timed)
     {
-        foreach ((string runId, RunTotals t) in _runs)
+        var rows = new List<RunCategory>();
+        foreach (((string name, string value, string day), Counted c) in _totals.Categories)
         {
-            foreach (((string name, string value, string day), Counted c) in t.Categories)
+            if (day.Length > 0 != timed) continue;
+            _totals.Categories.Remove((name, value, day));
+            rows.Add(new RunCategory
             {
-                yield return new RunCategory
-                {
-                    RunId = runId, Name = name, Value = value, Day = day, Workflow = workflow,
-                    WorkflowRevision = t.Header?.Revision, ConfigHash = t.Header?.ConfigHash ?? "",
-                    Instance = t.Header?.Instance ?? "", CycleId = t.Header?.CycleId ?? "",
-                    Matched = c.N, FirstTs = c.First, LastTs = c.Last, Source = CategorySources.Result, ReceivedAt = now,
-                };
-            }
+                RunId = runId, Name = name, Value = value, Day = day, Workflow = workflow,
+                WorkflowRevision = _totals.Header?.Revision, ConfigHash = _totals.Header?.ConfigHash ?? "",
+                Instance = _totals.Header?.Instance ?? "", CycleId = _totals.Header?.CycleId ?? "",
+                Matched = c.N, FirstTs = c.First, LastTs = c.Last, Source = CategorySources.Result, ReceivedAt = now,
+            });
         }
+        return rows;
     }
 
-    public IEnumerable<RunMeasure> MeasureRows(string workflow)
+    /// <summary>The measures counted since the last call: those of rows with a time, the others, or (null) all. They are forgotten here.</summary>
+    public List<RunMeasure> TakeMeasures(string workflow, string runId, bool? timed)
     {
-        foreach ((string runId, RunTotals t) in _runs)
+        var rows = new List<RunMeasure>();
+        foreach (((string day, string dimension, string value), MeasureGroupAcc g) in _totals.Measures)
         {
-            foreach (((string day, string dimension, string value), MeasureGroupAcc g) in t.Measures)
+            if (timed is { } want && day.Length > 0 != want) continue;
+            _totals.Measures.Remove((day, dimension, value));
+            rows.Add(new RunMeasure
             {
-                yield return new RunMeasure
+                RunId = runId, Day = day, Dimension = dimension, Value = value, Measure = "", Workflow = workflow,
+                N = g.Rows, ReceivedAt = now,
+            });
+            for (int m = 0; m < spec.Measures.Count; m++)
+            {
+                if (g.Stats[m] is not { } st) continue;
+                rows.Add(new RunMeasure
                 {
-                    RunId = runId, Day = day, Dimension = dimension, Value = value, Measure = "", Workflow = workflow,
-                    N = g.Rows, ReceivedAt = now,
-                };
-                for (int m = 0; m < spec.Measures.Count; m++)
-                {
-                    if (g.Stats[m] is not { } st) continue;
-                    yield return new RunMeasure
-                    {
-                        RunId = runId, Day = day, Dimension = dimension, Value = value, Measure = spec.Measures[m], Workflow = workflow,
-                        N = st.N, Invalid = st.Invalid, Sum = st.Sum, Min = st.N > 0 ? st.Min : null, Max = st.N > 0 ? st.Max : null,
-                        Sketch = st.N > 0 ? st.Sketch.ToJson() : null, ReceivedAt = now,
-                    };
-                }
+                    RunId = runId, Day = day, Dimension = dimension, Value = value, Measure = spec.Measures[m], Workflow = workflow,
+                    N = st.N, Invalid = st.Invalid, Sum = st.Sum, Min = st.N > 0 ? st.Min : null, Max = st.N > 0 ? st.Max : null,
+                    Sketch = st.N > 0 ? st.Sketch.ToJson() : null, ReceivedAt = now,
+                });
             }
         }
+        return rows;
     }
 
-    public IEnumerable<RunSubjectDim> SubjectDimRows(string workflow)
-    {
-        foreach ((string runId, RunTotals t) in _runs)
-        {
-            foreach (((string subject, string dimension, string value), long n) in t.SubjectDims)
-            {
-                yield return new RunSubjectDim { RunId = runId, Workflow = workflow, Subject = subject, Dimension = dimension, Value = value, N = n, ReceivedAt = now };
-            }
-        }
-    }
+    public IEnumerable<RunSubjectDim> SubjectDimRows(string workflow, string runId) => _totals.SubjectDims.Select(p =>
+        new RunSubjectDim { RunId = runId, Workflow = workflow, Subject = p.Key.Subject, Dimension = p.Key.Dimension, Value = p.Key.Value, N = p.Value, ReceivedAt = now });
 
     private static string Text(SegmentData d, int a, int i) =>
         a < 0 || d.AttrTag(a, i) == SegmentFormat.TagNull ? "" : Encoding.UTF8.GetString(d.AttrBytes(a, i));

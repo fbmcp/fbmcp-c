@@ -42,6 +42,9 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<AssistantFeedback> AssistantFeedback => Set<AssistantFeedback>();
     public DbSet<ReportDocument> ReportDocuments => Set<ReportDocument>();
     public DbSet<ReportSchedule> ReportSchedules => Set<ReportSchedule>();
+    public DbSet<HomeListing> HomeListings => Set<HomeListing>();
+    public DbSet<HomePair> HomePairs => Set<HomePair>();
+    public DbSet<HomeMarket> HomeMarkets => Set<HomeMarket>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -442,6 +445,41 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Workspace).HasMaxLength(256);
             e.Property(x => x.Cadence).HasMaxLength(8);
             e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+
+        modelBuilder.Entity<HomeListing>(e =>
+        {
+            e.ToTable("home_listings");
+            e.HasKey(x => x.Number);
+            e.Property(x => x.Number).UseIdentityAlwaysColumn();
+            e.Property(x => x.Workflow).HasMaxLength(64);
+            e.Property(x => x.ListingId).HasMaxLength(256);
+            e.Property(x => x.Market).HasMaxLength(8);
+            e.Property(x => x.Facts).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.Workflow, x.ListingId }).IsUnique();
+            e.HasIndex(x => new { x.Market, x.LastDay });
+        });
+
+        modelBuilder.Entity<HomePair>(e =>
+        {
+            e.ToTable("home_pairs");
+            e.HasKey(x => new { x.A, x.B });
+            e.Property(x => x.Market).HasMaxLength(8);
+            e.Property(x => x.Caution).HasMaxLength(32);
+            e.Property(x => x.Reasons).HasColumnType("jsonb");
+            e.Property(x => x.Answer).HasMaxLength(16);
+            e.Property(x => x.AnsweredBy).HasMaxLength(256);
+            e.HasIndex(x => x.Market);
+        });
+
+        modelBuilder.Entity<HomeMarket>(e =>
+        {
+            e.ToTable("home_markets");
+            e.HasKey(x => x.Market);
+            e.Property(x => x.Market).HasMaxLength(8);
+            e.Property(x => x.Reads).HasColumnType("jsonb");
+            e.Property(x => x.Model).HasColumnType("jsonb");
+            e.Property(x => x.Note).HasMaxLength(300);
         });
 
         ApplySnakeCase(modelBuilder);

@@ -7,7 +7,7 @@ A page of the newest matching rows, and a total, with as few decoded segments as
 A filter is compiled to SQL over segment metadata only:
 
 - run, workflow and source keys use the B-tree indexes;
-- a time range compares `ts_min`/`ts_max` and `event_day`, so PostgreSQL prunes day partitions;
+- a time range compares `ts_min`/`ts_max` and `event_day`, so PostgreSQL prunes month partitions. A segment holds one day, so its `ts_max` is before the end of the last day asked for: the `ts_max` indexes read only those days of a month. A statement covers at most 12 months, so a long history cannot exhaust the lock table;
 - an attribute filter `{"level":"ERROR"}` becomes `tags @> ARRAY['level␟ERROR']` (␟ is U+001F), which the GIN index answers. A segment whose value set lacks `ERROR` is never read. Attributes with more than 32 values are "open" and always pass this step.
 
 ## Read newest first, stop early

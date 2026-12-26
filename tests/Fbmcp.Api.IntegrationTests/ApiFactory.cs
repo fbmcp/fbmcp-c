@@ -63,6 +63,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Work:PollCheckMilliseconds", "100");
         // No reports by themselves: the tests of automatic reports run a round when they need one.
         builder.UseSetting("AutoReports:Enabled", "false");
+        // Homes are matched when a test asks for it.
+        builder.UseSetting("Homes:IntervalSeconds", "86400");
         // Licenses from a fresh folder, never ./licenses. TestLicenses clears FBMCP_C_LICENSE / DAPH_LICENSE at start.
         Directory.CreateDirectory(_licenseDir);
         builder.UseSetting("License:Dir", _licenseDir);

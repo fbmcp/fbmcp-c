@@ -23,6 +23,8 @@
   <ItemGroup>
     <!-- One recipe per vertical for the automatic reports (AutoReports/ReportRecipe.cs). -->
     <EmbeddedResource Include="AutoReports/Recipes/*.json" LogicalName="recipe:%(Filename)" />
+    <!-- The areas of each city, for the map and the comparison of homes (Homes/HomePlaces.cs). -->
+    <EmbeddedResource Include="Homes/Places/*.json" LogicalName="places:%(Filename)" />
   </ItemGroup>
 
   <ItemGroup>
@@ -47,6 +49,7 @@
     <InternalsVisibleTo Include="Fbmcp.Api.Tests" />
     <InternalsVisibleTo Include="Fbmcp.Api.IntegrationTests" />
     <InternalsVisibleTo Include="Fbmcp.Api.Bench" />
+    <InternalsVisibleTo Include="PlaceLists" />
   </ItemGroup>
 
 </Project>

@@ -108,8 +108,13 @@ internal sealed class CompiledFilter
         }
         if (ToNs is { } to)
         {
+            // A segment holds one day, so none of a matching day ends after that day. The bound on ts_max says so in a way
+            // the (…, ts_max) indexes can use: a partition holds a month, of which the range may want one day.
+            long lastDay = SegmentFormat.DayOf(to - 1);
+            long dayEnd = lastDay < long.MaxValue / SegmentFormat.NsPerDay ? (lastDay + 1) * SegmentFormat.NsPerDay : long.MaxValue;
             sql.Append(" AND s.timed_rows > 0 AND s.ts_min < ").Append(P(to, NpgsqlDbType.Bigint))
-               .Append(" AND s.event_day <= ").Append(P(SegmentFormat.DateOf(SegmentFormat.DayOf(to - 1)), NpgsqlDbType.Date));
+               .Append(" AND s.ts_max < ").Append(P(dayEnd, NpgsqlDbType.Bigint))
+               .Append(" AND s.event_day <= ").Append(P(SegmentFormat.DateOf(lastDay), NpgsqlDbType.Date));
         }
         foreach ((string key, JsonNode? value) in _attrs)
         {
@@ -319,7 +324,7 @@ internal sealed class SegmentQuery(
         var list = new List<SegRow>();
         (long TsMax, long SegId)? cursor = after;
         // Windows run newest first, so the keyset carries from one window to the next and the page stays in order.
-        foreach (DayWindow w in await WindowsAsync(conn, f, ct))
+        foreach (MonthWindow w in await WindowsAsync(conn, f, ct))
         {
             if (list.Count >= limit) break;
             // Every segment of this window is newer than the cursor, so the keyset would drop them all.
@@ -349,7 +354,7 @@ internal sealed class SegmentQuery(
         if (f.FromNs is not null || f.ToNs is not null) return [];
         NpgsqlConnection conn = await ConnectionAsync(ct);
         var list = new List<SegRow>();
-        foreach (DayWindow w in await WindowsAsync(conn, f, ct))
+        foreach (MonthWindow w in await WindowsAsync(conn, f, ct))
         {
             await using var cmd = new NpgsqlCommand { Connection = conn };
             string where = f.Where(cmd) + WindowClause(w);
@@ -364,13 +369,13 @@ internal sealed class SegmentQuery(
     }
 
     /// <summary>
-    /// Day partitions per statement. Every partition a statement touches takes locks, and a statement over all days of
+    /// Month partitions per statement. Every partition a statement touches takes locks, and a statement over all of
     /// a long history can exhaust PostgreSQL's lock table (max_locks_per_transaction: "out of shared memory").
     /// </summary>
-    public const int WindowPartitions = 31;
+    public const int WindowPartitions = 12;
 
-    /// <summary>A run of existing day partitions, bounded on event_day so PostgreSQL prunes the others at plan time.</summary>
-    private sealed record DayWindow(DateOnly Lo, DateOnly Hi)
+    /// <summary>A run of existing month partitions, from the first day of the oldest to the last day of the newest, bounded on event_day so PostgreSQL prunes the others at plan time.</summary>
+    private sealed record MonthWindow(DateOnly Lo, DateOnly Hi)
     {
         private static readonly long EpochDay = new DateOnly(1970, 1, 1).DayNumber;
 
@@ -378,26 +383,27 @@ internal sealed class SegmentQuery(
         public long StartNs => (Lo.DayNumber - EpochDay) * 86_400_000_000_000L;
     }
 
-    /// <summary>The existing day partitions the filter's time range can hold, newest first, in windows of at most <see cref="WindowPartitions"/>.</summary>
-    private static async Task<List<DayWindow>> WindowsAsync(NpgsqlConnection conn, CompiledFilter f, CancellationToken ct)
+    /// <summary>The existing month partitions the filter's time range can hold, newest first, in windows of at most <see cref="WindowPartitions"/>.</summary>
+    private static async Task<List<MonthWindow>> WindowsAsync(NpgsqlConnection conn, CompiledFilter f, CancellationToken ct)
     {
         DateOnly? first = f.FromNs is { } a ? SegmentFormat.DateOf(SegmentFormat.DayOf(a)) : null;
         DateOnly? last = f.ToNs is { } b ? SegmentFormat.DateOf(SegmentFormat.DayOf(b - 1)) : null;
-        List<DateOnly> days = (await SegmentCatalog.ExistingDaysAsync(conn, ct))
-            .Where(d => (first is null || d >= first) && (last is null || d <= last))
-            .OrderByDescending(d => d)
+        // A range that starts or ends inside a month still needs that month.
+        List<DateOnly> months = (await SegmentCatalog.ExistingMonthsAsync(conn, ct))
+            .Where(m => (first is null || m.AddMonths(1) > first) && (last is null || m <= last))
+            .OrderByDescending(m => m)
             .ToList();
-        var windows = new List<DayWindow>();
-        for (int i = 0; i < days.Count; i += WindowPartitions)
+        var windows = new List<MonthWindow>();
+        for (int i = 0; i < months.Count; i += WindowPartitions)
         {
-            int end = Math.Min(i + WindowPartitions, days.Count);
-            windows.Add(new DayWindow(Lo: days[end - 1], Hi: days[i]));
+            int end = Math.Min(i + WindowPartitions, months.Count);
+            windows.Add(new MonthWindow(Lo: months[end - 1], Hi: months[i].AddMonths(1).AddDays(-1)));
         }
         return windows;
     }
 
     /// <summary>The event_day bounds of a window, as literals so the planner can prune on them.</summary>
-    private static string WindowClause(DayWindow w) =>
+    private static string WindowClause(MonthWindow w) =>
         $" AND s.event_day >= '{w.Lo.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}'::date" +
         $" AND s.event_day <= '{w.Hi.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}'::date";
 
@@ -406,7 +412,7 @@ internal sealed class SegmentQuery(
     {
         NpgsqlConnection conn = await ConnectionAsync(ct);
         long total = 0;
-        foreach (DayWindow w in await WindowsAsync(conn, f, ct))
+        foreach (MonthWindow w in await WindowsAsync(conn, f, ct))
         {
             await using var cmd = new NpgsqlCommand { Connection = conn };
             string where = f.Where(cmd) + WindowClause(w);
@@ -489,7 +495,7 @@ internal sealed class SegmentQuery(
         try
         {
             // One statement per window: the workers keep decoding while the next window is read.
-            foreach (DayWindow w in await WindowsAsync(conn, f, stop.Token))
+            foreach (MonthWindow w in await WindowsAsync(conn, f, stop.Token))
             {
                 await using var cmd = new NpgsqlCommand { Connection = conn };
                 string where = f.Where(cmd) + WindowClause(w) + (extra is null ? "" : " AND " + extra);

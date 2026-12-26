@@ -4,6 +4,7 @@
 using Fbmcp.Api.Core.Segments;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using NpgsqlTypes;
 
@@ -20,9 +21,10 @@ namespace Fbmcp.Api.Core.Dedupe;
 /// <item>the summary, categories, measures and subject links of every run whose rows changed are computed again from
 /// the rows it keeps, so totals never count a row twice.</item>
 /// </list>
-/// One workflow is processed at a time (an advisory lock); runs still in progress are left for their own end.
+/// One workflow is processed at a time (an advisory lock); runs still in progress are left for their own end. Many waiting
+/// runs are handled in batches, oldest first, so memory does not grow with what is waiting.
 /// </summary>
-internal sealed class DedupeService(FbmcpDbContext db, SegmentCatalog catalog, TimeProvider time)
+internal sealed class DedupeService(FbmcpDbContext db, SegmentCatalog catalog, TimeProvider time, IOptions<DedupeOptions> options)
 {
     /// <summary>Processes every workflow that has runs waiting. Returns how many runs were processed.</summary>
     public async Task<int> ProcessPendingAsync(CancellationToken ct)
@@ -63,6 +65,25 @@ internal sealed class DedupeService(FbmcpDbContext db, SegmentCatalog catalog, T
             .FirstOrDefaultAsync(ct);
         DedupeSpec spec = config is null ? DedupeSpec.None : DedupeSpec.Of(config);
 
+        var waiting = await db.Runs.AsNoTracking()
+            .Where(r => r.WorkflowId == workflow && r.Dedupe == DedupeStates.Pending)
+            .Select(r => new { r.RunId, r.RowCount }).ToListAsync(ct);
+        waiting.Sort((a, b) => string.CompareOrdinal(a.RunId, b.RunId));
+        int processed = 0;
+        for (int start = 0; start < waiting.Count;)
+        {
+            int end = start + 1;
+            long rows = waiting[start].RowCount;
+            while (end < waiting.Count && rows + waiting[end].RowCount <= options.Value.MaxRows) rows += waiting[end++].RowCount;
+            processed += await ProcessBatchAsync(workflow, spec, [.. waiting[start..end].Select(r => r.RunId)], ct);
+            start = end;
+        }
+        return processed;
+    }
+
+    /// <summary>Dedupes these runs in one transaction. Runs that wait too but are not in the batch are not looked at.</summary>
+    private async Task<int> ProcessBatchAsync(string workflow, DedupeSpec spec, string[] batch, CancellationToken ct)
+    {
         await db.Database.OpenConnectionAsync(ct);
         var conn = (NpgsqlConnection)db.Database.GetDbConnection();
         await catalog.Writers.WaitAsync(ct);
@@ -71,7 +92,7 @@ internal sealed class DedupeService(FbmcpDbContext db, SegmentCatalog catalog, T
             await using var tx = await db.Database.BeginTransactionAsync(ct);
             await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"dedupe:" + workflow}, 0))", ct);
             string[] pending = [.. (await db.Runs.AsNoTracking()
-                .Where(r => r.WorkflowId == workflow && r.Dedupe == DedupeStates.Pending)
+                .Where(r => batch.Contains(r.RunId) && r.Dedupe == DedupeStates.Pending)
                 .Select(r => r.RunId).ToListAsync(ct)).Order(StringComparer.Ordinal)];
             if (pending.Length == 0) return 0;
             // Rows that arrive while this runs set the run's time again (DedupeRuns.ReopenAsync): it then stays waiting.
@@ -87,7 +108,8 @@ internal sealed class DedupeService(FbmcpDbContext db, SegmentCatalog catalog, T
                 {
                     changed.UnionWith(await RebuildAsync(conn, workflow, spec, pending, rule, now, ct));
                 }
-                await RecomputeTotalsAsync(conn, workflow, spec, changed, now, ct);
+                // One run at a time: a published file read again may change a few rows of every earlier run.
+                foreach (string run in changed) await RecomputeTotalsAsync(conn, workflow, spec, run, now, ct);
             }
             await db.Runs.Where(r => pending.Contains(r.RunId) && r.Dedupe == DedupeStates.Pending && r.DedupeAt <= now)
                 .ExecuteUpdateAsync(u => u.SetProperty(r => r.Dedupe, DedupeStates.Done).SetProperty(r => r.DedupeAt, now), ct);
@@ -136,8 +158,9 @@ internal sealed class DedupeService(FbmcpDbContext db, SegmentCatalog catalog, T
             }
         }
 
-        // Every stored row of those days, oldest run first.
-        List<StoredSegment> segments = await StoredSegments.OfDaysAsync(conn, workflow, rule, days, ct);
+        // Every stored row of those days, oldest run first. Not those of runs that wait for a later batch: their keys may
+        // have rows on other days too, and a part of a version must not replace a whole one.
+        List<StoredSegment> segments = await StoredSegments.OfDaysAsync(conn, workflow, rule, days, pendingRuns, ct);
         segments.Sort((a, b) => string.CompareOrdinal(a.RunId, b.RunId) is var c and not 0 ? c : a.SegId.CompareTo(b.SegId));
         bool[][] kept = [.. segments.Select(s => Enumerable.Repeat(true, s.Data.Count).ToArray())];
         var history = new List<(int Seg, int Row, string ReplacedBy, DateTimeOffset ReplacedAt)>();
@@ -264,23 +287,13 @@ internal sealed class DedupeService(FbmcpDbContext db, SegmentCatalog catalog, T
     }
 
     /// <summary>
-    /// Replaces the summary, categories, measures, subject links and rule summaries of these runs, and their row counts.
+    /// Replaces the summary, categories, measures, subject links and rule summaries of a run, and its row count. A run may
+    /// cover years, and there is a measure per day, dimension value and measure: far more of them than rows of a day. So they
+    /// are counted and written day by day, and only one day of them is in memory.
     /// </summary>
-    internal async Task RecomputeTotalsAsync(NpgsqlConnection conn, string workflow, DedupeSpec spec, IReadOnlyCollection<string> runIds, DateTimeOffset now, CancellationToken ct)
+    private async Task RecomputeTotalsAsync(NpgsqlConnection conn, string workflow, DedupeSpec spec, string runId, DateTimeOffset now, CancellationToken ct)
     {
-        if (runIds.Count == 0) return;
-        var totals = new TotalsBuilder(spec, now);
-        foreach (string r in runIds) totals.Touch(r);
-        foreach (StoredSegment s in await StoredSegments.OfRunsAsync(conn, workflow, "", runIds, ct))
-        {
-            totals.Add(s);
-        }
-        var rules = new RuleTotals(now);
-        foreach (StoredSegment s in await StoredSegments.OfRunsAsync(conn, workflow, null, runIds, ct))
-        {
-            rules.Add(s);
-        }
-        string[] ids = [.. runIds];
+        string[] ids = [runId];
         await db.Database.ExecuteSqlAsync($"""
             WITH m AS (DELETE FROM run_summaries WHERE run_id = ANY(CAST({ids} AS bpchar[]))),
                  k AS (DELETE FROM run_categories WHERE run_id = ANY(CAST({ids} AS bpchar[]))),
@@ -288,10 +301,22 @@ internal sealed class DedupeService(FbmcpDbContext db, SegmentCatalog catalog, T
                  r AS (DELETE FROM run_rule_summaries WHERE run_id = ANY(CAST({ids} AS bpchar[])))
             DELETE FROM run_subject_dims WHERE run_id = ANY(CAST({ids} AS bpchar[]))
             """, ct);
-        db.RunSummaries.AddRange(totals.Summaries(workflow));
-        db.RunCategories.AddRange(totals.CategoryRows(workflow));
-        db.RunMeasures.AddRange(totals.MeasureRows(workflow));
-        db.RunSubjectDims.AddRange(totals.SubjectDimRows(workflow));
+
+        var totals = new TotalsBuilder(spec, now);
+        foreach (IGrouping<DateOnly, StoredSegment> day in (await StoredSegments.OfRunsAsync(conn, workflow, "", ids, ct)).GroupBy(s => s.Day))
+        {
+            foreach (StoredSegment s in day) totals.Add(s);
+            await TotalsWriter.WriteAsync(conn, totals.TakeMeasures(workflow, runId, timed: true), ct);
+            await TotalsWriter.WriteAsync(conn, totals.TakeCategories(workflow, runId, timed: true), ct);
+        }
+        // Rows without a time can be in the segments of any day.
+        await TotalsWriter.WriteAsync(conn, totals.TakeMeasures(workflow, runId, timed: false), ct);
+        await TotalsWriter.WriteAsync(conn, totals.TakeCategories(workflow, runId, timed: false), ct);
+        await TotalsWriter.WriteAsync(conn, totals.SubjectDimRows(workflow, runId), ct);
+
+        var rules = new RuleTotals(now);
+        foreach (StoredSegment s in await StoredSegments.OfRunsAsync(conn, workflow, null, ids, ct)) rules.Add(s);
+        db.RunSummaries.AddRange(totals.Summaries(workflow, runId));
         db.RunRuleSummaries.AddRange(rules.Summaries(workflow));
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();

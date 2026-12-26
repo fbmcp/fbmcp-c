@@ -107,7 +107,7 @@ internal sealed class IngestService(
         var conn = (NpgsqlConnection)db.Database.GetDbConnection();
         int[] sourceKeys = await catalog.KeysAsync(conn,
             [.. segments.Select(m => new SourceKey(m.Terminal, m.Archive, m.InnerArchive, m.File))], ct);
-        await catalog.EnsureDaysAsync(conn, segments.Select(m => m.EventDay), ct);
+        await catalog.EnsureMonthsAsync(conn, segments.Select(m => m.EventDay), ct);
         long[] ids = await SegmentStore.NextIdsAsync(conn, segments.Count, ct);
         int rows = segments.Sum(m => m.Rows);
         // A dedupe workflow's subject links are counted by the dedupe job, over the rows it keeps.
@@ -404,7 +404,7 @@ internal sealed class IngestService(
         {
             if (s[key] is JsonValue v && v.GetValueKind() == JsonValueKind.Number && v.TryGetValue(out long n)) o[key] = n;
         }
-        foreach (string key in (string[])["resumed", "cursorSaved"])
+        foreach (string key in (string[])["resumed", "cursorSaved", "more"])
         {
             if (s[key] is JsonValue v && v.GetValueKind() is JsonValueKind.True or JsonValueKind.False) o[key] = v.GetValue<bool>();
         }

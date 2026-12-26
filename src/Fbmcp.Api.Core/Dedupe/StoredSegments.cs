@@ -30,11 +30,12 @@ internal static class StoredSegments
           AND r.finished_at IS NOT NULL AND r.dedupe IS DISTINCT FROM 'dropped'
         """;
 
-    /// <summary>The workflow's segments of these UTC days.</summary>
-    public static Task<List<StoredSegment>> OfDaysAsync(NpgsqlConnection conn, string workflow, string? rule, IReadOnlyCollection<DateOnly> days, CancellationToken ct) =>
+    /// <summary>The workflow's segments of these UTC days, without those of runs that wait for their dedupe, except <paramref name="batch"/>.</summary>
+    public static Task<List<StoredSegment>> OfDaysAsync(NpgsqlConnection conn, string workflow, string? rule, IReadOnlyCollection<DateOnly> days, string[] batch, CancellationToken ct) =>
         days.Count == 0 ? Task.FromResult(new List<StoredSegment>())
-            : ReadAsync(conn, Select + " AND s.event_day = ANY($2) ORDER BY s.run_id, s.seg_id", workflow, rule,
-                new NpgsqlParameter { Value = days.ToArray(), NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Date }, ct);
+            : ReadAsync(conn, Select + " AND s.event_day = ANY($2) AND (r.dedupe IS DISTINCT FROM 'pending' OR r.run_id = ANY($4)) ORDER BY s.run_id, s.seg_id", workflow, rule,
+                new NpgsqlParameter { Value = days.ToArray(), NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Date }, ct,
+                new NpgsqlParameter { Value = batch, NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Char });
 
     /// <summary>The workflow's segments of these runs.</summary>
     public static Task<List<StoredSegment>> OfRunsAsync(NpgsqlConnection conn, string workflow, string? rule, IReadOnlyCollection<string> runIds, CancellationToken ct) =>
@@ -43,12 +44,13 @@ internal static class StoredSegments
                 new NpgsqlParameter { Value = runIds.ToArray(), NpgsqlDbType = NpgsqlDbType.Array | NpgsqlDbType.Char }, ct);
 
     private static async Task<List<StoredSegment>> ReadAsync(
-        NpgsqlConnection conn, string sql, string workflow, string? rule, NpgsqlParameter second, CancellationToken ct)
+        NpgsqlConnection conn, string sql, string workflow, string? rule, NpgsqlParameter second, CancellationToken ct, NpgsqlParameter? fourth = null)
     {
         await using var cmd = new NpgsqlCommand(sql, conn);
         cmd.Parameters.Add(new NpgsqlParameter { Value = workflow, NpgsqlDbType = NpgsqlDbType.Varchar });
         cmd.Parameters.Add(second);
         cmd.Parameters.Add(new NpgsqlParameter { Value = (object?)rule ?? DBNull.Value, NpgsqlDbType = NpgsqlDbType.Text });
+        if (fourth is not null) cmd.Parameters.Add(fourth);
         var list = new List<StoredSegment>();
         await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
         while (await r.ReadAsync(ct))

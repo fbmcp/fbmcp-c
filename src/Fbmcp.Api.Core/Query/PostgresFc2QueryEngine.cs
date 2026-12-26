@@ -114,7 +114,7 @@ internal sealed class PostgresFc2QueryEngine(
                 ? new[] { m.Field!, m.Denominator! }
                 : new[] { m.Agg == "count" && string.IsNullOrEmpty(m.Field) ? "" : m.Field! })
             .Distinct(StringComparer.Ordinal)];
-        bool needSketches = metrics.Any(m => m.Agg is "p10" or "p50" or "p90" or "p95");
+        bool needSketches = metrics.Any(m => m.Agg is "p10" or "p25" or "p50" or "p75" or "p90" or "p95");
 
         List<RollupAggRow> rows = await db.Database.SqlQuery<RollupAggRow>($"""
             SELECT
@@ -153,7 +153,7 @@ internal sealed class PostgresFc2QueryEngine(
         Dictionary<(string Val, string Measure), MeasureSketch>? sketches = null;
         if (needSketches)
         {
-            string[] sketchFields = [.. metrics.Where(m => m.Agg is "p10" or "p50" or "p90" or "p95").Select(m => m.Field!).Distinct(StringComparer.Ordinal)];
+            string[] sketchFields = [.. metrics.Where(m => m.Agg is "p10" or "p25" or "p50" or "p75" or "p90" or "p95").Select(m => m.Field!).Distinct(StringComparer.Ordinal)];
             sketches = [];
             List<RollupSketchRow> srows = await db.Database.SqlQuery<RollupSketchRow>($"""
                 SELECT m.value AS "Value", m.measure AS "Measure", m.sketch::text AS "Sketch"
@@ -253,7 +253,9 @@ internal sealed class PostgresFc2QueryEngine(
             "min" => r.Min,
             "max" => r.Max,
             "p10" => sketch?.Quantile(0.10),
+            "p25" => sketch?.Quantile(0.25),
             "p50" => sketch?.Quantile(0.50),
+            "p75" => sketch?.Quantile(0.75),
             "p90" => sketch?.Quantile(0.90),
             "p95" => sketch?.Quantile(0.95),
             _ => null,
@@ -351,7 +353,7 @@ internal sealed class PostgresFc2QueryEngine(
             || metrics.Any(m => m.Agg is "first" or "last");
 
         QueryFilter[] sameWorkflowRange = [.. filters.Where(f => (f.Workflow is null || f.Workflow == req.Workflow) && f.Op == "range")];
-        bool needSketches = metrics.Any(m => m.Agg is "p10" or "p50" or "p90" or "p95");
+        bool needSketches = metrics.Any(m => m.Agg is "p10" or "p25" or "p50" or "p75" or "p90" or "p95");
         bool needFirstLast = metrics.Any(m => m.Agg is "first" or "last");
 
         var master = new QueryAccumulator(metrics.Count, needSketches, needFirstLast);
@@ -945,7 +947,9 @@ internal sealed class PostgresFc2QueryEngine(
                 "first" => First,
                 "last" => Last,
                 "p10" => _sketch?.Quantile(0.10),
+                "p25" => _sketch?.Quantile(0.25),
                 "p50" => _sketch?.Quantile(0.50),
+                "p75" => _sketch?.Quantile(0.75),
                 "p90" => _sketch?.Quantile(0.90),
                 "p95" => _sketch?.Quantile(0.95),
                 _ => null,

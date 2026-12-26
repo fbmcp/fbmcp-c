@@ -1150,3 +1150,72 @@ internal sealed record SourceStateDto
         LeaseUntil = s.LeaseUntil,
     };
 }
+
+/// <summary>One agency of a market: its listings online at its latest read.</summary>
+internal sealed record HomeAgencyDto(string Workflow, string Name, int Listings, DateOnly? Day);
+
+/// <summary>
+/// The pairs of a market. Joined: the matching called them the same; of those, how many nobody has checked and what people
+/// answered. Refused: a link that breaks a rule and is not followed.
+/// </summary>
+internal sealed record HomePairCountsDto(int Joined, int JoinedOpen, int JoinedSame, int JoinedDifferent, int JoinedUnsure, int PossibleOpen, int Answered, int Refused);
+
+/// <summary>
+/// The homes of one currency: their listings online now, the homes they are, and the homes that several of them share.
+/// Other listings are of plots, shops, offices and whole buildings.
+/// </summary>
+internal sealed record HomeMarketDto(string Market, int Listings, int Homes, int SharedHomes, int OtherListings, IReadOnlyList<HomeAgencyDto> Agencies,
+    HomePairCountsDto Pairs, bool Waiting, DateTimeOffset? MatchedAt, string? Note);
+
+/// <summary>Homes with one value of the grouping, each counted once. The price quartiles are of the homes that show a price; the rate is per m² or sq ft.</summary>
+internal sealed record HomeTotalDto(string Value, int Homes, int Listings, int Priced, double? P25, double? Median, double? P75, double? MedianRate);
+
+internal sealed record HomeTotalsDto(IReadOnlyList<HomeTotalDto> Items, HomeTotalDto All);
+
+/// <summary>An area of a city. Without a position it has no place on the map.</summary>
+internal sealed record HomePlaceDto(string Id, string Name, IReadOnlyList<string> Also, double? Lat, double? Lon);
+
+/// <summary>A city with its areas and its coast, as lines of [longitude, latitude]. Kinds says which prices there are: sale, rent. Asking: the prices are what homes are offered for now, not what they went for.</summary>
+internal sealed record HomeCityDto(string Id, string Name, string Currency, string Credit, bool Asking, IReadOnlyList<string> Kinds,
+    IReadOnlyList<IReadOnlyList<double[]>> Outline, IReadOnlyList<HomePlaceDto> Places);
+
+/// <summary>
+/// The homes sold or rented in an area in the 12 months. The rate is per m²; a rent is for a year. Change is the rate against
+/// the 12 months before, as a share. PlaceId is missing for an area the place list does not have.
+/// </summary>
+internal sealed record HomeAreaDto(string? PlaceId, string Name, long Homes, double? Median, double? Rate, double? Change);
+
+internal sealed record HomeAreasDto(string City, string Currency, DateOnly? From, DateOnly? To, IReadOnlyList<HomeAreaDto> Areas);
+
+/// <summary>
+/// A home to compare: only where it is and what it is. Type is apartment or house, the size is in m², and Since is the day it
+/// was bought.
+/// </summary>
+internal sealed record CompareHomeRequest(string PlaceId, string Type, int? Bedrooms = null, double? Size = null, DateOnly? Since = null);
+
+/// <summary>
+/// What similar homes went for in the 12 months. Level is size (same area, type, bedrooms and about the same size), bedrooms,
+/// type (same area and type) or city (the same kind of home anywhere in the city).
+/// </summary>
+internal sealed record SimilarHomesDto(string Level, long Homes, double? P25, double? Median, double? P75, double? RateP25, double? MedianRate, double? RateP75,
+    DateOnly From, DateOnly To);
+
+/// <summary>The middle price per m² of the area around the day it was bought, and now.</summary>
+internal sealed record HomeRateChangeDto(double Then, double Now, long HomesThen, long HomesNow);
+
+internal sealed record HomeComparisonDto(string PlaceId, string Place, string City, string Currency, string Credit, bool Asking, SimilarHomesDto? Sale, SimilarHomesDto? Rent, HomeRateChangeDto? Since);
+
+/// <summary>One advert, with the facts as its agency writes them. Home is the number of its home.</summary>
+internal sealed record HomeAdvertDto(string Workflow, string Agency, string ListingId, DateOnly FirstDay, DateOnly LastDay, bool Online, long Home,
+    System.Text.Json.Nodes.JsonObject Facts);
+
+/// <summary>Two adverts that may be one home. Answer is same, different, unsure or missing.</summary>
+internal sealed record HomePairDto(HomeAdvertDto A, HomeAdvertDto B, DateTimeOffset? JoinedAt, double? Probability, string? Caution,
+    string? Answer, string? AnsweredBy, DateTimeOffset? AnsweredAt, bool Refused);
+
+internal sealed record HomePairPageDto(IReadOnlyList<HomePairDto> Items, int Total);
+
+internal sealed record HomeAdvertRef(string Workflow, string ListingId);
+
+/// <summary>The answer about two adverts: same, different, unsure, or null to take it back.</summary>
+internal sealed record AnswerHomePairRequest(HomeAdvertRef A, HomeAdvertRef B, string? Answer);

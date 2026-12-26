@@ -115,6 +115,24 @@ public sealed class DedupeOptions
 
     /// <summary>How often the job looks for runs of dedupe workflows that ended.</summary>
     public int IntervalSeconds { get; set; } = 5;
+
+    /// <summary>
+    /// Rows of waiting runs handled at once: they are in memory, with the stored rows of their days. A run is never split,
+    /// so a larger one is handled alone.
+    /// </summary>
+    public long MaxRows { get; set; } = 200_000;
+}
+
+/// <summary>The job that finds the adverts of one home at several agencies (docs/features/homes.md).</summary>
+public sealed class HomesOptions
+{
+    public const string Section = "Homes";
+
+    /// <summary>How often the job looks for new reads of listing workflows.</summary>
+    public int IntervalSeconds { get; set; } = 60;
+
+    /// <summary>How long it waits after fbmcp-ml did not answer before it asks again.</summary>
+    public int RetryMinutes { get; set; } = 15;
 }
 
 /// <summary>The job that makes the automatic reports (docs/features/automatic-reports.md).</summary>

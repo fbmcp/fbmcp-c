@@ -720,6 +720,83 @@ public sealed class ReportSchedule
     public DateTimeOffset? UpdatedAt { get; set; }
 }
 
+/// <summary>One advert of a home at one agency (docs/features/homes.md). Its rows in the store are never changed; this says which home it is.</summary>
+public sealed class HomeListing
+{
+    /// <summary>Counts up from the first listing seen. The smallest number of a home's listings is the home's number.</summary>
+    public long Number { get; set; }
+
+    public string Workflow { get; set; } = "";
+    public string ListingId { get; set; } = "";
+
+    /// <summary>The currency its prices are in: listings of two markets are never compared.</summary>
+    public string Market { get; set; } = "";
+
+    public DateOnly FirstDay { get; set; }
+    public DateOnly LastDay { get; set; }
+
+    /// <summary>The home's number when the listing is one of several of a home; null when it is a home by itself.</summary>
+    public long? Home { get; set; }
+
+    /// <summary>The facts of its latest day, as the agency wrote them (jsonb).</summary>
+    public string Facts { get; set; } = "{}";
+}
+
+/// <summary>Two listings that may be one home: what the matching said and what a person answered (docs/features/homes.md).</summary>
+public sealed class HomePair
+{
+    /// <summary>The smaller of the two listing numbers.</summary>
+    public long A { get; set; }
+
+    public long B { get; set; }
+    public string Market { get; set; } = "";
+
+    /// <summary>When the matching first called them the same. It stays: a price changed at one agency first does not part a home.</summary>
+    public DateTimeOffset? JoinedAt { get; set; }
+
+    /// <summary>When the matching last returned the pair; null for a pair only a person named.</summary>
+    public DateTimeOffset? SeenAt { get; set; }
+
+    public double Probability { get; set; }
+    public double Bits { get; set; }
+
+    /// <summary>Why a high score is still only possible, as fbmcp-ml names it.</summary>
+    public string? Caution { get; set; }
+
+    /// <summary>What each fact said for or against (jsonb).</summary>
+    public string Reasons { get; set; } = "[]";
+
+    /// <summary>same, different or unsure; null when nobody has answered. It always wins over the matching.</summary>
+    public string? Answer { get; set; }
+
+    public string? AnsweredBy { get; set; }
+    public DateTimeOffset? AnsweredAt { get; set; }
+
+    /// <summary>True when the link breaks a rule, such as two adverts online at one agency, and is not followed.</summary>
+    public bool Refused { get; set; }
+}
+
+/// <summary>How far the matching of one market is (docs/features/homes.md).</summary>
+public sealed class HomeMarket
+{
+    public string Market { get; set; } = "";
+
+    /// <summary>The last read of each workflow that is in <c>home_listings</c>: workflow to run id and day (jsonb).</summary>
+    public string Reads { get; set; } = "{}";
+
+    /// <summary>What fbmcp-ml learned, sent back so that the same facts keep the same score (jsonb).</summary>
+    public string? Model { get; set; }
+
+    /// <summary>True when listings changed since the last matching.</summary>
+    public bool Waiting { get; set; }
+
+    public DateTimeOffset? TriedAt { get; set; }
+    public DateTimeOffset? MatchedAt { get; set; }
+
+    /// <summary>Why the last try did not work; null when it did.</summary>
+    public string? Note { get; set; }
+}
+
 /// <summary>A user's saved filters for the portal's top filter bar: one row per user, read and replaced whole.</summary>
 public sealed class SavedFilterList
 {

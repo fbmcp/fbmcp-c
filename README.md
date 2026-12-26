@@ -52,6 +52,7 @@ dotnet run --project src/Fbmcp.Api
   [dashboards](docs/features/dashboards.md),
   [report documents](docs/features/report-documents.md),
   [automatic reports](docs/features/automatic-reports.md),
+  [homes](docs/features/homes.md),
   [assistant prompts and ratings](docs/features/assistant.md),
   [workflow groups](docs/features/workflow-groups.md),
   [saved filters](docs/features/saved-filters.md),

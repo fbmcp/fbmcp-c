@@ -16,18 +16,27 @@ public class SourceTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private static string NewRun() => Ids.NewUlid(DateTimeOffset.UtcNow);
 
-    private async Task Store(string id, bool source = true)
+    private static readonly JsonObject Db = new()
+    {
+        ["kind"] = "db",
+        ["terminal"] = "T1",
+        ["db"] = new JsonObject { ["driver"] = "sqlite", ["connection"] = "/data/x.db", ["table"] = "events", ["cursorColumn"] = "id" },
+    };
+
+    private static readonly JsonObject Plug = new()
+    {
+        ["kind"] = "plug",
+        ["terminal"] = "Dubai",
+        ["plug"] = new JsonObject { ["name"] = "dubai-dld", ["settings"] = new JsonObject { ["dataset"] = "sales" } },
+    };
+
+    private async Task Store(string id, bool source = true, JsonObject? reads = null)
     {
         JsonObject config = Helpers.Workflow(id);
         config["schemaVersion"] = 10;
         if (source)
         {
-            config["source"] = new JsonObject
-            {
-                ["kind"] = "db",
-                ["terminal"] = "T1",
-                ["db"] = new JsonObject { ["driver"] = "sqlite", ["connection"] = "/data/x.db", ["table"] = "events", ["cursorColumn"] = "id" },
-            };
+            config["source"] = (reads ?? Db).DeepClone();
         }
         using HttpClient portal = api.PortalClient("operator");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
@@ -57,11 +66,13 @@ public class SourceTests(ApiFactory api) : IClassFixture<ApiFactory>
     public async Task The_workflow_list_says_what_a_workflow_reads()
     {
         await Store("wf-src-kind");
+        await Store("wf-src-plug", reads: Plug);
         await Store("wf-src-none", source: false);
         using HttpClient portal = api.PortalClient("operator");
         JsonNode page = (await portal.GetFromJsonAsync<JsonNode>("/api/v1/workflows?PageSize=500"))!;
         JsonNode Of(string id) => page["items"]!.AsArray().Single(w => (string?)w!["id"] == id)!;
         Assert.Equal("db", (string?)Of("wf-src-kind")["source"]);
+        Assert.Equal("plug", (string?)Of("wf-src-plug")["source"]);
         Assert.Null((string?)Of("wf-src-none")["source"]);
     }
 

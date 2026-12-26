@@ -10,16 +10,17 @@ using Fbmcp.Api.Core;
 namespace Fbmcp.Api.IntegrationTests;
 
 /// <summary>
-/// Row search over many day partitions (docs/performance/row-search.md). The search reads the partitions in windows of
-/// SegmentQuery.WindowPartitions days, so a history longer than one window must still page in order, once per row.
+/// Row search over many month partitions (docs/performance/row-search.md). The search reads the partitions in windows of
+/// SegmentQuery.WindowPartitions months, so a history longer than one window must still page in order, once per row.
 /// </summary>
 public class RowSearchWindowTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private const int Days = 70;
-    private static readonly DateTimeOffset Start = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+    private const int StepDays = 11; // 70 rows over 25 months: three windows.
+    private static readonly DateTimeOffset Start = new(2024, 1, 5, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public async Task Paging_across_day_windows_keeps_newest_first_and_counts_every_row_once()
+    public async Task Paging_across_month_windows_keeps_newest_first_and_counts_every_row_once()
     {
         const string workflow = "wf-row-windows";
         const string agent = "win-a";
@@ -34,7 +35,7 @@ public class RowSearchWindowTests(ApiFactory api) : IClassFixture<ApiFactory>
         };
         for (int i = 0; i < Days; i++)
         {
-            DateTimeOffset when = Start.AddDays(i);
+            DateTimeOffset when = Start.AddDays(i * StepDays);
             JsonObject row = Rows.Detail(agent, runId, $"day-{i:000}", line: i + 2, ts: when.ToUnixTimeMilliseconds() * 1_000_000L);
             row["event_date"] = when.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
             row["event_time"] = when.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture);
@@ -62,5 +63,14 @@ public class RowSearchWindowTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         Assert.Equal(expected.Count, total);
         Assert.Equal(expected, seen);
+
+        // A range that starts and ends inside a month still reads those months, and only the days asked for.
+        DateTimeOffset from = Start.AddDays(3 * StepDays), to = Start.AddDays(20 * StepDays);
+        Assert.NotEqual(1, from.Day);
+        JsonObject part = (await viewer.GetFromJsonAsync<JsonObject>(
+            $"/api/v1/rows?runId={runId}&from={from:yyyy-MM-ddTHH:mm:ssZ}&to={to:yyyy-MM-ddTHH:mm:ssZ}&PageSize=50"))!;
+        Assert.Equal(17, part["total"]!.GetValue<int>());
+        Assert.Equal(Enumerable.Range(3, 17).Reverse().Select(i => $"day-{i:000}"),
+            part["items"]!.AsArray().Select(i => i!["raw"]!.GetValue<string>()));
     }
 }

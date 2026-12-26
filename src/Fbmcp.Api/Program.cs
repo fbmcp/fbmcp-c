@@ -127,6 +127,13 @@ s.AddHostedService<LeaseExpiryJob>();
 s.AddHostedService<MaintenanceJob>();
 s.Configure<DedupeOptions>(builder.Configuration.GetSection(DedupeOptions.Section));
 s.AddHostedService<DedupeJob>();
+s.Configure<HomesOptions>(builder.Configuration.GetSection(HomesOptions.Section));
+s.AddScoped<Fbmcp.Api.Core.Homes.HomeService>();
+s.AddScoped<Fbmcp.Api.Core.Homes.HomeQueries>();
+s.AddScoped<Fbmcp.Api.Core.Homes.AreaPriceQueries>();
+s.AddScoped<Fbmcp.Api.Core.Homes.AskingPriceQueries>();
+s.AddSingleton<Fbmcp.Api.Core.Homes.AreaPriceMemo>();
+s.AddHostedService<HomesJob>();
 s.Configure<AutoReportOptions>(builder.Configuration.GetSection(AutoReportOptions.Section));
 s.Configure<AssistOptions>(builder.Configuration.GetSection(AssistOptions.Section));
 s.AddHttpClient<Fbmcp.Api.Core.AutoReports.ReportSummaryClient>(c => c.Timeout = Timeout.InfiniteTimeSpan); // It has its own: Assist:TimeoutSeconds.
@@ -166,7 +173,10 @@ WebApplication app = builder.Build();
 if (app.Configuration.GetValue("Database:MigrateOnStartup", false))
 {
     await using AsyncServiceScope scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<FbmcpDbContext>().Database.MigrateAsync();
+    Microsoft.EntityFrameworkCore.Infrastructure.DatabaseFacade database = scope.ServiceProvider.GetRequiredService<FbmcpDbContext>().Database;
+    // A migration may copy every stored row, which takes longer than the 30 seconds a command normally gets.
+    database.SetCommandTimeout(TimeSpan.Zero);
+    await database.MigrateAsync();
 }
 
 // First, so every later step sees the client's address, not the proxy's (Hosting/ProxyHeaders.cs).
@@ -229,6 +239,7 @@ UsageEndpoints.Map(api);
 SandboxEndpoints.Map(api);
 EntitlementEndpoints.Map(api);
 MlEndpoints.Map(api);
+HomeEndpoints.Map(api);
 
 if (portalFiles is not null)
 {

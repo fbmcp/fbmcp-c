@@ -31,6 +31,9 @@ PostgreSQL 17 or newer. Names are snake_case. Times are `timestamptz` in UTC. St
 | `assistant_feedback` | rating of an answer | Up or down, question, answer, vertical, model, comment. The newest 5,000 are kept. |
 | `report_documents` | report of one user | Title, period, blocks as jsonb, `draft` or `final`, visibility and a version. An automatic report also has its cadence, workspace, workflows, when it was made, and the state of its AI summary. Unique per (`preset`, `workspace`, `cadence`, `from`). |
 | `report_schedules` | (`preset`, `workspace`, `cadence`) | Whether an automatic report is made, with AI or not, and the last period made. No row: the defaults ([automatic-reports.md](features/automatic-reports.md)). |
+| `home_listings` | advert (workflow and listing id) | `number`, the days it was first and last online, its latest `facts` as jsonb, and the `home` it shares with others ([homes.md](features/homes.md)). |
+| `home_pairs` | two adverts (`a` < `b`) | The matching's score, when it first called them the same (`joined_at`), a person's `answer`, and whether the link was `refused`. |
+| `home_markets` | currency | The last read of each agency, the learned `model`, and the state of the last matching. |
 | `source_cursors` | workflow that reads a source | The cursor token, its fingerprint, the run and agent that stored it, and the read lease (`lease_agent_id`, `lease_run_id`, `lease_until`) ([sources.md](features/sources.md)). |
 | `license_state` | key (`clock`) | The latest time the server has seen. |
 | `sources` | (terminal, archive, inner archive, file) | `source_key` identity; text columns `COLLATE "C"`. |
@@ -41,9 +44,10 @@ PostgreSQL 17 or newer. Names are snake_case. Times are `timestamptz` in UTC. St
 
 ## The segment store
 
-- `row_segments` has PK (`seg_id`, `event_day`) and is `PARTITION BY RANGE (event_day)`, one partition per day (`row_segments_pyyyyMMdd`). Rows without a time live in `row_segments_p19700101`.
-- Ingest creates missing partitions a month at a time ([features/ingest.md](features/ingest.md)). Retention drops whole days ([features/retention.md](features/retention.md)).
-- Indexes: `run_id`; (`workflow`, `ts_max`); (`source_key`, `ts_max`); `ts_max`; GIN on `tags`.
+- `row_segments` has PK (`seg_id`, `event_day`) and is `PARTITION BY RANGE (event_day)`, one partition per month (`row_segments_pyyyyMM`). Each segment still holds one day. Rows without a time have the day 1970-01-01, in `row_segments_p197001`.
+- Ingest creates missing partitions ([features/ingest.md](features/ingest.md)). Retention drops whole months and deletes the old days of the month it cuts ([features/retention.md](features/retention.md)).
+- The migration `MonthPartitions` moves the day tables of older databases into month tables. Each month is one transaction that compares the counts before it drops the day tables, so a stopped conversion loses nothing and goes on at the next start. It needs free disk space for the largest month.
+- Indexes: `run_id`; (`workflow`, `ts_max`); (`workflow`, `event_day`); (`source_key`, `ts_max`); `ts_max`; GIN on `tags`.
 - `data` (the compressed columns) is `STORAGE EXTERNAL`.
 - No column references `runs`. Ingest checks run ownership once per request; retention deletes a run's segments itself.
 - `row_segments`, `row_rollup_1m` and `row_rollup_num_1m` have `rule`: `''` for match rows, the rule's name for rule rows. Row queries name the rule they read, so the two never mix.
