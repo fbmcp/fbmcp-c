@@ -44,6 +44,12 @@ internal sealed record RevisionDto(
 
 internal sealed record StoreConfigRequest(JsonObject? Config);
 
+internal sealed record WorkflowDeleteResponseDto(
+    string WorkflowId,
+    IReadOnlyList<string> DetachedAgents);
+
+internal sealed record SetAgentWorkflowsRequest(IReadOnlyList<string>? Workflows);
+
 /// <summary>The thresholds a workflow overrides; null or an empty object goes back to the portal's defaults.</summary>
 internal sealed record StoreThresholdsRequest(JsonObject? Thresholds);
 

@@ -76,6 +76,11 @@ internal sealed record AgentRegistration
     public AgentLicenses? Licenses { get; init; }
 }
 
+internal sealed record AgentWorkflowList
+{
+    public required IReadOnlyList<string> Workflows { get; init; }
+}
+
 internal sealed record WorkItemDocument
 {
     public required string WorkId { get; init; }

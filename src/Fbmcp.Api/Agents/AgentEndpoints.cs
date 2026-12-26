@@ -13,6 +13,7 @@ using Fbmcp.Api.Core.Work;
 using Fbmcp.Api.Data;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Licensing;
@@ -38,6 +39,7 @@ internal static class AgentEndpoints
         g.MapGet("/workflows/{workflowId}/config", GetConfig).WithName("getWorkflowConfig");
         g.MapGet("/workflows/{workflowId}/config/{revision:long}", GetConfigRevision).WithName("getWorkflowConfigRevision");
         g.MapPost("/agents/{agentId}/register", Register).WithName("registerAgent");
+        g.MapGet("/agents/{agentId}/workflows", GetAgentWorkflows).WithName("getAgentWorkflows");
         g.MapGet("/agents/{agentId}/work", PollWork).WithName("pollWork");
         g.MapPost("/work/{workId}/claim", Claim).WithName("claimWork");
         g.MapPost("/work/{workId}/lease", Renew).WithName("renewLease");
@@ -167,6 +169,19 @@ internal static class AgentEndpoints
             RegisterOutcome.Duplicate => TypedResults.Conflict(),
             _ => Forbidden(),
         };
+    }
+
+    private static async Task<Results<Ok<AgentWorkflowList>, StatusCodeHttpResult>> GetAgentWorkflows(
+        string agentId, ClaimsPrincipal user, FbmcpDbContext db, CancellationToken ct)
+    {
+        if (agentId != AgentClaims.AgentOf(user))
+        {
+            return Forbidden();
+        }
+        Agent? agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId && !a.Disabled, ct);
+        return agent is null
+            ? Forbidden()
+            : TypedResults.Ok(new AgentWorkflowList { Workflows = agent.Workflows });
     }
 
     private static async Task<Results<Ok<WorkItemDocument>, NoContent, BadRequest, StatusCodeHttpResult>> PollWork(

@@ -35,6 +35,7 @@ internal static class WorkflowAndWorkEndpoints
         wf.MapGet("/{workflowId}/revisions/{revision:long}", GetRevision).WithName("getWorkflowRevision").RequireAuthorization(Policies.Viewer);
         wf.MapGet("/{workflowId}/diff", Diff).WithName("diffWorkflowRevisions").RequireAuthorization(Policies.Viewer);
         wf.MapPut("/{workflowId}/config", Store).WithName("storeWorkflowConfig").Produces(StatusCodes.Status412PreconditionFailed).RequireAuthorization(Policies.Operator);
+        wf.MapDelete("/{workflowId}", DeleteWorkflow).WithName("deleteWorkflow").RequireAuthorization(Policies.Operator);
 
         // The cursor may hold record ids: operators only (docs/features/sources.md).
         wf.MapGet("/{workflowId}/source", GetSource).WithName("getWorkflowSource").RequireAuthorization(Policies.Operator);
@@ -154,6 +155,32 @@ internal static class WorkflowAndWorkEndpoints
             default:
                 return TypedResults.StatusCode(StatusCodes.Status412PreconditionFailed);
         }
+    }
+
+    private static async Task<Results<Ok<WorkflowDeleteResponseDto>, NotFound, Conflict<ProblemDetails>, BadRequest>> DeleteWorkflow(
+        string workflowId, ClaimsPrincipal principal, WorkflowLifecycleService lifecycle, PortalActionLog log, CancellationToken ct)
+    {
+        if (!Ids.IsWorkflowId(workflowId))
+        {
+            return TypedResults.BadRequest();
+        }
+        WorkflowDeleteResult r = await lifecycle.DeleteWorkflowAsync(workflowId, ct);
+        if (r.Outcome == WorkflowDeleteOutcome.NotFound)
+        {
+            return TypedResults.NotFound();
+        }
+        if (r.Outcome == WorkflowDeleteOutcome.ActiveRuns)
+        {
+            return TypedResults.Conflict(new ProblemDetails
+            {
+                Title = "workflow has active runs",
+                Detail = $"Wait for active runs of '{workflowId}' to finish before deleting it.",
+                Status = StatusCodes.Status409Conflict,
+            });
+        }
+        await log.RecordAsync(PortalUserClaims.Of(principal), "workflow.deleted", "workflow", workflowId,
+            new JsonObject { ["detachedAgents"] = new JsonArray([.. (r.DetachedAgents ?? []).Select(a => (JsonNode?)a)]) }, ct);
+        return TypedResults.Ok(new WorkflowDeleteResponseDto(workflowId, r.DetachedAgents ?? []));
     }
 
     private static async Task<Results<Ok<WorkflowDto>, NotFound, ValidationProblem>> StoreThresholds(

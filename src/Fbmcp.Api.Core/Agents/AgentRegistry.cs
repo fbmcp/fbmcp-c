@@ -47,7 +47,10 @@ internal sealed class AgentRegistry(FbmcpDbContext db, TimeProvider time, IOptio
         agent.FbmcpVersion = r.FbmcpVersion;
         agent.NativeVersions = r.NativeVersionsJson;
         agent.Licenses = r.LicensesJson;
-        agent.Workflows = [.. r.Workflows];
+        if (agent.Workflows.Count == 0 && r.Workflows.Count > 0)
+        {
+            agent.Workflows = [.. r.Workflows.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        }
         agent.MaxConcurrentRuns = r.MaxConcurrentRuns;
         agent.RegisteredAt = now;
         agent.LastSeenAt = now;
@@ -89,5 +92,17 @@ internal sealed class AgentRegistry(FbmcpDbContext db, TimeProvider time, IOptio
             CredentialService.EvictAgent(id);
         }
         return updated;
+    }
+
+    public async Task<Agent?> SetWorkflowsAsync(string id, IReadOnlyList<string> workflows, CancellationToken ct)
+    {
+        Agent? agent = await db.Agents.FirstOrDefaultAsync(a => a.Id == id, ct).ConfigureAwait(false);
+        if (agent is null)
+        {
+            return null;
+        }
+        agent.Workflows = [.. workflows.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        return agent;
     }
 }

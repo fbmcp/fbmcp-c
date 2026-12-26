@@ -81,6 +81,7 @@ string connection = builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("ConnectionStrings:Database is not set.");
 s.AddDbContext<FbmcpDbContext>(o => o.UseFbmcp(connection));
 s.AddScoped<ConfigService>();
+s.AddScoped<WorkflowLifecycleService>();
 s.AddScoped<AgentRegistry>();
 s.AddScoped<CredentialService>();
 s.AddScoped<WorkService>();

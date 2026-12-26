@@ -30,6 +30,7 @@ internal static class AdminEndpoints
             SetDisabled(agentId, true, p, r, l, ct)).WithName("disableAgent").RequireAuthorization(Policies.Admin);
         agents.MapPost("/{agentId}/enable", (string agentId, ClaimsPrincipal p, AgentRegistry r, PortalActionLog l, CancellationToken ct) =>
             SetDisabled(agentId, false, p, r, l, ct)).WithName("enableAgent").RequireAuthorization(Policies.Admin);
+        agents.MapPut("/{agentId}/workflows", SetAgentWorkflows).WithName("setAgentWorkflows").RequireAuthorization(Policies.Operator);
 
         agents.MapGet("/{agentId}/credentials", ListCredentials).WithName("listCredentials").WithTags("Credentials").RequireAuthorization(Policies.Admin);
         agents.MapPost("/{agentId}/credentials", CreateCredential).WithName("createCredential").WithTags("Credentials").RequireAuthorization(Policies.Admin);
@@ -82,6 +83,37 @@ internal static class AdminEndpoints
         }
         await log.RecordAsync(PortalUserClaims.Of(p), disabled ? "agent.disabled" : "agent.enabled", "agent", agentId, null, ct);
         return TypedResults.NoContent();
+    }
+
+    private static async Task<Results<Ok<AgentDto>, NotFound, ValidationProblem>> SetAgentWorkflows(
+        string agentId, [FromBody] SetAgentWorkflowsRequest body, ClaimsPrincipal p, FbmcpDbContext db, AgentRegistry registry, PortalActionLog log, CancellationToken ct)
+    {
+        if (body.Workflows is null)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["workflows"] = ["workflows array is required"] });
+        }
+        string[] distinct = [.. body.Workflows.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+        string[] invalid = [.. distinct.Where(w => !Ids.IsWorkflowId(w))];
+        if (invalid.Length > 0)
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["workflows"] = [$"Invalid workflow id(s): {string.Join(", ", invalid)}"] });
+        }
+        if (distinct.Length > 0)
+        {
+            HashSet<string> existing = [.. await db.Workflows.AsNoTracking().Where(w => distinct.Contains(w.Id)).Select(w => w.Id).ToListAsync(ct)];
+            string[] missing = [.. distinct.Where(w => !existing.Contains(w))];
+            if (missing.Length > 0)
+            {
+                return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["workflows"] = [$"Unknown workflow id(s): {string.Join(", ", missing)}"] });
+            }
+        }
+        if (await registry.SetWorkflowsAsync(agentId, distinct, ct) is not { } agent)
+        {
+            return TypedResults.NotFound();
+        }
+        await log.RecordAsync(PortalUserClaims.Of(p), "agent.workflows.updated", "agent", agentId,
+            new JsonObject { ["workflows"] = new JsonArray([.. agent.Workflows.Select(w => (JsonNode?)w)]) }, ct);
+        return TypedResults.Ok(ToDto(agent, registry));
     }
 
     private static async Task<Ok<IReadOnlyList<CredentialDto>>> ListCredentials(string agentId, FbmcpDbContext db, CancellationToken ct) =>
