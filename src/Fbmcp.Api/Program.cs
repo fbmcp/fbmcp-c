@@ -25,6 +25,7 @@ using Fbmcp.Api.Jobs;
 using Fbmcp.Api.Licensing;
 using Fbmcp.Api.Operator;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -139,6 +140,25 @@ s.Configure<AssistOptions>(builder.Configuration.GetSection(AssistOptions.Sectio
 s.AddHttpClient<Fbmcp.Api.Core.AutoReports.ReportSummaryClient>(c => c.Timeout = Timeout.InfiniteTimeSpan); // It has its own: Assist:TimeoutSeconds.
 s.Configure<MlOptions>(builder.Configuration.GetSection(MlOptions.Section));
 s.AddHttpClient<Fbmcp.Api.Core.Ml.MlClient>(c => c.Timeout = Timeout.InfiniteTimeSpan); // It has its own: Ml:TimeoutSeconds.
+IDataProtectionBuilder dp = s.AddDataProtection().SetApplicationName("fbmcp-c");
+string? alertKeysDir = builder.Configuration["Alerts:KeysDir"];
+if (!string.IsNullOrWhiteSpace(alertKeysDir))
+{
+    Directory.CreateDirectory(alertKeysDir);
+    dp.PersistKeysToFileSystem(new DirectoryInfo(alertKeysDir));
+}
+s.Configure<AlertsOptions>(builder.Configuration.GetSection(AlertsOptions.Section));
+s.Configure<MonitoringOptions>(builder.Configuration.GetSection(MonitoringOptions.Section));
+s.AddHttpClient<Fbmcp.Api.Core.Alerts.NotificationDispatcher>(c => c.Timeout = TimeSpan.FromSeconds(15));
+s.AddHttpClient<Fbmcp.Api.Core.Alerts.AutoIncidentClient>(c => c.Timeout = TimeSpan.FromSeconds(15));
+s.AddScoped<Fbmcp.Api.Core.Alerts.AlertService>();
+s.AddScoped<Fbmcp.Api.Core.Alerts.AlertEvaluator>();
+s.AddScoped<Fbmcp.Api.Core.Alerts.MonitoringStatusService>();
+s.AddHostedService<AlertEvaluatorJob>();
+s.AddScoped<Fbmcp.Api.Core.Hygiene.HygieneService>();
+s.AddScoped<LogPatternService>();
+s.AddScoped<Fbmcp.Api.Core.Traces.TraceService>();
+s.AddScoped<Fbmcp.Api.Core.Topology.TopologyService>();
 s.AddScoped<Fbmcp.Api.Core.AutoReports.ReportBuilder>();
 s.AddScoped<Fbmcp.Api.Core.AutoReports.AutoReportService>();
 s.AddSingleton<Fbmcp.Api.Core.AutoReports.AutoReportRunner>();
@@ -217,11 +237,15 @@ app.MapHealthChecks("/health/ready");
 
 AgentEndpoints.Map(app);
 IngestEndpoints.Map(app);
+bool headlessMonitoring = app.Configuration.GetValue("Monitoring:Headless", false) && portalFiles is null;
+string[] operatorLicenseProducts = headlessMonitoring
+    ? [LicenseProducts.FbmcpC]
+    : [LicenseProducts.FbmcpC, LicenseProducts.Daph];
 RouteGroupBuilder api = app.MapGroup("/api/v1").WithGroupName(OpenApiSetup.OperatorGroup).RequireCors("portal")
     .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden))
     .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), StatusCodes.Status402PaymentRequired, "application/problem+json"))
-    .WithMetadata(new RequiresLicense(StatusCodes.Status402PaymentRequired, LicenseProducts.FbmcpC, LicenseProducts.Daph))
+    .WithMetadata(new RequiresLicense(StatusCodes.Status402PaymentRequired, operatorLicenseProducts))
     .RequireRateLimiting(ApiRateLimit.Policy);
 WorkflowAndWorkEndpoints.Map(api);
 DataEndpoints.Map(api);
@@ -240,6 +264,11 @@ SandboxEndpoints.Map(api);
 EntitlementEndpoints.Map(api);
 MlEndpoints.Map(api);
 HomeEndpoints.Map(api);
+AlertEndpoints.Map(api);
+MonitoringStatusEndpoints.Map(api);
+ChangeEventEndpoints.Map(api);
+HygieneEndpoints.Map(api);
+TraceAndTopologyEndpoints.Map(api);
 
 if (portalFiles is not null)
 {

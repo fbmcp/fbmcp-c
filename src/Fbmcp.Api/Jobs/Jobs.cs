@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 using Fbmcp.Api.Core;
+using Fbmcp.Api.Core.Alerts;
 using Fbmcp.Api.Core.AutoReports;
 using Fbmcp.Api.Core.Dedupe;
 using Fbmcp.Api.Core.Homes;
@@ -161,5 +162,32 @@ internal sealed partial class HomesJob(IServiceScopeFactory scopes, TimeProvider
     private static partial void LogUpdated(ILogger log, string market);
 
     [LoggerMessage(LogLevel.Error, "The homes job failed.")]
+    private static partial void LogFailed(ILogger log, Exception ex);
+}
+
+/// <summary>Periodically evaluates monitoring workflows, rules and agents to maintain server-side alerts.</summary>
+internal sealed partial class AlertEvaluatorJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<AlertsOptions> options, ILogger<AlertEvaluatorJob> log)
+    : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!options.Value.Enabled) return;
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(10, options.Value.IntervalSeconds)), time);
+        do
+        {
+            try
+            {
+                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+                await scope.ServiceProvider.GetRequiredService<AlertEvaluator>().EvaluateAsync(stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LogFailed(log, ex);
+            }
+        }
+        while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    [LoggerMessage(LogLevel.Error, "The alert evaluator job failed.")]
     private static partial void LogFailed(ILogger log, Exception ex);
 }

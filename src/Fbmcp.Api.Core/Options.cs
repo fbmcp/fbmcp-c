@@ -183,3 +183,51 @@ public sealed class MlOptions
 
     public int TimeoutSeconds { get; set; } = 60;
 }
+
+/// <summary>Server-side alerting evaluator and auto-incident integration.</summary>
+public sealed class AlertsOptions
+{
+    public const string Section = "Alerts";
+
+    /// <summary>False disables background evaluation; manual alert and change APIs remain active.</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>How often the background alert evaluator runs.</summary>
+    public int IntervalSeconds { get; set; } = 60;
+
+    /// <summary>Default pending duration (seconds) before a breached condition becomes firing.</summary>
+    public int DefaultForDurationSeconds { get; set; } = 120;
+
+    /// <summary>Default recovery duration (seconds) before a cleared condition resolves.</summary>
+    public int DefaultRecoverySeconds { get; set; } = 120;
+
+    /// <summary>Optional internal base URL of fbmcp-crud monitoring API for auto-incidents.</summary>
+    public string IncidentsBaseUrl { get; set; } = "";
+
+    /// <summary>Optional shared Bearer or service token for fbmcp-crud auto-incident calls.</summary>
+    public string IncidentsSecret { get; set; } = "";
+
+    /// <summary>Optional public portal URL used in notification deep-links.</summary>
+    public string PortalBaseUrl { get; set; } = "";
+
+    /// <summary>
+    /// Optional custom link template for OEM or external UIs (placeholders: {workspace}, {alertId}, {workflowId}, {entity}).
+    /// Wins over PortalBaseUrl when set; when both are empty, notifications omit portal links (pure headless mode).
+    /// </summary>
+    public string AlertLinkTemplate { get; set; } = "";
+
+    /// <summary>Optional directory where ASP.NET DataProtection keys for encrypted channel secrets are persisted.</summary>
+    public string KeysDir { get; set; } = "";
+}
+
+/// <summary>Settings for running monitoring headlessly (without daph).</summary>
+public sealed class MonitoringOptions
+{
+    public const string Section = "Monitoring";
+
+    /// <summary>
+    /// When true (and Portal:Path is not set), operator API calls and automatic reports require fbmcp-c's license
+    /// without requiring a daph portal license.
+    /// </summary>
+    public bool Headless { get; set; }
+}

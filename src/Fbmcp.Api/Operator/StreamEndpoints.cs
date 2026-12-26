@@ -26,6 +26,7 @@ internal static class StreamEndpoints
         RouteGroupBuilder g = api.MapGroup("/stream").WithTags("Live updates").RequireAuthorization(Policies.Viewer);
         g.MapGet("/runs/{runId}", RunStream).WithName("streamRunEvents");
         g.MapGet("/work", WorkStream).WithName("streamWork");
+        g.MapGet("/alerts", AlertStream).WithName("streamAlerts");
     }
 
     /// <summary>The run's events after Last-Event-ID (a seq). Ends after run.result.</summary>
@@ -78,6 +79,33 @@ internal static class StreamEndpoints
             {
                 since = w.UpdatedAt;
                 yield return new SseItem<WorkItemDto>(WorkItemDto.From(w), "work") { EventId = w.UpdatedAt.ToString("O", CultureInfo.InvariantCulture) };
+            }
+            if (changed.Count == 0)
+            {
+                await Task.Delay(Tick, time, ct);
+            }
+        }
+    }
+
+    /// <summary>Alert instances as they transition, after Last-Event-ID (an updated_at time, ISO 8601).</summary>
+    private static ServerSentEventsResult<AlertInstanceDto> AlertStream(HttpContext http, FbmcpDbContext db, TimeProvider time, CancellationToken ct)
+    {
+        DateTimeOffset since = DateTimeOffset.TryParse(http.Request.Headers["Last-Event-ID"], CultureInfo.InvariantCulture,
+            DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset t) ? t : time.GetUtcNow();
+        return TypedResults.ServerSentEvents(AlertChanges(since, db, time, ct));
+    }
+
+    private static async IAsyncEnumerable<SseItem<AlertInstanceDto>> AlertChanges(
+        DateTimeOffset since, FbmcpDbContext db, TimeProvider time, [EnumeratorCancellation] CancellationToken ct)
+    {
+        while (!ct.IsCancellationRequested)
+        {
+            List<AlertInstance> changed = await db.AlertInstances.AsNoTracking().Where(a => a.UpdatedAt > since)
+                .OrderBy(a => a.UpdatedAt).Take(200).ToListAsync(ct);
+            foreach (AlertInstance a in changed)
+            {
+                since = a.UpdatedAt;
+                yield return new SseItem<AlertInstanceDto>(AlertInstanceDto.From(a), "alert") { EventId = a.UpdatedAt.ToString("O", CultureInfo.InvariantCulture) };
             }
             if (changed.Count == 0)
             {

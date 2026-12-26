@@ -104,6 +104,41 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
                 return n;
             });
         }
+
+        // Per-workflow retention overrides (shorter windows than global defaults).
+        List<WorkflowRetentionPolicy> overrides = await db.WorkflowRetentionPolicies.AsNoTracking().ToListAsync(ct);
+        foreach (WorkflowRetentionPolicy p in overrides)
+        {
+            if (p.WarmSummariesDays > 0)
+            {
+                DateTimeOffset before = now.AddDays(-p.WarmSummariesDays);
+                summaries += await InBatches(() => db.Database.ExecuteSqlAsync($"""
+                    DELETE FROM run_summaries WHERE ctid IN (SELECT ctid FROM run_summaries WHERE workflow = {p.WorkflowId} AND received_at < {before} LIMIT {Batch})
+                    """, ct));
+                await InBatches(() => db.Database.ExecuteSqlAsync($"""
+                    DELETE FROM run_categories WHERE ctid IN (SELECT ctid FROM run_categories WHERE workflow = {p.WorkflowId} AND received_at < {before} LIMIT {Batch})
+                    """, ct));
+            }
+            if (p.RunResultsDays > 0)
+            {
+                DateTimeOffset before = now.AddDays(-p.RunResultsDays);
+                runs += await InBatches(() => db.Database.ExecuteSqlAsync($"""
+                    WITH doomed AS (
+                        SELECT r.run_id FROM runs r
+                        WHERE r.workflow_id = {p.WorkflowId}
+                          AND COALESCE(r.finished_at, r.last_event_at, r.created_at) < {before}
+                          AND NOT EXISTS (SELECT 1 FROM work_items w WHERE w.work_id = r.work_id AND w.status = 'claimed')
+                          AND (r.dedupe IS NULL OR r.dedupe = 'dropped')
+                        LIMIT {Batch}),
+                    s AS (DELETE FROM row_segments WHERE run_id IN (SELECT run_id FROM doomed)),
+                    c AS (DELETE FROM row_rollup_1m WHERE run_id IN (SELECT run_id FROM doomed)),
+                    v AS (DELETE FROM row_rollup_num_1m WHERE run_id IN (SELECT run_id FROM doomed)),
+                    u AS (DELETE FROM rule_rollup_1m WHERE run_id IN (SELECT run_id FROM doomed))
+                    DELETE FROM runs WHERE run_id IN (SELECT run_id FROM doomed)
+                    """, ct));
+            }
+        }
+
         return new RetentionReport(events, runs, audit, summaries, dropped, usage);
     }
 

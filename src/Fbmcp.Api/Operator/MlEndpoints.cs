@@ -26,6 +26,7 @@ internal static class MlEndpoints
         g.MapPost("/forecast/predict", PredictForecast).WithName("mlPredictForecast").RequireAuthorization(Policies.Viewer);
         g.MapPost("/forecast/pace", PredictPace).WithName("mlPredictPace").RequireAuthorization(Policies.Viewer);
         g.MapPost("/precursors/mine", MinePrecursors).WithName("mlMinePrecursors").RequireAuthorization(Policies.Viewer);
+        g.MapPost("/patterns/cluster", ClusterPatterns).WithName("mlClusterPatterns").RequireAuthorization(Policies.Viewer);
 
         g.MapGet("/models", ListModels).WithName("mlListModels").RequireAuthorization(Policies.Viewer);
         g.MapGet("/models/{modelId}", GetModel).WithName("mlGetModel").RequireAuthorization(Policies.Viewer);
@@ -52,6 +53,9 @@ internal static class MlEndpoints
 
     private static async Task<IResult> MinePrecursors([FromBody] JsonNode body, MlClient ml, CancellationToken ct) =>
         ToHttpResult(await ml.PostAsync("v1/precursors/mine", body, ct));
+
+    private static async Task<IResult> ClusterPatterns([FromBody] JsonNode body, MlClient ml, CancellationToken ct) =>
+        ToHttpResult(await ml.PostAsync("v1/patterns/cluster", body, ct));
 
     private static async Task<IResult> ListModels(MlClient ml, CancellationToken ct) =>
         ToHttpResult(await ml.GetAsync("v1/models", ct));

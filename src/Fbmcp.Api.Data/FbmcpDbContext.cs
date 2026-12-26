@@ -45,6 +45,17 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<HomeListing> HomeListings => Set<HomeListing>();
     public DbSet<HomePair> HomePairs => Set<HomePair>();
     public DbSet<HomeMarket> HomeMarkets => Set<HomeMarket>();
+    public DbSet<AlertInstance> AlertInstances => Set<AlertInstance>();
+    public DbSet<AlertTransition> AlertTransitions => Set<AlertTransition>();
+    public DbSet<AlertSilence> AlertSilences => Set<AlertSilence>();
+    public DbSet<NotificationChannel> NotificationChannels => Set<NotificationChannel>();
+    public DbSet<NotificationRoute> NotificationRoutes => Set<NotificationRoute>();
+    public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
+    public DbSet<ChangeEvent> ChangeEvents => Set<ChangeEvent>();
+    public DbSet<HygieneSettingsRow> HygieneSettings => Set<HygieneSettingsRow>();
+    public DbSet<WorkflowRetentionPolicy> WorkflowRetentionPolicies => Set<WorkflowRetentionPolicy>();
+    public DbSet<TraceSpan> TraceSpans => Set<TraceSpan>();
+    public DbSet<TopologyEdge> TopologyEdges => Set<TopologyEdge>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -480,6 +491,165 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Reads).HasColumnType("jsonb");
             e.Property(x => x.Model).HasColumnType("jsonb");
             e.Property(x => x.Note).HasMaxLength(300);
+        });
+
+        modelBuilder.Entity<AlertInstance>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Fingerprint).HasMaxLength(64);
+            e.Property(x => x.Workspace).HasMaxLength(128);
+            e.Property(x => x.WorkflowId).HasMaxLength(64);
+            e.Property(x => x.Kind).HasMaxLength(32);
+            e.Property(x => x.SignalKey).HasMaxLength(128);
+            e.Property(x => x.Entity).HasMaxLength(256);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Summary).HasMaxLength(1000);
+            e.Property(x => x.Severity).HasMaxLength(16);
+            e.Property(x => x.State).HasMaxLength(16);
+            e.Property(x => x.AcknowledgedBy).HasMaxLength(256);
+            e.Property(x => x.ResolvedBy).HasMaxLength(256);
+            e.Property(x => x.SilencedBy).HasMaxLength(26);
+            e.Property(x => x.IncidentId).HasMaxLength(64);
+            e.Property(x => x.IncidentKey).HasMaxLength(64);
+            e.Property(x => x.Snapshot).HasColumnType("jsonb");
+            e.HasIndex(x => x.Fingerprint).IsUnique();
+            e.HasIndex(x => new { x.Workspace, x.State, x.Severity });
+            e.HasIndex(x => x.UpdatedAt);
+            e.ToTable(t =>
+            {
+                t.HasCheckConstraint("ck_alert_instances_state", "state IN ('pending', 'firing', 'acknowledged', 'resolved')");
+                t.HasCheckConstraint("ck_alert_instances_severity", "severity IN ('critical', 'warning', 'info')");
+            });
+        });
+
+        modelBuilder.Entity<AlertTransition>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.Property(x => x.AlertId).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.FromState).HasMaxLength(16);
+            e.Property(x => x.ToState).HasMaxLength(16);
+            e.Property(x => x.Actor).HasMaxLength(256);
+            e.Property(x => x.Note).HasMaxLength(500);
+            e.HasOne<AlertInstance>().WithMany().HasForeignKey(x => x.AlertId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.AlertId, x.At });
+        });
+
+        modelBuilder.Entity<AlertSilence>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Workspace).HasMaxLength(128);
+            e.Property(x => x.WorkflowIds).HasColumnType("jsonb");
+            e.Property(x => x.Entities).HasColumnType("jsonb");
+            e.Property(x => x.RuleNames).HasColumnType("jsonb");
+            e.Property(x => x.Severities).HasColumnType("jsonb");
+            e.Property(x => x.Comment).HasMaxLength(500);
+            e.Property(x => x.CreatedBy).HasMaxLength(256);
+            e.HasIndex(x => new { x.EndsAt, x.StartsAt });
+        });
+
+        modelBuilder.Entity<NotificationChannel>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Name).HasMaxLength(128);
+            e.Property(x => x.Kind).HasMaxLength(24);
+            e.Property(x => x.Config).HasColumnType("jsonb");
+            e.Property(x => x.SecretHint).HasMaxLength(16);
+            e.Property(x => x.CreatedBy).HasMaxLength(256);
+        });
+
+        modelBuilder.Entity<NotificationRoute>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Name).HasMaxLength(128);
+            e.Property(x => x.Workspace).HasMaxLength(128);
+            e.Property(x => x.WorkflowIds).HasColumnType("jsonb");
+            e.Property(x => x.Severities).HasColumnType("jsonb");
+            e.Property(x => x.ChannelIds).HasColumnType("jsonb");
+            e.HasIndex(x => x.SortOrder);
+        });
+
+        modelBuilder.Entity<NotificationDelivery>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.Property(x => x.AlertId).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.ChannelId).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.ChannelName).HasMaxLength(128);
+            e.Property(x => x.ChannelKind).HasMaxLength(24);
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.Error).HasMaxLength(500);
+            e.HasOne<AlertInstance>().WithMany().HasForeignKey(x => x.AlertId).OnDelete(DeleteBehavior.Cascade);
+            e.HasIndex(x => new { x.AlertId, x.At });
+        });
+
+        modelBuilder.Entity<ChangeEvent>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Workspace).HasMaxLength(128);
+            e.Property(x => x.Kind).HasMaxLength(24);
+            e.Property(x => x.Title).HasMaxLength(300);
+            e.Property(x => x.Version).HasMaxLength(128);
+            e.Property(x => x.Actor).HasMaxLength(256);
+            e.Property(x => x.Url).HasMaxLength(1000);
+            e.Property(x => x.WorkflowIds).HasColumnType("jsonb");
+            e.Property(x => x.Entity).HasMaxLength(256);
+            e.Property(x => x.Metadata).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.Workspace, x.Ts });
+        });
+
+        modelBuilder.Entity<HygieneSettingsRow>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Mode).HasMaxLength(16);
+            e.Property(x => x.Detectors).HasColumnType("jsonb");
+            e.Property(x => x.CustomRules).HasColumnType("jsonb");
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+
+        modelBuilder.Entity<WorkflowRetentionPolicy>(e =>
+        {
+            e.HasKey(x => x.WorkflowId);
+            e.Property(x => x.WorkflowId).HasMaxLength(64);
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+
+        modelBuilder.Entity<TraceSpan>(e =>
+        {
+            e.HasKey(x => x.SpanId);
+            e.Property(x => x.SpanId).HasMaxLength(32);
+            e.Property(x => x.TraceId).HasMaxLength(32);
+            e.Property(x => x.ParentSpanId).HasMaxLength(32);
+            e.Property(x => x.Workspace).HasMaxLength(128);
+            e.Property(x => x.Service).HasMaxLength(128);
+            e.Property(x => x.Operation).HasMaxLength(256);
+            e.Property(x => x.Kind).HasMaxLength(16);
+            e.Property(x => x.Status).HasMaxLength(16);
+            e.Property(x => x.StatusMessage).HasMaxLength(500);
+            e.Property(x => x.Entity).HasMaxLength(256);
+            e.Property(x => x.Attributes).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.TraceId, x.StartedAt });
+            e.HasIndex(x => new { x.Workspace, x.StartedAt });
+            e.HasIndex(x => new { x.Workspace, x.Service, x.StartedAt });
+        });
+
+        modelBuilder.Entity<TopologyEdge>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).HasMaxLength(26).IsFixedLength();
+            e.Property(x => x.Workspace).HasMaxLength(128);
+            e.Property(x => x.SourceNode).HasMaxLength(128);
+            e.Property(x => x.SourceKind).HasMaxLength(24);
+            e.Property(x => x.TargetNode).HasMaxLength(128);
+            e.Property(x => x.TargetKind).HasMaxLength(24);
+            e.Property(x => x.Relation).HasMaxLength(24);
+            e.Property(x => x.Origin).HasMaxLength(16);
+            e.HasIndex(x => new { x.Workspace, x.SourceNode, x.TargetNode, x.Relation }).IsUnique();
         });
 
         ApplySnakeCase(modelBuilder);

@@ -854,3 +854,254 @@ public sealed class DetectionSettingsRow
     public string UpdatedBy { get; set; } = "";
     public DateTimeOffset UpdatedAt { get; set; }
 }
+
+public static class AlertStates
+{
+    public const string Pending = "pending";
+    public const string Firing = "firing";
+    public const string Acknowledged = "acknowledged";
+    public const string Resolved = "resolved";
+
+    public static IReadOnlyList<string> All { get; } = [Pending, Firing, Acknowledged, Resolved];
+}
+
+public static class AlertSeverities
+{
+    public const string Critical = "critical";
+    public const string Warning = "warning";
+    public const string Info = "info";
+
+    public static IReadOnlyList<string> All { get; } = [Critical, Warning, Info];
+}
+
+public static class AlertKinds
+{
+    public const string EventsSpike = "events_spike";
+    public const string EntitySpike = "entity_spike";
+    public const string RuleProblem = "rule_problem";
+    public const string RuleDuration = "rule_duration";
+    public const string MlAnomaly = "ml_anomaly";
+    public const string NoData = "no_data";
+    public const string AgentOffline = "agent_offline";
+
+    public static IReadOnlyList<string> All { get; } =
+        [EventsSpike, EntitySpike, RuleProblem, RuleDuration, MlAnomaly, NoData, AgentOffline];
+}
+
+public static class NotificationChannelKinds
+{
+    public const string Slack = "slack";
+    public const string Teams = "teams";
+    public const string Email = "email";
+    public const string PagerDuty = "pagerduty";
+    public const string Opsgenie = "opsgenie";
+    public const string Webhook = "webhook";
+
+    public static IReadOnlyList<string> All { get; } = [Slack, Teams, Email, PagerDuty, Opsgenie, Webhook];
+}
+
+public static class ChangeEventKinds
+{
+    public const string Deploy = "deploy";
+    public const string Config = "config";
+    public const string Incident = "incident";
+    public const string Annotation = "annotation";
+
+    public static IReadOnlyList<string> All { get; } = [Deploy, Config, Incident, Annotation];
+}
+
+/// <summary>One server-evaluated alert instance, deduplicated by fingerprint.</summary>
+public sealed class AlertInstance
+{
+    public string Id { get; set; } = "";
+    public string Fingerprint { get; set; } = "";
+    public string Workspace { get; set; } = "";
+    public string? WorkflowId { get; set; }
+    public string Kind { get; set; } = "";
+    public string SignalKey { get; set; } = "";
+    public string? Entity { get; set; }
+    public string Title { get; set; } = "";
+    public string Summary { get; set; } = "";
+    public string Severity { get; set; } = AlertSeverities.Warning;
+    public string State { get; set; } = AlertStates.Pending;
+    public DateTimeOffset FirstSeenAt { get; set; }
+    public DateTimeOffset? FiringSince { get; set; }
+    public DateTimeOffset LastEvaluatedAt { get; set; }
+    public DateTimeOffset? ClearSince { get; set; }
+    public DateTimeOffset? AcknowledgedAt { get; set; }
+    public string? AcknowledgedBy { get; set; }
+    public DateTimeOffset? ResolvedAt { get; set; }
+    public string? ResolvedBy { get; set; }
+    public string? SilencedBy { get; set; }
+    public string? IncidentId { get; set; }
+    public string? IncidentKey { get; set; }
+    public DateTimeOffset? LastNotifiedAt { get; set; }
+
+    /// <summary>jsonb: numeric measurements, thresholds and drill-down context.</summary>
+    public string Snapshot { get; set; } = "{}";
+
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>One state transition in an alert's lifecycle.</summary>
+public sealed class AlertTransition
+{
+    public long Id { get; set; }
+    public string AlertId { get; set; } = "";
+    public string? FromState { get; set; }
+    public string ToState { get; set; } = "";
+    public string Actor { get; set; } = "system";
+    public string? Note { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
+/// <summary>A scheduled or ad-hoc maintenance window / silence suppressing outbound notifications.</summary>
+public sealed class AlertSilence
+{
+    public string Id { get; set; } = "";
+    public string? Workspace { get; set; }
+    public string WorkflowIds { get; set; } = "[]";
+    public string Entities { get; set; } = "[]";
+    public string RuleNames { get; set; } = "[]";
+    public string Severities { get; set; } = "[]";
+    public string Comment { get; set; } = "";
+    public DateTimeOffset StartsAt { get; set; }
+    public DateTimeOffset EndsAt { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>A configured outbound notification sink (Slack, Teams, Email, PagerDuty, Opsgenie, Webhook).</summary>
+public sealed class NotificationChannel
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = NotificationChannelKinds.Webhook;
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>jsonb: non-secret settings (recipient, host, custom headers).</summary>
+    public string Config { get; set; } = "{}";
+
+    /// <summary>Encrypted at rest via IDataProtectionProvider; never returned to clients.</summary>
+    public string? ProtectedSecret { get; set; }
+
+    public string? SecretHint { get; set; }
+    public string CreatedBy { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>An ordered alert routing rule mapping alert criteria to channels and auto-incident actions.</summary>
+public sealed class NotificationRoute
+{
+    public string Id { get; set; } = "";
+    public int SortOrder { get; set; }
+    public string Name { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+    public string? Workspace { get; set; }
+    public string WorkflowIds { get; set; } = "[]";
+    public string Severities { get; set; } = "[]";
+    public string ChannelIds { get; set; } = "[]";
+    public bool AutoCreateIncident { get; set; }
+    public bool AutoResolveIncident { get; set; }
+    public int RepeatIntervalMin { get; set; } = 60;
+    public int GroupWaitSec { get; set; } = 60;
+    public int Version { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Delivery log entry for an alert notification attempt.</summary>
+public sealed class NotificationDelivery
+{
+    public long Id { get; set; }
+    public string AlertId { get; set; } = "";
+    public string ChannelId { get; set; } = "";
+    public string ChannelName { get; set; } = "";
+    public string ChannelKind { get; set; } = "";
+    public string Status { get; set; } = "";
+    public string? Error { get; set; }
+    public int LatencyMs { get; set; }
+    public DateTimeOffset At { get; set; }
+}
+
+/// <summary>A deployment, config change, incident marker or manual annotation overlaid on monitoring timelines.</summary>
+public sealed class ChangeEvent
+{
+    public string Id { get; set; } = "";
+    public string Workspace { get; set; } = "";
+    public DateTimeOffset Ts { get; set; }
+    public string Kind { get; set; } = ChangeEventKinds.Deploy;
+    public string Title { get; set; } = "";
+    public string? Version { get; set; }
+    public string? Actor { get; set; }
+    public string? Url { get; set; }
+    public string WorkflowIds { get; set; } = "[]";
+    public string? Entity { get; set; }
+    public string? Metadata { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+/// <summary>Singleton portal-wide PII / secret scrubbing configuration.</summary>
+public sealed class HygieneSettingsRow
+{
+    public int Id { get; set; } = 1;
+    public bool Enabled { get; set; }
+    public string Mode { get; set; } = "mask";
+
+    /// <summary>jsonb: map of built-in detector id to enabled boolean.</summary>
+    public string Detectors { get; set; } = "{}";
+
+    /// <summary>jsonb: array of custom regex redaction rules.</summary>
+    public string CustomRules { get; set; } = "[]";
+
+    public int Version { get; set; }
+    public string UpdatedBy { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>Per-workflow retention overrides; 0 inherits the global RetentionOptions default.</summary>
+public sealed class WorkflowRetentionPolicy
+{
+    public string WorkflowId { get; set; } = "";
+    public int HotRowsDays { get; set; }
+    public int WarmSummariesDays { get; set; }
+    public int RunResultsDays { get; set; }
+    public string UpdatedBy { get; set; } = "";
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>One distributed trace span ingested into fbmcp-c.</summary>
+public sealed class TraceSpan
+{
+    public string SpanId { get; set; } = "";
+    public string TraceId { get; set; } = "";
+    public string? ParentSpanId { get; set; }
+    public string Workspace { get; set; } = "";
+    public string Service { get; set; } = "";
+    public string Operation { get; set; } = "";
+    public string Kind { get; set; } = "internal";
+    public string Status { get; set; } = "ok";
+    public string? StatusMessage { get; set; }
+    public DateTimeOffset StartedAt { get; set; }
+    public double DurationMs { get; set; }
+    public string? Entity { get; set; }
+
+    /// <summary>jsonb: span attributes and tags.</summary>
+    public string Attributes { get; set; } = "{}";
+}
+
+/// <summary>A directed service or entity dependency edge (auto-discovered from spans or declared manually).</summary>
+public sealed class TopologyEdge
+{
+    public string Id { get; set; } = "";
+    public string Workspace { get; set; } = "";
+    public string SourceNode { get; set; } = "";
+    public string SourceKind { get; set; } = "service";
+    public string TargetNode { get; set; } = "";
+    public string TargetKind { get; set; } = "service";
+    public string Relation { get; set; } = "calls";
+    public string Origin { get; set; } = "manual";
+    public long CallCount { get; set; }
+    public long ErrorCount { get; set; }
+    public double P95Ms { get; set; }
+    public DateTimeOffset LastSeenAt { get; set; }
+}
