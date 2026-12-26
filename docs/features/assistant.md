@@ -1,30 +1,27 @@
-# Assistant prompts and ratings
+# Assistant Prompts and Feedback
 
-fbmcp-c keeps two things for the AI assistant (fbmcp-assist in fbmcp-ai): each vertical's notes from the installation, and the users' ratings of answers. fbmcp-assist holds no database, so it reads the notes from here.
+`fbmcp-c` stores installation-specific instructions for the AI assistant (`fbmcp-assist`) per dashboard vertical and collects user ratings on assistant responses (`src/Fbmcp.Api.Core/Assistant/`, `src/Fbmcp.Api/Operator/AssistantEndpoints.cs`).
 
-## Prompts per vertical
+## Assistant Prompts
 
-A vertical is the kind of data a workspace shows: `monitoring`, `schools`, `hotels`, `financial`, `real-estate`, or `general` for everything else. fbmcp-assist ships a description of each vertical. An installation adds its own notes on top, for example "We have 120 rooms; the season runs from April to October", and may replace the starter questions.
+Implemented in `AssistantPromptService` and stored in `assistant_prompts`:
 
-| Call | Role | Does |
-|---|---|---|
-| `GET /api/v1/assistant/prompts` | viewer | Every vertical, with its notes; a vertical nobody edited has empty notes and version 0 |
-| `GET /api/v1/assistant/prompts/{preset}` | viewer | One vertical; 404 for an unknown one |
-| `PUT /api/v1/assistant/prompts/{preset}` | operator | Replaces the notes and starters, only on top of the version in `If-Match`; 412 when someone saved first |
+- Keyed by `preset` (vertical name, max 16 chars) with `instructions` (max 2,000 chars), `starters` (jsonb list of suggested starter questions), `updated_by`, and `version` concurrency token.
+- `fbmcp-assist` reads these prompts to customize system instructions and starter suggestions per vertical.
 
-- **Notes** (`instructions`): at most 2,000 characters. Control characters are removed. The assistant reads them as facts about the installation, under its own rules.
-- **Starters**: at most 6 questions of at most 120 characters; duplicates are dropped, case ignored. `null` keeps the shipped questions.
-- Each save writes a `portal_actions` entry `assistant.prompt.saved`.
-- The ETag is `"p{version}"`.
+## Assistant Feedback
 
-## Ratings
+Implemented in `AssistantFeedbackService` and stored in `assistant_feedback`:
 
-| Call | Role | Does |
-|---|---|---|
-| `POST /api/v1/assistant/feedback` | viewer | Stores a thumbs up or down: the question, the answer's text, the vertical, the model and an optional comment |
-| `GET /api/v1/assistant/feedback?rating=&preset=&page=` | admin | The ratings, newest first, 25 per page, with the counts of up and down |
+- Records thumbs-up/down ratings (`rating`, `preset`, `model`, `question` max 2,000 chars, `answer` max 4,000 chars, `comment` max 1,000 chars, `user_id`, `user_name`, `created_at`).
+- Any signed-in user can submit feedback; only admins can list collected feedback to refine prompts.
 
-- Question at most 2,000 characters, answer at most 4,000, comment at most 1,000.
-- The user's id and name come from the token.
-- Only the newest 5,000 ratings are kept.
-- Admins read the ratings in daph's Settings > AI prompts, to see where the prompt needs a note.
+## Endpoints
+
+| Method | Path | Policy | Description |
+| --- | --- | --- | --- |
+| `GET` | `/api/v1/assistant/prompts` | `Viewer` | Lists assistant prompt configurations for all verticals. |
+| `GET` | `/api/v1/assistant/prompts/{preset}` | `Viewer` | Returns the assistant prompt and `ETag` for one vertical. |
+| `PUT` | `/api/v1/assistant/prompts/{preset}` | `Operator` | Updates a vertical's instructions and starter prompts (`412` on `If-Match` mismatch). |
+| `POST` | `/api/v1/assistant/feedback` | `Viewer` | Submits a thumbs-up or thumbs-down rating on an assistant answer. |
+| `GET` | `/api/v1/assistant/feedback` | `Admin` | Lists submitted assistant feedback ordered by time. |

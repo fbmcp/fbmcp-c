@@ -1,24 +1,33 @@
 # Agent API
 
-The agent API is what fbmcp-w calls. The contract belongs to fbmcp-w; fbmcp-c serves its exact paths and keeps a copy in `docs/api/agent-contract.yaml`. A test compares the served document (`/openapi/agent.json`) with that copy.
+The Agent API implements the HTTP contract consumed by `fbmcp-w` agents (`src/Fbmcp.Api/Agents/AgentEndpoints.cs`, OpenAPI document `/openapi/agent.json`, verified against `docs/api/agent-contract.yaml` by `Fbmcp.Api.ContractTests`).
 
-| Call | What fbmcp-c does | Details |
-|---|---|---|
-| `GET /workflows/{id}/config` | Latest revision with an `ETag`. 404 when none; 403 for a workflow the agent did not register. | [configs.md](configs.md) |
-| `GET /workflows/{id}/config/{revision}` | One exact revision; 403 for a workflow the agent did not register. | [configs.md](configs.md) |
-| `POST /agents/{agentId}/register` | Records the agent; 409 when another session is active. `native` holds the library versions and storage details; `GET /agents` returns it unchanged. | [auth.md](auth.md) |
-| `GET /agents/{agentId}/work?wait=N` | Long-poll up to N seconds (0 to 60, default 30). 200 with an item, or 204. | [work-and-leases.md](work-and-leases.md) |
-| `POST /work/{workId}/claim` | A lease, or 409 (also for work of a workflow the agent did not register). | [work-and-leases.md](work-and-leases.md) |
-| `POST /work/{workId}/lease` | Renews the lease and says whether to cancel, or 409. | [work-and-leases.md](work-and-leases.md) |
-| `POST /runs/{runId}/events` | Stores events; `run.result` finishes the work. 204. | [runs.md](runs.md) |
-| `POST /audit/batches` | Stores audit entries that chain; answers `acceptedThroughSeq`. | [audit.md](audit.md) |
-| `POST /workflows/{id}/source/lease` | Takes or renews a source's read lease and returns its cursor; 409 while another run reads it. | [sources.md](sources.md) |
-| `DELETE /workflows/{id}/source/lease` | Ends a run's read lease without a cursor. 204. | [sources.md](sources.md) |
-| `PUT /workflows/{id}/source/cursor` | Stores the cursor once every row of the run is stored (409 until then), and ends the lease; 412 when the lease was lost. | [sources.md](sources.md) |
+## Authentication and Licensing
 
-## Rules every call follows
+- All routes require the `agent` authorization policy (`AgentTokenHandler`, accepting `Authorization: Bearer <token>` or `X-Api-Key: <token>`).
+- Disabled agents authenticate but receive `403 Forbidden`.
+- All routes require a usable `fbmcp-c` license (`403 Forbidden` when unusable).
+- CORS is disabled on agent routes, and no rate limit is applied.
+- Agents can only act on their own `agentId` and on workflows they have registered (`AgentWorkflows.ServesAsync`); cross-agent or unregistered-workflow calls return `403`.
 
-- **Auth.** The agent's token as `Authorization: Bearer <token>` or `X-Api-Key: <token>` ([auth.md](auth.md)).
-- **One agent per token.** Every agent id in the path or body must be the token's agent, or the answer is 403.
-- **Status codes.** Only the contract's codes, plus 400 (malformed), 401 (token), 403 (wrong or disabled agent) and 404 (unknown id).
-- **Safe to receive twice.** The agent retries 408, 429, 5xx and network errors, so every write is idempotent: a repeated claim by the same agent gets a fresh lease, a repeated register with the same `sessionId` succeeds, and events and audit entries are keyed by `seq`.
+## Endpoints
+
+| Method | Path | Operation | Description |
+| --- | --- | --- | --- |
+| `POST` | `/agents/{agentId}/register` | `registerAgent` | Registers an agent session (`sessionId`, `host`, `fbmcpVersion`, `native` library versions, `workflows`, `maxConcurrentRuns`, `licenses`). Returns `204` on success or `409` if another active session holds the same `agentId` within `Agents:ActivityWindowSeconds` (default `90s`). |
+| `GET` | `/workflows/{workflowId}/config` | `getWorkflowConfig` | Returns the latest workflow revision and `ETag` header for a workflow the agent serves. Agents only read configs; configs are authored via the operator API. |
+| `GET` | `/workflows/{workflowId}/config/{revision}` | `getWorkflowConfigRevision` | Returns a specific workflow config revision (`revision >= 1`). |
+| `GET` | `/agents/{agentId}/work?wait=30` | `pollWork` | Long-polls for pending work (`wait` in `0..60` seconds, default `30`). Updates agent last-seen activity. Returns `200` with a `WorkItemDocument` (`workId`, `workflowId`, `revision`, `archives`, `sets`, `requestedBy`, `requestId`) or `204` if none is available. |
+| `POST` | `/work/{workId}/claim` | `claimWork` | Claims an offered or pending work item for `agentId`. Returns `200` with `LeaseDocument` (`leaseId`, `leaseSeconds`, `expiresAt`, `cancelRequested`), `409` on conflict, or `404` if unknown. |
+| `POST` | `/work/{workId}/lease` | `renewLease` | Renews an active lease using `agentId` and `leaseId`. Returns the updated `LeaseDocument` including `cancelRequested`. |
+| `POST` | `/runs/{runId}/events` | `postRunEvents` | Appends sequenced run events (`seq >= 1`, `type`, `time`, `data`) for a ULID `runId` and `workId`. Returns `204`, `404`, or `403`. |
+| `POST` | `/audit/batches` | `postAuditBatch` | Appends a batch of hash-chained audit entries for `agentId` via `AuditChainService`. Returns `200` with `{ "acceptedThroughSeq": <long> }`. |
+| `POST` | `/workflows/{workflowId}/source/lease` | `takeSourceLease` | Acquires the exclusive read lease for a source workflow (`Sources:LeaseSeconds`, default `300s`, min `30s`) and returns the current cursor (`fingerprint`, `cursor`, `runId`, `savedAt`) if present. Returns `409` if busy. |
+| `DELETE` | `/workflows/{workflowId}/source/lease?runId=...` | `releaseSourceLease` | Releases an active source read lease when a run fails or is cancelled without advancing the cursor. |
+| `PUT` | `/workflows/{workflowId}/source/cursor` | `saveSourceCursor` | Persists the updated source cursor (`runId`, `fingerprint`, `cursor`, `rows`) and ends the lease once all ingested rows are stored. Returns `409` if rows are not yet stored, `412` if the lease was lost. |
+
+## Configuration
+
+- `Agents:ActivityWindowSeconds` (default `90`): window during which another session of the same `agentId` counts as active.
+- `Work:LeaseSeconds` (default `60`), `Work:OfferSeconds` (default `60`), `Work:PollCheckMilliseconds` (default `1000`).
+- `Sources:LeaseSeconds` (default `300`).

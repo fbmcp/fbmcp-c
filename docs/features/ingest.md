@@ -1,56 +1,42 @@
-# Ingest
+# Ingest Pipeline and Portal File Upload
 
-Matched rows, summaries, categories, measures and rules reach fbmcp-c through the ingest API, with the agent's own token. The agent contract carries no rows.
+`fbmcp-c` ingests structured rows, compressed segments, summaries, categories, measures, rule summaries, and run completion records from `fbmcp-w` agents (`src/Fbmcp.Api/Ingest/IngestEndpoints.cs`, `src/Fbmcp.Api.Core/Ingest/IngestService.cs`). It also supports direct file/archive upload ingestion from the portal via an embedded `fbmcp-w` process (`src/Fbmcp.Api.Core/Ingest/PortalIngestService.cs`).
 
-| Call | Body | Sent by |
-|---|---|---|
-| `POST /ingest/segments` | Binary segments ([segment-format.md](../segment-format.md)) | The agent's segment sender |
-| `POST /ingest/rows` | `{"request": n, "rows": [ ... ]}` | An `http` reporter, or any client |
-| `POST /ingest/summaries` | `{"request": n, "rows": [ ... ]}` | An `http` reporter |
-| `POST /ingest/categories` | `{"request": n, "rows": [ ... ]}` | The agent's category reporter |
-| `POST /ingest/measures` | `{"request": n, "rows": [ ... ]}` | The agent, for dataset measures ([measures.md](measures.md)) |
-| `POST /ingest/rules` | `{"request": n, "rows": [ ... ]}` | An `http` reporter |
-| `POST /ingest/runs` | Run outcome and stats | The agent, at the end of every cycle or local run ([runs.md](runs.md)) |
+## Agent Ingest Endpoints (`/ingest/*`)
 
-Every call answers 204 when stored or already stored, 400 when malformed, and 403 when a row or run belongs to another agent.
+All `/ingest/*` endpoints belong to OpenAPI document `/openapi/ingest.json`, require the `agent` policy, require a usable `fbmcp-c` license (`403` when unusable), and check the `ingest.pipeline.enabled` entitlement. Requests up to `32 MB` are accepted by Kestrel.
 
-For a `dedupe` workflow, fbmcp-c stores the rows and ignores the agent's summaries, categories, measures and rule summaries: it computes them from the rows it keeps once the run has ended ([datasets.md](datasets.md#rows-read-again-dedupe)). Bodies may be gzip-compressed; the limit is 32 MB.
+| Method | Path | Content-Type | Description |
+| --- | --- | --- | --- |
+| `POST` | `/ingest/segments` | `application/vnd.fbmcp.segments` | Stores pre-compressed FBS1/FC2 binary segments directly via PostgreSQL `COPY` without decompressing row bodies. Supports both match segments (`rule = ""`) and rule segments (`rule != ""`). |
+| `POST` | `/ingest/rows` | `application/json` | Accepts `{"request": n, "rows": [...]}` from `fbmdr`'s HTTP reporter, parses with `JsonElement`, encodes into segments, and stores them. |
+| `POST` | `/ingest/summaries` | `application/json` | Stores grouped run summary counts and time bounds into `run_summaries`. |
+| `POST` | `/ingest/categories` | `application/json` | Stores per-day category value counts into `run_categories`. |
+| `POST` | `/ingest/measures` | `application/json` | Stores per-day, per-dimension numeric measure sketches into `run_measures`. |
+| `POST` | `/ingest/rules` | `application/json` | Stores rule outcome counts and duration sketches into `run_rule_summaries`. |
+| `POST` | `/ingest/runs` | `application/json` | Records run completion status, timestamps, and statistics for local or cycle runs. |
 
-## Configuring a workflow
+All ingest endpoints return `204 No Content` on both initial store and idempotent duplicate retry (`ingest_requests (run_id, kind, request)`), `400` on validation errors, and `403` if the run belongs to another agent or an unregistered workflow.
 
-A workflow gets one `http` reporter per kind, pointing at fbmcp-c:
+## Binary Segment Format (`FBS1` / `FC2`)
 
-```jsonc
-"report":  { "reporters": [ { "type": "http", "url": "https://localhost:5443/ingest/rows",
-    "body": { "mode": "batch", "format": "template", "template": "{\"request\":{{request_index}},\"rows\":{{rows}}}" } } ] },
-"summary": { "reporters": [ { "type": "http", "url": "https://localhost:5443/ingest/summaries",
-    "body": { "mode": "batch", "format": "template", "template": "{\"request\":{{request_index}},\"rows\":{{rows}}}" } } ] }
-```
+Defined in `src/Fbmcp.Api.Core/Segments/Segment.cs`:
 
-The agent adds its own token to reporters on its `remote.baseUrl`; configs never name the token. A workflow that counts categories also lists them in a `categories` section, and the agent posts the counts to `/ingest/categories` ([categories.md](categories.md)).
+- Each segment holds at most `1,000` rows (`SegmentFormat.MaxRows`) belonging to one run, one source (`terminal`, `archive`, `inner_archive`, `file`), and one UTC day (or `1970-01-01` for untimed rows).
+- Row IDs are encoded as `(seg_id << 10) + position`.
+- Segment metadata travels uncompressed: `ts_min`, `ts_max`, attribute names, closed value sets (up to `MaxValueSet = 32` distinct values stored in `tags` with `\u001f` / `\u001e` separators and indexed with GIN; higher-cardinality attributes are marked in `open_attrs`), per-minute row counts (`row_rollup_1m`), per-minute numeric stats (`row_rollup_num_1m`), and rule stats (`rule_rollup_1m`).
+- Column payloads use `FC2\0` encoding (standard, dictionary-encoded strings up to `512` entries, float64, float64-with-text) compressed with `libzstd` (`Segments/Zstd.cs`) and stored in `row_segments.data` with `STORAGE EXTERNAL`.
 
-The agent recognizes the `/ingest/rows` reporter and sends those rows as segments to `/ingest/segments` instead, unless `FBMCP_SEGMENTS=0`. The summary reporter stays on the JSON path. The config envelope warns when either reporter is missing ([configs.md](configs.md)).
+## Writer Pool and Subject Extraction
 
-## Rules
+- `SegmentCatalog` caches `sources` keys, ensures monthly partitions exist before `COPY`, and serializes concurrent `COPY` transactions through a `SemaphoreSlim` sized by `Ingest:Writers` (default `4`).
+- For non-dedupe workflows with a configured dataset `subject.field`, `IngestService` extracts subject-dimension counts into `run_subject_dims` during ingest. For dedupe workflows, subject dimensions are computed by `DedupeJob` after deduplication.
 
-1. **One run per request.** Every row carries the same `run_id` (a ULID), and every `instance` is the token's agent.
-2. **Unknown run.** Ingest creates it ([runs.md](runs.md)). Another agent's run, or an unregistered workflow: 403.
-3. **Stored once.** `ingest_requests` records (`run_id`, `kind`, `request`) with `ON CONFLICT DO NOTHING`, in the same transaction as the rows. A repeated request answers 204 and changes nothing.
-4. **Detail rows.** The standard columns are known; every other column is an attribute. `raw` and `line` are required.
-5. **JSON rows become segments.** Consecutive rows of one source, up to 1,000 and one UTC day, make one segment.
-6. **Summary rows.** The run columns, `matched`, `first_ts` and `last_ts` are known; every other column is a group column ([summaries.md](summaries.md)).
-7. **Category rows.** A row needs a `name` and a non-empty `value`, capped at 512 characters ([categories.md](categories.md)).
-8. **Rule segments.** A segment request whose header names a `rule` holds that rule's rows. Its request numbers are counted apart and its rows do not add to the run's row count ([rules.md](rules.md)).
-9. **Rule summary rows.** One invalid row refuses the whole request; a row replaces the stored row of the same run, rule, outcome, terminal and day.
+## Portal File Upload Ingestion
 
-## Storing segments
+Implemented in `PortalIngestService` and mapped in `WorkflowAndWorkEndpoints.cs`:
 
-1. Ensure the run exists and is this agent's.
-2. Look up the source keys (cached; new sources are inserted).
-3. Ensure the month partitions exist (cached).
-4. Take segment ids from the sequence.
-5. Wait for a writer slot (`Ingest:Writers`, default 4).
-6. In one transaction: claim the request number, `COPY` the segments and their rollups, add the row count to the run.
-7. Bump the store's version, which changes the ETag of chart answers.
-
-See [../performance/ingest-path.md](../performance/ingest-path.md).
+- `POST /api/v1/workflows/{workflowId}/ingest` (requires `Operator`): accepts multipart file/archive uploads (up to `PortalIngest:MaxUploadBytes`, default `512 MB`, and `PortalIngest:MaxFiles`, default `32`).
+- `GET /api/v1/ingest/upload-status` (requires `Viewer`): reports whether portal upload is enabled and configured.
+- For each upload, `fbmcp-c` allocates an isolated per-run directory under `PortalIngest:TempDir` (or system temp), mints a temporary credential for the `portal-upload` system agent passed via `FBMCP_PORTAL_TOKEN`, spawns the bundled `fbmcp-w` binary (`PortalIngest:FbmcpWPath` or fallback `Sandbox:FbmcpWPath`) with a `PortalIngest:TimeoutSeconds` limit (default `600s`) and concurrency cap `PortalIngest:MaxConcurrent` (default `2`), and deletes the temp directory and credential on exit.
+- On startup, `PortalIngestService.Sweep()` removes any leftover run directories from a prior crash.

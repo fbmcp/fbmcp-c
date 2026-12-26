@@ -1,67 +1,96 @@
-# Architecture
+# `fbmcp-c` Internal Architecture
 
-fbmcp-c is one ASP.NET Core host (.NET 10) in front of one PostgreSQL database. It serves three APIs (agent, ingest, operator), two event streams and background jobs, and can run fbmcp-w as a sandbox. It runs as a Windows service, and also on macOS, Linux and in Docker.
+`fbmcp-c` is an ASP.NET Core (.NET 10) web service backed by PostgreSQL 17. It runs as a standard Linux/macOS process or as a Windows Service (`UseWindowsService(o => o.ServiceName = "fbmcp-c")`).
 
-```mermaid
-flowchart LR
-  w["fbmcp-w agents"] --> agentapi["Agent API"]
-  w --> ingest["Ingest API"]
-  daph["daph"] --> op["Operator API + SSE"]
-  ai["fbmcp-ai"] --> op
-  agentapi --> pg[("PostgreSQL")]
-  ingest --> pg
-  op --> pg
-  op -. "token checks" .-> a["fbmcp-a"]
-  op --> sbx["sandbox"]
-  jobs["Automatic reports job"] --> pg
-  jobs -. "AI summary" .-> assist["fbmcp-assist"]
-  homes["Homes job"] --> pg
-  homes -. "adverts to compare" .-> ml["fbmcp-ml"]
-```
+## Project Boundaries
 
-- Agents use tokens issued by fbmcp-c. People and fbmcp-ai use Keycloak tokens, checked by fbmcp-a. Neither is accepted on the other's paths.
-- fbmcp-c calls fbmcp-assist for one thing, the AI summary of an automatic report, with a secret of its own. It sends the report's text and gives no access to data.
-- fbmcp-c calls the optional fbmcp-ml to compare the adverts of agencies ([features/homes.md](features/homes.md)), and passes on the portal's own questions to it (`/api/v1/ml`).
-- fbmcp-c never calls an agent; agents poll. It never calls the APIs and databases workflows read either: it stores each source's cursor and read lease (`source_cursors`).
-- Users' own documents (dashboards, saved filters, workflow groups, report documents) and the assistant's notes per vertical are rows with a version; a save names the version it replaces (`If-Match`), so two editors never overwrite each other unseen.
+The solution (`fbmcp-c.slnx`) separates runtime responsibilities across four projects in `src/`:
 
-## Request path
+| Project | Role | Key Dependencies |
+| --- | --- | --- |
+| `Fbmcp.Api.Data` | EF Core `FbmcpDbContext`, entity models, PostgreSQL migrations, and raw SQL helpers (`InitialSql`, `SegmentsSql`, `MonthPartitionsSql`, `DedupeSql`, `RulesSql`). | `Npgsql.EntityFrameworkCore.PostgreSQL` |
+| `Fbmcp.Api.Core` | Domain logic: ingest pipeline, FBS1/FC2 binary segment codec (`libzstd` via `AllowUnsafeBlocks`), analytical query engine, search/aggregations, dedupe, homes matching, alerting/notifications, auto-reports, tracing/topology/RCA, redaction, sandbox, portal file upload, licensing, and runtime integrity. | `Fbmcp.Api.Data`, `System.IO.Hashing`, `Fbmcp.Api.Integrity.Generators` (analyzer) |
+| `Fbmcp.Api` | HTTP host (`Program.cs`), Minimal API endpoint groups (Agent, Ingest, Operator, Licenses, Health, OpenAPI), auth handlers, rate limiting, license enforcement middleware, and `BackgroundService` jobs. | `Fbmcp.Api.Core`, `Fbmcp.Auth.Client` (from `$(FbmcpARoot)`), `Microsoft.AspNetCore.OpenApi`, `Fbmcp.Api.Integrity.Generators` (analyzer) |
+| `Fbmcp.Api.Integrity.Generators` | Roslyn incremental source generator (`IntegritySourceGenerator`) and analyzer (`LicenseIntegrityAnalyzer`) emitting masked public key vaults and build-epoch integrity checks into `Fbmcp.Api.Core` and `Fbmcp.Api`. | `Microsoft.CodeAnalysis.CSharp` |
 
-1. Kestrel accepts the request (body limit 32 MB); compressed bodies are decompressed.
-2. The endpoint's policy picks the auth scheme: agent token for agent and ingest paths, the fbmcp-a-checked token for `/api/v1`.
-3. The endpoint validates the input and calls one service in a DI scope.
-4. The service works in one database transaction, with row locks where two callers could race.
-5. Errors are RFC 7807 problem details.
+## HTTP Pipeline and Middleware Order
 
-## Background jobs
+`src/Fbmcp.Api/Program.cs` configures Kestrel with `MaxRequestBodySize = 32 MB` and `KeepAliveTimeout = 3 minutes` (to support 60-second agent long-polls, SSE streams, and compressed segment uploads).
 
-- **Lease expiry** returns expired work leases every `Work:ExpiryCheckSeconds`.
-- **Maintenance** refreshes statistics and applies retention at start and every `Retention:IntervalHours`.
-- **Automatic reports** makes the due reports every `AutoReports:IntervalSeconds` and asks fbmcp-assist for their AI summaries ([features/automatic-reports.md](features/automatic-reports.md)).
-- **Area prices** answer from the stored rows of a city's registered sales and rents, or from the adverts online now in a city without a register, with the areas of `Homes/Places` ([features/homes.md](features/homes.md)). No job runs for them.
-- **Homes** looks for new reads of agencies' listings every `Homes:IntervalSeconds` and finds the adverts of one home ([features/homes.md](features/homes.md)).
-- **License refresh** runs every `License:RefreshSeconds`.
-- **Dedupe** handles the ended runs of `dedupe` workflows every `Dedupe:IntervalSeconds` (5): in batches of `Dedupe:MaxRows` rows, it keeps each row once, moves replaced versions to `row_history` and rebuilds the runs' totals from the kept rows ([features/datasets.md](features/datasets.md#rows-read-again-dedupe)).
+When `Database:MigrateOnStartup` is `true`, EF Core runs `Database.MigrateAsync()` with an unlimited command timeout before accepting traffic.
 
-```mermaid
-sequenceDiagram
-  participant A as Agent
-  participant I as Ingest API
-  participant D as Dedupe job
-  participant P as PostgreSQL
-  A->>I: segments (every row)
-  I->>P: store rows, run pending again
-  A->>I: run result
-  I->>P: failed or cancelled: drop the run's data; else pending
-  loop every 5 s, one workflow at a time
-    D->>P: lock, read pending runs and their days
-    D->>P: drop repeats, move replaced versions to row_history
-    D->>P: rebuild totals, mark done
-  end
-```
+Middleware executes in this exact order:
 
-## Settings
+1. **Proxy headers (`ProxyHeaders.UseProxyHeaders`)** — Applies `X-Forwarded-For` and `X-Forwarded-Proto` (1 hop) only when `ForwardedHeaders:KnownProxies` is non-empty.
+2. **Exception handler (`UseExceptionHandler`)** — Returns RFC 7807 `ProblemDetails`.
+3. **Security event logger (`SecurityEvents.UseSecurityEvents`)** — Logs every `401`, `403`, and `429` response to the `Fbmcp.Security` category with method, path (without query string), user/agent ID, and client IP.
+4. **Status code pages (`UseStatusCodePages`)**.
+5. **Static portal files (optional)** — When `Portal:Path` is configured, serves built `daph` static files and maps SPA fallback to `index.html`.
+6. **CORS (`UseCors`)** — Policy `portal` applies only to `/api/v1` using `Cors:Origins` and exposes `ETag`, `Location`, and `Content-Disposition`. Agent and ingest routes never enable CORS.
+7. **Request decompression (`UseRequestDecompression`)**.
+8. **Authentication & Authorization (`UseAuthentication`, `UseAuthorization`)**:
+   - Portal callers authenticate via `AddFbmcpAuth` (`Fbmcp.Auth.Client`, validating JWTs through `fbmcp-a` for audience `fbmcp-c`) with policies `Viewer`, `Operator`, and `Admin`.
+   - Agents authenticate via `AgentTokenHandler` (`Bearer` or `X-Api-Key`) with policy `agent` (requires `agent_id` claim and `agent_disabled != true`).
+9. **Rate limiting (`UseRateLimiter`)** — Fixed-window per-user limiter on `/api/v1` (`RateLimit:ApiPerMinute`, default `600`, returns `429` with `Retry-After: 60`). Agent and ingest paths have no rate limit.
+10. **License and runtime integrity enforcement (`UseLicenseEnforcement`)** — Checks `RuntimeSeal.IsHealthy` (`503` on failure), `EntitlementPolicy.RequireTier(Standard)` (`402` on failure), and `RequiresLicense` endpoint metadata (`403` for agent/ingest needing `fbmcp-c`; `402` for `/api/v1` needing `fbmcp-c` and `daph`, or `fbmcp-c` alone in headless mode). Endpoints marked `AllowUnlicensed` (`/api/v1/licenses/*`) bypass license checks.
 
-Sections: `ConnectionStrings:Database`, `Database:MigrateOnStartup`, `Auth`, `Cors:Origins`, `Portal:Path`, `Agents`, `Work`, `Configs`, `Retention`, `RateLimit:ApiPerMinute`, `ForwardedHeaders:KnownProxies`, `Ingest:Writers`, `Sandbox`, `License` and `Dedupe`. When it runs as a Windows service, settings are read next to the program.
+Three OpenAPI documents are served at `/openapi/{documentName}.json` (requiring `Viewer`): `agent`, `ingest`, and `operator`. Health probes are mapped at `/health/live` (liveness) and `/health/ready` (checks `DatabaseHealthCheck` and `LicenseHealthCheck`).
 
-See [system.md](system.md) for the system around it and [deploy.md](deploy.md) for installing it.
+## Database Architecture (PostgreSQL 17)
+
+`FbmcpDbContext` maps all tables and columns to `snake_case`, enables the `pg_trgm` extension, and stores migrations history in `ef_migrations_history`.
+
+### Core Relational Tables
+
+- **Control plane & agents**: `workflows`, `workflow_revisions`, `agents`, `agent_credentials`, `work_items`, `source_cursors`
+- **Runs & summaries**: `runs`, `run_events`, `run_summaries`, `run_categories`, `run_measures`, `run_subject_dims`, `run_rule_summaries`, `ingest_requests`
+- **Audit & usage**: `audit_entries`, `audit_chains`, `portal_actions`, `usage_events`
+- **Licensing**: `licenses`, `license_state`
+- **Portal state**: `dashboards`, `dashboard_shares`, `workflow_groups`, `saved_filters`, `detection_settings`, `assistant_prompts`, `assistant_feedback`, `report_documents`, `report_schedules`
+- **Homes matching**: `home_listings`, `home_pairs`, `home_markets`
+- **Alerting, changes & hygiene**: `alert_instances`, `alert_transitions`, `alert_silences`, `notification_channels`, `notification_routes`, `notification_deliveries`, `change_events`, `hygiene_settings`, `workflow_retention_policies`
+- **Tracing & topology**: `trace_spans`, `topology_edges`
+
+### Segment Store, Partitioning, and Rollups
+
+Raw log and rule rows are stored in compressed binary segments rather than one SQL row per log line (`SegmentsSql` and `MonthPartitionsSql`):
+
+- `sources` — Deduplicated `(terminal, archive, inner_archive, file)` lookup table with `COLLATE "C"` byte comparison.
+- `row_segments` — Range-partitioned by `event_day` (`DATE`) into monthly partitions (`row_segments_pyyyyMM`) plus `row_segments_p19700101` for untimed rows. Each segment holds up to 1,000 rows (`SegmentFormat.MaxRows`), uncompressed metadata (`ts_min`, `ts_max`, `attrs`, `tags` GIN index, `open_attrs`), and zstd-compressed column payload (`data bytea` with `STORAGE EXTERNAL`). Row IDs are computed as `(seg_id << 10) + position`.
+- `row_rollup_1m`, `row_rollup_num_1m`, `rule_rollup_1m` — Append-only per-minute rollup tables for fast histograms, numeric time series, and rule duration charts without decompressing segments.
+- `row_keys` and `row_history` — Support deduplicated workflows (`DedupeSql`), tracking each key's active version and archiving superseded versions for as-of queries.
+
+### Append-Only Audit Triggers
+
+`InitialSql.AppendOnly` installs `fbmcpc_append_only()` triggers on `audit_entries` and `portal_actions`. `UPDATE` is always rejected; `DELETE` is rejected unless the PostgreSQL transaction sets `fbmcpc.retention = 'on'` (used exclusively by `RetentionService`).
+
+## Ingest Pipeline and Writer Pool
+
+`IngestService` handles all `/ingest/*` endpoints:
+
+- Binary segments (`/ingest/segments`, media type `application/vnd.fbmcp.segments`, magic `FBS1` / `FC2\0`) are validated and copied directly into `row_segments` via PostgreSQL `COPY` without decompressing the row payload.
+- JSON row batches (`/ingest/rows`) are parsed with `JsonElement` and encoded into segments before storage.
+- `SegmentCatalog` caches source keys and ensures monthly partitions exist before writing.
+- Concurrent `COPY` transactions are bounded by `SegmentCatalog.Writers` (`SemaphoreSlim`, default `Ingest:Writers = 4`) to prevent PostgreSQL write contention.
+- Request idempotency is enforced inside the transaction via `ingest_requests (run_id, kind, request)`.
+
+## Background Jobs
+
+`Program.cs` registers eight `BackgroundService` workers:
+
+| Job | Schedule / Config | Responsibility |
+| --- | --- | --- |
+| `LeaseExpiryJob` | `Work:ExpiryCheckSeconds` (default `10s`) | Requeues expired claimed `work_items` or marks them `abandoned` when `attempts >= max_attempts`. |
+| `MaintenanceJob` | `Retention:IntervalHours` (default `24h`) | Runs `ANALYZE` on segment tables (`PartitionService`) and enforces global and per-workflow retention (`RetentionService`). |
+| `DedupeJob` | `Dedupe:IntervalSeconds` (default `5s`) | Processes finished runs of dedupe workflows (`DedupeService`), moving replaced rows to `row_history` and recomputing totals. |
+| `HomesJob` | `Homes:IntervalSeconds` (default `60s`) | Matches cross-agency real-estate listings into homes (`HomeService`) using `fbmcp-ml` when configured. |
+| `AlertEvaluatorJob` | `Alerts:IntervalSeconds` (default `60s`, gated by `Alerts:Enabled`) | Evaluates monitoring workflows, rules, and agents; transitions alert states; dispatches notifications; manages auto-incidents. |
+| `LicenseRefreshJob` | `License:RefreshSeconds` | Loads and verifies `fbmcp-c` and `daph` licenses on startup (before serving requests) and refreshes periodically. |
+| `IntegrityHostedService` | Periodic background check | Continuously verifies runtime binary/key integrity (`RuntimeSeal`). |
+| `AutoReportJob` | `AutoReports:IntervalSeconds` (default `300s`) | Generates scheduled periodic report documents and requests AI summaries from `fbmcp-assist`. |
+
+## Startup Integrity and Post-Publish Hardening
+
+- At compile time, `Fbmcp.Api.Integrity.Generators` embeds masked Ed25519 public keys and the build epoch (`FbmcpBuildEpoch`).
+- At startup, `StartupIntegrityVerifier.VerifyOnStartup` checks the binary and optional portal files when `FbmcpIntegrityEnforce=true`.
+- Release builds run `scripts/harden.mjs` (which strips `.pdb` files, invokes `tools/IlHardenTool`, and signs `integrity.json` with an Ed25519 key) and verify output with `scripts/verify-dist.mjs`.
