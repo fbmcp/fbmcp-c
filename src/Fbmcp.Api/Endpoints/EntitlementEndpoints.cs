@@ -43,6 +43,7 @@ internal static class EntitlementEndpoints
                     extensions: new Dictionary<string, object?> { ["feature"] = ex.FeatureKey, ["tier"] = ex.ActiveTier.ToString() });
             }
         })
+        .WithName("getEntitlements")
         .RequireAuthorization(Policies.Operator)
         .ExcludeFromDescription();
     }

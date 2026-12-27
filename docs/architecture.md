@@ -84,7 +84,7 @@ Raw log and rule rows are stored in compressed binary segments rather than one S
 | `MaintenanceJob` | `Retention:IntervalHours` (default `24h`) | Runs `ANALYZE` on segment tables (`PartitionService`) and enforces global and per-workflow retention (`RetentionService`). |
 | `DedupeJob` | `Dedupe:IntervalSeconds` (default `5s`) | Processes finished runs of dedupe workflows (`DedupeService`), moving replaced rows to `row_history` and recomputing totals. |
 | `HomesJob` | `Homes:IntervalSeconds` (default `60s`) | Matches cross-agency real-estate listings into homes (`HomeService`) using `fbmcp-ml` when configured. |
-| `AlertEvaluatorJob` | `Alerts:IntervalSeconds` (default `60s`, gated by `Alerts:Enabled`) | Evaluates monitoring workflows, rules, and agents; transitions alert states; dispatches notifications; manages auto-incidents. |
+| `AlertEvaluatorJob` | `Alerts:IntervalSeconds` (default `60s`, gated by `Alerts:Enabled` and `Monitoring:Enabled`) | Evaluates monitoring workflows, rules, and agents; transitions alert states; dispatches notifications; manages auto-incidents. |
 | `LicenseRefreshJob` | `License:RefreshSeconds` | Loads and verifies `fbmcp-c` and `daph` licenses on startup (before serving requests) and refreshes periodically. |
 | `IntegrityHostedService` | Periodic background check | Continuously verifies runtime binary/key integrity (`RuntimeSeal`). |
 | `AutoReportJob` | `AutoReports:IntervalSeconds` (default `300s`) | Generates scheduled periodic report documents and requests AI summaries from `fbmcp-assist`. |

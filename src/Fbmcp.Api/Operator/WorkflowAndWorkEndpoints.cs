@@ -11,6 +11,7 @@ using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.Work;
 using Fbmcp.Api.Data;
+using Fbmcp.Api.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http.Features;
@@ -68,12 +69,14 @@ internal static class WorkflowAndWorkEndpoints
 
     /// <summary>The workflows, a page at a time; with <paramref name="preset"/> only those of that domain.</summary>
     private static async Task<Results<Ok<PageOf<WorkflowDto>>, ValidationProblem>> ListWorkflows(
-        [AsParameters] PageQuery q, [FromQuery] string? preset, ConfigService configs, Datasets datasets, CancellationToken ct)
+        [AsParameters] PageQuery q, [FromQuery] string? preset, ConfigService configs, Datasets datasets,
+        IOptions<AccessOptions> access, HttpContext http, CancellationToken ct)
     {
+        bool hideStaff = RouteAudiences.HidesStaff(access.Value, http.User);
         if (preset is null)
         {
             (IReadOnlyList<Workflow> items, int total) = await configs.ListAsync(q.P, q.Size, ct);
-            return TypedResults.Ok(new PageOf<WorkflowDto>(await DtosAsync(items, datasets, ct), q.P, q.Size, total));
+            return TypedResults.Ok(new PageOf<WorkflowDto>(await DtosAsync(items, datasets, hideStaff, ct), q.P, q.Size, total));
         }
         if (!Presets.IsKnown(preset))
         {
@@ -87,27 +90,29 @@ internal static class WorkflowAndWorkEndpoints
         Dictionary<string, JsonObject?> sets = await datasets.OfAsync([.. all.Select(w => w.Id)], ct);
         Workflow[] matching = [.. all.Where(w => Presets.Of(sets.GetValueOrDefault(w.Id), w.Id) == preset)];
         Workflow[] page = [.. matching.Skip((q.P - 1) * q.Size).Take(q.Size)];
-        return TypedResults.Ok(new PageOf<WorkflowDto>(await DtosAsync(page, datasets, ct), q.P, q.Size, matching.Length));
+        return TypedResults.Ok(new PageOf<WorkflowDto>(await DtosAsync(page, datasets, hideStaff, ct), q.P, q.Size, matching.Length));
     }
 
-    private static async Task<IReadOnlyList<WorkflowDto>> DtosAsync(IReadOnlyList<Workflow> items, Datasets datasets, CancellationToken ct)
+    private static async Task<IReadOnlyList<WorkflowDto>> DtosAsync(
+        IReadOnlyList<Workflow> items, Datasets datasets, bool hideStaff, CancellationToken ct)
     {
         string[] ids = [.. items.Select(w => w.Id)];
         Dictionary<string, JsonObject?> sets = await datasets.OfAsync(ids, ct);
         Dictionary<string, DedupedData> deduped = await datasets.DedupedAsync(ids, ct);
-        Dictionary<string, string?> sources = await datasets.SourceKindsAsync(ids, ct);
+        Dictionary<string, string?> sources = hideStaff ? [] : await datasets.SourceKindsAsync(ids, ct);
         return [.. items.Select(w => WorkflowDto.From(
             w, sets.GetValueOrDefault(w.Id), deduped.GetValueOrDefault(w.Id), sources.GetValueOrDefault(w.Id)))];
     }
 
-    private static async Task<Results<Ok<RevisionDto>, NotFound>> GetLatest(string workflowId, ConfigService configs, HttpContext http, CancellationToken ct)
+    private static async Task<Results<Ok<RevisionDto>, NotFound>> GetLatest(
+        string workflowId, ConfigService configs, IOptions<AccessOptions> access, HttpContext http, CancellationToken ct)
     {
         if (await configs.GetLatestAsync(workflowId, ct) is not { } d)
         {
             return TypedResults.NotFound();
         }
         http.Response.Headers.ETag = d.ETag;
-        return TypedResults.Ok(RevisionDto.From(d));
+        return TypedResults.Ok(access.Value.HidesStaff(http.User) ? RevisionDto.ForCustomer(d) : RevisionDto.From(d));
     }
 
     private static async Task<Ok<IReadOnlyList<RevisionDto>>> History(string workflowId, ConfigService configs, CancellationToken ct) =>
@@ -279,7 +284,8 @@ internal static class WorkflowAndWorkEndpoints
         }
     }
 
-    private static async Task<Ok<PageOf<WorkItemDto>>> ListWork([AsParameters] WorkQuery q, FbmcpDbContext db, CancellationToken ct)
+    private static async Task<Ok<PageOf<WorkItemDto>>> ListWork(
+        [AsParameters] WorkQuery q, ClaimsPrincipal p, IOptions<AccessOptions> access, FbmcpDbContext db, CancellationToken ct)
     {
         IQueryable<WorkItem> query = db.WorkItems.AsNoTracking();
         if (q.Status is not null) query = query.Where(w => w.Status == q.Status);
@@ -287,12 +293,14 @@ internal static class WorkflowAndWorkEndpoints
         if (q.AgentId is not null) query = query.Where(w => w.ClaimedBy == q.AgentId || w.TargetAgentId == q.AgentId);
         int total = await query.CountAsync(ct);
         List<WorkItem> items = await query.OrderByDescending(w => w.CreatedAt).Skip((q.P - 1) * q.Size).Take(q.Size).ToListAsync(ct);
-        return TypedResults.Ok(new PageOf<WorkItemDto>(items.Select(WorkItemDto.From).ToList(), q.P, q.Size, total));
+        bool hideStaff = access.Value.HidesStaff(p);
+        return TypedResults.Ok(new PageOf<WorkItemDto>(items.Select(w => WorkItemDto.From(w, hideStaff)).ToList(), q.P, q.Size, total));
     }
 
-    private static async Task<Results<Ok<WorkItemDto>, NotFound>> GetWork(string workId, FbmcpDbContext db, CancellationToken ct) =>
+    private static async Task<Results<Ok<WorkItemDto>, NotFound>> GetWork(
+        string workId, ClaimsPrincipal p, IOptions<AccessOptions> access, FbmcpDbContext db, CancellationToken ct) =>
         await db.WorkItems.AsNoTracking().FirstOrDefaultAsync(w => w.WorkId == workId, ct) is { } w
-            ? TypedResults.Ok(WorkItemDto.From(w)) : TypedResults.NotFound();
+            ? TypedResults.Ok(WorkItemDto.From(w, access.Value.HidesStaff(p))) : TypedResults.NotFound();
 
     private static async Task<Results<Ok<WorkItemDto>, NotFound, Conflict>> CancelWork(
         string workId, ClaimsPrincipal principal, WorkService work, PortalActionLog log, FbmcpDbContext db, CancellationToken ct)

@@ -10,10 +10,12 @@ using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Audit;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Data;
+using Fbmcp.Api.Hosting;
 using Fbmcp.Api.Licensing;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
@@ -50,13 +52,19 @@ internal static class AdminEndpoints
         a.RegisteredAt, a.LastSeenAt, a.CreatedAt,
         a.Licenses is null ? null : JsonNode.Parse(a.Licenses) as JsonObject);
 
-    private static async Task<Ok<IReadOnlyList<AgentDto>>> ListAgents(FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
+    private static async Task<Ok<IReadOnlyList<AgentDto>>> ListAgents(
+        ClaimsPrincipal p, IOptions<AccessOptions> access, FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
         TypedResults.Ok<IReadOnlyList<AgentDto>>((await db.Agents.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct))
-            .Select(a => ToDto(a, registry)).ToList());
+            .Select(a => Shown(ToDto(a, registry), access.Value.HidesStaff(p))).ToList());
 
-    private static async Task<Results<Ok<AgentDto>, NotFound>> GetAgent(string agentId, FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
+    /// <summary>With <paramref name="hideStaff"/>, without the machine it runs on.</summary>
+    private static AgentDto Shown(AgentDto a, bool hideStaff) =>
+        hideStaff ? a with { Host = null, FbmcpVersion = null, Native = null, Licenses = null } : a;
+
+    private static async Task<Results<Ok<AgentDto>, NotFound>> GetAgent(
+        string agentId, ClaimsPrincipal p, IOptions<AccessOptions> access, FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
         await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct) is { } a
-            ? TypedResults.Ok(ToDto(a, registry)) : TypedResults.NotFound();
+            ? TypedResults.Ok(Shown(ToDto(a, registry), access.Value.HidesStaff(p))) : TypedResults.NotFound();
 
     private static async Task<Results<Created<AgentDto>, ValidationProblem, Conflict>> CreateAgent(
         [FromBody] CreateAgentRequest body, ClaimsPrincipal p, AgentRegistry registry, PortalActionLog log, CancellationToken ct)

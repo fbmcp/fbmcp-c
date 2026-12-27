@@ -6,9 +6,12 @@ using System.Net.ServerSentEvents;
 using System.Runtime.CompilerServices;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Runs;
+using Fbmcp.Api.Core;
 using Fbmcp.Api.Data;
+using Fbmcp.Api.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
@@ -21,12 +24,15 @@ internal static class StreamEndpoints
 {
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
 
-    public static void Map(RouteGroupBuilder api)
+    public static void Map(RouteGroupBuilder api, bool monitoring)
     {
         RouteGroupBuilder g = api.MapGroup("/stream").WithTags("Live updates").RequireAuthorization(Policies.Viewer);
         g.MapGet("/runs/{runId}", RunStream).WithName("streamRunEvents");
         g.MapGet("/work", WorkStream).WithName("streamWork");
-        g.MapGet("/alerts", AlertStream).WithName("streamAlerts");
+        if (monitoring)
+        {
+            g.MapGet("/alerts", AlertStream).WithName("streamAlerts");
+        }
     }
 
     /// <summary>The run's events after Last-Event-ID (a seq). Ends after run.result.</summary>
@@ -61,15 +67,16 @@ internal static class StreamEndpoints
     }
 
     /// <summary>Work items as they change, after Last-Event-ID (an updated_at time, ISO 8601).</summary>
-    private static ServerSentEventsResult<WorkItemDto> WorkStream(HttpContext http, FbmcpDbContext db, TimeProvider time, CancellationToken ct)
+    private static ServerSentEventsResult<WorkItemDto> WorkStream(
+        HttpContext http, FbmcpDbContext db, IOptions<AccessOptions> access, TimeProvider time, CancellationToken ct)
     {
         DateTimeOffset since = DateTimeOffset.TryParse(http.Request.Headers["Last-Event-ID"], CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset t) ? t : time.GetUtcNow();
-        return TypedResults.ServerSentEvents(WorkChanges(since, db, time, ct));
+        return TypedResults.ServerSentEvents(WorkChanges(since, access.Value.HidesStaff(http.User), db, time, ct));
     }
 
     private static async IAsyncEnumerable<SseItem<WorkItemDto>> WorkChanges(
-        DateTimeOffset since, FbmcpDbContext db, TimeProvider time, [EnumeratorCancellation] CancellationToken ct)
+        DateTimeOffset since, bool hideStaff, FbmcpDbContext db, TimeProvider time, [EnumeratorCancellation] CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -78,7 +85,7 @@ internal static class StreamEndpoints
             foreach (WorkItem w in changed)
             {
                 since = w.UpdatedAt;
-                yield return new SseItem<WorkItemDto>(WorkItemDto.From(w), "work") { EventId = w.UpdatedAt.ToString("O", CultureInfo.InvariantCulture) };
+                yield return new SseItem<WorkItemDto>(WorkItemDto.From(w, hideStaff), "work") { EventId = w.UpdatedAt.ToString("O", CultureInfo.InvariantCulture) };
             }
             if (changed.Count == 0)
             {

@@ -3,6 +3,7 @@
 
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Api.Core;
 using Fbmcp.Auth;
 using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Measures;
@@ -11,9 +12,11 @@ using Fbmcp.Api.Core.Rules;
 using Fbmcp.Api.Core.Search;
 using Fbmcp.Api.Core.Settings;
 using Fbmcp.Api.Data;
+using Fbmcp.Api.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
@@ -135,9 +138,11 @@ internal static class DataEndpoints
         return TypedResults.Ok(new PageOf<RunDto>(items.Select(RunDto.From).ToList(), q.P, q.Size, total));
     }
 
-    private static async Task<Results<Ok<RunDetailDto>, NotFound>> GetRun(string runId, FbmcpDbContext db, CancellationToken ct) =>
+    private static async Task<Results<Ok<RunDetailDto>, NotFound>> GetRun(
+        string runId, FbmcpDbContext db, IOptions<AccessOptions> access, HttpContext http, CancellationToken ct) =>
         await db.Runs.AsNoTracking().FirstOrDefaultAsync(r => r.RunId == runId, ct) is { } r
-            ? TypedResults.Ok(new RunDetailDto(RunDto.From(r), r.Result is null ? null : JsonNode.Parse(r.Result) as JsonObject))
+            // The result names the files that were read and the agent's errors.
+            ? TypedResults.Ok(new RunDetailDto(RunDto.From(r), r.Result is null || RouteAudiences.HidesStaff(access.Value, http.User) ? null : JsonNode.Parse(r.Result) as JsonObject))
             : TypedResults.NotFound();
 
     private static async Task<Ok<IReadOnlyList<RunEventDto>>> RunEvents(

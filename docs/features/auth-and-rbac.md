@@ -56,3 +56,5 @@ Implemented in `src/Fbmcp.Api/Hosting/SecurityEvents.cs`:
 - Policy `portal` applies only to `/api/v1/*` using `Cors:Origins`.
 - Allows any header and method, and exposes `ETag`, `Location`, and `Content-Disposition`.
 - Agent and ingest endpoints never enable CORS.
+
+With `Access:SeparateUsers=true` the calls about other users and about the installation need the `operator` role ([separate-users.md](./separate-users.md)).

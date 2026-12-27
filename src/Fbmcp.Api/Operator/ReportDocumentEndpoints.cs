@@ -8,10 +8,12 @@ using Fbmcp.Api.Core.Alerts;
 using Fbmcp.Api.Core.Dashboards;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.ReportDocuments;
+using Fbmcp.Api.Core;
 using Fbmcp.Api.Data;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
@@ -50,10 +52,11 @@ internal static class ReportDocumentEndpoints
     }
 
     private static async Task<Results<Created<ReportDocumentDto>, ValidationProblem, Conflict>> Create(
-        [FromBody] SaveReportDocumentRequest body, ClaimsPrincipal p, ReportDocumentService reports, HttpContext http, CancellationToken ct)
+        [FromBody] SaveReportDocumentRequest body, ClaimsPrincipal p, ReportDocumentService reports, IOptions<AccessOptions> access, HttpContext http, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         ReportContent content = ReportDocumentService.Check(body.ToInput(), errors);
+        DashboardService.CheckVisibility(content.Visibility, access.Value, errors);
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
         PortalUser user = PortalUserClaims.Of(p);
         (SaveOutcome outcome, ReportDocumentModel? doc) = await reports.CreateAsync(user.Id, user.Name, content, ct);
@@ -65,10 +68,11 @@ internal static class ReportDocumentEndpoints
     /// <summary>Replaces the whole report. Owner only (403 for a report shared with everyone). With If-Match, only when unchanged (else 412).</summary>
     private static async Task<Results<Ok<ReportDocumentDto>, ValidationProblem, NotFound, StatusCodeHttpResult>> Update(
         Guid reportId, [FromBody] SaveReportDocumentRequest body, [FromHeader(Name = "If-Match")] string? ifMatch,
-        ClaimsPrincipal p, ReportDocumentService reports, HttpContext http, CancellationToken ct)
+        ClaimsPrincipal p, ReportDocumentService reports, IOptions<AccessOptions> access, HttpContext http, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         ReportContent content = ReportDocumentService.Check(body.ToInput(), errors);
+        DashboardService.CheckVisibility(content.Visibility, access.Value, errors);
         if (errors.Count > 0) return TypedResults.ValidationProblem(errors);
         PortalUser user = PortalUserClaims.Of(p);
         (SaveOutcome outcome, ReportDocumentModel? doc) = await reports.UpdateAsync(reportId, user.Id, user.Name, ifMatch, content, ct);

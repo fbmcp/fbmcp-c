@@ -9,10 +9,13 @@ using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Agents;
 using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Core.Portal;
+using Fbmcp.Api.Core;
 using Fbmcp.Api.Data;
+using Fbmcp.Api.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Licensing;
 
@@ -47,9 +50,10 @@ internal static class LicenseEndpoints
         g.MapPut("/{product}", Put).WithName("putLicense").RequireAuthorization(Policies.Admin);
     }
 
-    private static async Task<Ok<LicensesDto>> List(LicenseService licenses, FbmcpDbContext db, AgentRegistry registry, CancellationToken ct)
+    private static async Task<Ok<LicensesDto>> List(
+        ClaimsPrincipal p, IOptions<AccessOptions> access, LicenseService licenses, FbmcpDbContext db, AgentRegistry registry, CancellationToken ct)
     {
-        List<Agent> agents = await db.Agents.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct);
+        List<Agent> agents = access.Value.HidesStaff(p) ? [] : await db.Agents.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct);
         return TypedResults.Ok(new LicensesDto(
             ProductLicenseDto.From(licenses.Current(LicenseProducts.FbmcpC)),
             ProductLicenseDto.From(licenses.Current(LicenseProducts.Daph)),

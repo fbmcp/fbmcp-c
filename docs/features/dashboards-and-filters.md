@@ -31,3 +31,5 @@ Implemented in `src/Fbmcp.Api.Core/SavedFilters/SavedFilterService.cs` and `src/
 | --- | --- | --- | --- |
 | `GET` | `/api/v1/saved-filters` | `Viewer` | Returns the signed-in user's saved filters and `ETag`. |
 | `PUT` | `/api/v1/saved-filters` | `Viewer` | Replaces the signed-in user's saved filters (`412` on `If-Match` mismatch). |
+
+With `Access:SeparateUsers=true` there is no sharing: only the owner finds a dashboard ([separate-users.md](./separate-users.md)).

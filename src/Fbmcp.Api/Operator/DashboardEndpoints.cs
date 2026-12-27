@@ -4,12 +4,14 @@
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Dashboards;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Auth;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
@@ -96,12 +98,13 @@ internal static class DashboardEndpoints
     }
 
     private static async Task<Results<Created<DashboardDto>, ValidationProblem, Conflict>> Create(
-        [FromBody] SaveDashboardRequest body, ClaimsPrincipal p, DashboardService dashboards, HttpContext http, CancellationToken ct)
+        [FromBody] SaveDashboardRequest body, ClaimsPrincipal p, DashboardService dashboards, IOptions<AccessOptions> access, HttpContext http, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         (string title, List<DashboardTile> tiles) = DashboardService.Check(body.Title, body.Tiles, errors);
         DashboardFilters? filters = DashboardService.CheckFilters(body.Filters, errors);
         string? folder = DashboardService.CheckFolder(body.Folder, errors);
+        DashboardService.CheckVisibility(body.Visibility, access.Value, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);
@@ -123,12 +126,13 @@ internal static class DashboardEndpoints
     /// </summary>
     private static async Task<Results<Ok<DashboardDto>, ValidationProblem, NotFound, StatusCodeHttpResult>> Update(
         Guid dashboardId, [FromBody] SaveDashboardRequest body, [FromHeader(Name = "If-Match")] string? ifMatch,
-        ClaimsPrincipal p, DashboardService dashboards, HttpContext http, CancellationToken ct)
+        ClaimsPrincipal p, DashboardService dashboards, IOptions<AccessOptions> access, HttpContext http, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         (string title, List<DashboardTile> tiles) = DashboardService.Check(body.Title, body.Tiles, errors);
         DashboardFilters? filters = DashboardService.CheckFilters(body.Filters, errors);
         string? folder = DashboardService.CheckFolder(body.Folder, errors);
+        DashboardService.CheckVisibility(body.Visibility, access.Value, errors);
         if (errors.Count > 0)
         {
             return TypedResults.ValidationProblem(errors);

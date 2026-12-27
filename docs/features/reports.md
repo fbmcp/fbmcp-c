@@ -44,3 +44,5 @@ Implemented in `src/Fbmcp.Api.Core/AutoReports/` (`AutoReportService`, `AutoRepo
 
 - `AutoReports:Enabled` (default `true`), `IntervalSeconds` (default `300`), `GraceHours` (default `12`), `MaxWaitHours` (default `6`), `Keep` (default `52`, `0` keeps all).
 - `Assist:BaseUrl`, `Assist:Secret`, `Assist:TimeoutSeconds` (default `180`).
+
+With `Access:SeparateUsers=true` only the owner finds a report document; automatic reports stay readable by every user ([separate-users.md](./separate-users.md)).

@@ -6,8 +6,11 @@ using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Assistant;
 using Fbmcp.Api.Core.Portal;
+using Fbmcp.Api.Core;
+using Fbmcp.Api.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
@@ -29,15 +32,20 @@ internal static class AssistantEndpoints
     }
 
     /// <summary>Every vertical's instructions and starter questions, in a fixed order. A vertical never saved has version 0.</summary>
-    private static async Task<Ok<IReadOnlyList<AssistantPromptDto>>> List(AssistantPromptService prompts, CancellationToken ct) =>
-        TypedResults.Ok<IReadOnlyList<AssistantPromptDto>>([.. (await prompts.ListAsync(ct)).Select(AssistantPromptDto.From)]);
+    private static async Task<Ok<IReadOnlyList<AssistantPromptDto>>> List(
+        ClaimsPrincipal p, IOptions<AccessOptions> access, AssistantPromptService prompts, CancellationToken ct) =>
+        TypedResults.Ok<IReadOnlyList<AssistantPromptDto>>([.. (await prompts.ListAsync(ct)).Select(d => Shown(d, access.Value.HidesStaff(p)))]);
 
-    private static async Task<Results<Ok<AssistantPromptDto>, NotFound>> Get(string preset, AssistantPromptService prompts, HttpContext http, CancellationToken ct)
+    private static AssistantPromptDto Shown(AssistantPromptDocument d, bool hideStaff) =>
+        hideStaff ? AssistantPromptDto.From(d) with { UpdatedBy = "" } : AssistantPromptDto.From(d);
+
+    private static async Task<Results<Ok<AssistantPromptDto>, NotFound>> Get(
+        string preset, IOptions<AccessOptions> access, AssistantPromptService prompts, HttpContext http, CancellationToken ct)
     {
         if (!AssistantPresets.IsKnown(preset)) return TypedResults.NotFound();
         AssistantPromptDocument doc = await prompts.GetAsync(preset, ct);
         http.Response.Headers.ETag = doc.ETag;
-        return TypedResults.Ok(AssistantPromptDto.From(doc));
+        return TypedResults.Ok(Shown(doc, access.Value.HidesStaff(http.User)));
     }
 
     /// <summary>

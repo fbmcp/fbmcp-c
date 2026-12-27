@@ -220,10 +220,28 @@ public sealed class AlertsOptions
     public string KeysDir { get; set; } = "";
 }
 
-/// <summary>Settings for running monitoring headlessly (without daph).</summary>
+/// <summary>Who may see what in an installation (docs/features/separate-users.md).</summary>
+public sealed class AccessOptions
+{
+    public const string Section = "Access";
+
+    /// <summary>
+    /// True where the signed-in users are strangers to each other: dashboards and reports belong to their owner only, and
+    /// calls about other users or the installation itself are for operators and admins.
+    /// </summary>
+    public bool SeparateUsers { get; set; }
+}
+
+/// <summary>The monitoring parts of fbmcp-c: whether they exist here, and running them headlessly (without daph).</summary>
 public sealed class MonitoringOptions
 {
     public const string Section = "Monitoring";
+
+    /// <summary>
+    /// False: alerts, silences, notifications, change events, monitoring status, traces and the service map have no
+    /// addresses, and alerts are not evaluated.
+    /// </summary>
+    public bool Enabled { get; set; } = true;
 
     /// <summary>
     /// When true (and Portal:Path is not set), operator API calls and automatic reports require fbmcp-c's license

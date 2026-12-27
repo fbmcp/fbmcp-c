@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Core.Dashboards;
 
@@ -96,7 +97,7 @@ internal sealed record DashboardShareEntry(string UserId, string Access, string?
 /// Users' dashboards (docs/features/dashboards.md). A user reads their own, those shared with them by name, and those
 /// shared with everyone. Named users may be given edit access; only the owner shares, stops sharing or deletes.
 /// </summary>
-internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider time)
+internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider time, IOptions<AccessOptions> accessOptions)
 {
     public const int MaxDashboards = 50;
     public const int MaxShares = 50;
@@ -193,11 +194,28 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
 
     private const string Everyone = "everyone";
 
+    private bool SeparateUsers => accessOptions.Value.SeparateUsers;
+
+    /// <summary>
+    /// The dashboards a user may read. Every read goes through this. With separate users only their own: what was shared
+    /// before stays hidden too.
+    /// </summary>
+    private IQueryable<Dashboard> Readable(string userId) => SeparateUsers
+        ? db.Dashboards.Where(d => d.OwnerId == userId)
+        : db.Dashboards.Where(d => d.OwnerId == userId || d.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == d.Id && s.UserId == userId));
+
+    /// <summary>With separate users nothing can be shared with everyone.</summary>
+    public static void CheckVisibility(DashboardVisibility? visibility, AccessOptions access, Dictionary<string, string[]> errors)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(errors);
+        if (access.SeparateUsers && visibility == DashboardVisibility.Everyone) errors["visibility"] = ["private: nothing is shared between users here"];
+    }
+
     /// <summary>The user's own dashboards (oldest first), then those others share with them or everyone (oldest first).</summary>
     public async Task<IReadOnlyList<DashboardDocument>> ListAsync(string userId, CancellationToken ct)
     {
-        List<Dashboard> rows = await db.Dashboards.AsNoTracking()
-            .Where(d => d.OwnerId == userId || d.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == d.Id && s.UserId == userId))
+        List<Dashboard> rows = await Readable(userId).AsNoTracking()
             .OrderBy(d => d.OwnerId != userId).ThenBy(d => d.CreatedAt)
             .ToListAsync(ct);
         return await WithAccessAsync(rows, userId, ct);
@@ -205,8 +223,7 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
 
     /// <summary>One of the user's own dashboards, or one shared with them or with everyone; null otherwise.</summary>
     public async Task<DashboardDocument?> GetAsync(Guid id, string userId, CancellationToken ct) =>
-        await db.Dashboards.AsNoTracking().FirstOrDefaultAsync(d => d.Id == id
-            && (d.OwnerId == userId || d.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == d.Id && s.UserId == userId)), ct) is { } d
+        await Readable(userId).AsNoTracking().FirstOrDefaultAsync(d => d.Id == id, ct) is { } d
             ? (await WithAccessAsync([d], userId, ct))[0]
             : null;
 
@@ -249,8 +266,7 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
         DashboardExtras extras, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(extras);
-        if (await db.Dashboards.FirstOrDefaultAsync(x => x.Id == id
-                && (x.OwnerId == userId || x.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == x.Id && s.UserId == userId)), ct) is not { } d)
+        if (await Readable(userId).FirstOrDefaultAsync(x => x.Id == id, ct) is not { } d)
         {
             return (SaveOutcome.NotFound, null);
         }
@@ -292,10 +308,7 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
         {
             return SaveOutcome.Saved;
         }
-        return await db.Dashboards.AnyAsync(d => d.Id == id
-            && (d.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == d.Id && s.UserId == ownerId)), ct)
-            ? SaveOutcome.Forbidden
-            : SaveOutcome.NotFound;
+        return await Readable(ownerId).AnyAsync(d => d.Id == id, ct) ? SaveOutcome.Forbidden : SaveOutcome.NotFound;
     }
 
     /// <summary>The users a dashboard is shared with, by name. Only the owner sees them: anyone else who can read it gets Forbidden.</summary>
@@ -306,7 +319,7 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
         {
             return (gate, []);
         }
-        return (SaveOutcome.Saved, await ReadSharesAsync(id, ct));
+        return (SaveOutcome.Saved, SeparateUsers ? [] : await ReadSharesAsync(id, ct));
     }
 
     /// <summary>
@@ -322,6 +335,10 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
         if (gate != SaveOutcome.Saved)
         {
             return (gate, [], null);
+        }
+        if (SeparateUsers && shares.Count > 0)
+        {
+            return (SaveOutcome.Invalid, [], "nothing is shared between users here");
         }
         if (shares.Count > MaxShares)
         {
@@ -370,8 +387,7 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
     /// <summary>Saved when <paramref name="userId"/> owns the dashboard; Forbidden when they can only read it; else NotFound.</summary>
     private async Task<(SaveOutcome, Dashboard?)> OwnerGateAsync(Guid id, string userId, CancellationToken ct)
     {
-        if (await db.Dashboards.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id
-                && (x.OwnerId == userId || x.Visibility == Everyone || db.DashboardShares.Any(s => s.DashboardId == x.Id && s.UserId == userId)), ct) is not { } d)
+        if (await Readable(userId).AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) is not { } d)
         {
             return (SaveOutcome.NotFound, null);
         }
@@ -410,10 +426,12 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
             counts.GetValueOrDefault(r.Id)))];
     }
 
-    private static DashboardDocument From(Dashboard d, string access, int sharedWith) => new(
+    /// <summary>With separate users, a dashboard shared before reads as private, which it now is.</summary>
+    private DashboardDocument From(Dashboard d, string access, int sharedWith) => new(
         d.Id, d.Title, JsonSerializer.Deserialize<List<DashboardTile>>(d.Tiles, Json) ?? [], d.Version, d.CreatedAt, d.UpdatedAt,
         d.Filters is null ? null : JsonSerializer.Deserialize<DashboardFilters>(d.Filters, Json),
-        d.OwnerId, d.OwnerName, d.Visibility == Everyone ? DashboardVisibility.Everyone : DashboardVisibility.Private, access, sharedWith, d.Folder);
+        d.OwnerId, d.OwnerName, d.Visibility == Everyone && !SeparateUsers ? DashboardVisibility.Everyone : DashboardVisibility.Private,
+        access, SeparateUsers ? 0 : sharedWith, d.Folder);
 
     private static string Name(DashboardVisibility v) => v == DashboardVisibility.Everyone ? Everyone : "private";
 

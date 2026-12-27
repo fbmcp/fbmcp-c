@@ -7,8 +7,11 @@ using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.AutoReports;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.ReportDocuments;
+using Fbmcp.Api.Core;
+using Fbmcp.Api.Hosting;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
@@ -26,8 +29,13 @@ internal static class ReportScheduleEndpoints
         g.MapPost("/produce", Produce).WithName("produceReport").RequireAuthorization(Policies.Operator);
     }
 
-    private static async Task<Ok<IReadOnlyList<ReportScheduleDto>>> List(AutoReportService reports, CancellationToken ct) =>
-        TypedResults.Ok<IReadOnlyList<ReportScheduleDto>>([.. (await reports.SchedulesAsync(ct)).Select(ReportScheduleDto.Of)]);
+    private static async Task<Ok<IReadOnlyList<ReportScheduleDto>>> List(
+        ClaimsPrincipal p, IOptions<AccessOptions> access, AutoReportService reports, CancellationToken ct)
+    {
+        IEnumerable<ReportScheduleDto> schedules = (await reports.SchedulesAsync(ct)).Select(ReportScheduleDto.Of);
+        if (access.Value.HidesStaff(p)) schedules = schedules.Select(s => s with { UpdatedBy = "" });
+        return TypedResults.Ok<IReadOnlyList<ReportScheduleDto>>([.. schedules]);
+    }
 
     private static async Task<Results<Ok<ReportScheduleDto>, ValidationProblem, NotFound>> Save(
         [FromBody] SaveReportScheduleRequest body, ClaimsPrincipal p, AutoReportService reports, PortalActionLog log, CancellationToken ct)

@@ -8,6 +8,7 @@ using Fbmcp.Api.Core.Assistant;
 using Fbmcp.Api.Core.Dashboards;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Core.ReportDocuments;
 
@@ -96,7 +97,7 @@ internal sealed record ReportInput(
 /// Users' reports (docs/features/report-documents.md). Like dashboards, a report is its owner's; "everyone" lets every
 /// signed-in user read it. Export to DOCX and PDF happens in the portal; fbmcp-c only stores the blocks.
 /// </summary>
-internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvider time)
+internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvider time, IOptions<AccessOptions> accessOptions)
 {
     public const int MaxReports = 100;
     public const int MaxBlocks = 200;
@@ -222,16 +223,25 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
         }
     }
 
-    /// <summary>The user's own reports (newest change first), then those shared with everyone.</summary>
+    private bool SeparateUsers => accessOptions.Value.SeparateUsers;
+
+    /// <summary>
+    /// The reports a user may read. Every read goes through this. With separate users: their own, and the automatic ones,
+    /// which are about the installation's data and belong to nobody.
+    /// </summary>
+    private IQueryable<ReportDocument> Readable(string userId) => SeparateUsers
+        ? db.ReportDocuments.Where(r => r.OwnerId == userId || (r.Cadence != null && r.Visibility == Everyone))
+        : db.ReportDocuments.Where(r => r.OwnerId == userId || r.Visibility == Everyone);
+
+    /// <summary>The report as its reader sees it: with separate users, one shared before reads as private, which it now is.</summary>
+    private ReportDocumentModel Read(ReportDocument r) => SeparateUsers && r.Cadence is null
+        ? From(r) with { Visibility = DashboardVisibility.Private }
+        : From(r);
+
+    /// <summary>The user's own reports (newest change first), then those they may read.</summary>
     public async Task<IReadOnlyList<ReportListItem>> ListAsync(string userId, CancellationToken ct)
     {
-        // The blocks hold every chart's numbers: the list counts them in the database and leaves them there.
-        Dictionary<Guid, int> blocks = (await db.Database.SqlQuery<BlockCount>($"""
-            SELECT id AS "Id", jsonb_array_length(blocks) AS "Blocks" FROM report_documents
-            WHERE owner_id = {userId} OR visibility = {Everyone}
-            """).ToListAsync(ct)).ToDictionary(b => b.Id, b => b.Blocks);
-        var rows = await db.ReportDocuments.AsNoTracking()
-            .Where(r => r.OwnerId == userId || r.Visibility == Everyone)
+        var rows = await Readable(userId).AsNoTracking()
             .OrderBy(r => r.OwnerId != userId).ThenByDescending(r => r.UpdatedAt)
             .Select(r => new
             {
@@ -239,7 +249,13 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
                 r.Workspace, r.Cadence, r.ProducedAt, r.NoData, r.NewerData, r.AiState, r.AiNote,
             })
             .ToListAsync(ct);
-        return [.. rows.Select(r => new ReportListItem(r.Id, r.Title, r.Preset, r.From, r.To, r.Status, VisibilityOf(r.Visibility),
+        // The blocks hold every chart's numbers: the list counts them in the database and leaves them there.
+        Guid[] ids = [.. rows.Select(r => r.Id)];
+        Dictionary<Guid, int> blocks = (await db.Database.SqlQuery<BlockCount>($"""
+            SELECT id AS "Id", jsonb_array_length(blocks) AS "Blocks" FROM report_documents WHERE id = ANY({ids})
+            """).ToListAsync(ct)).ToDictionary(b => b.Id, b => b.Blocks);
+        return [.. rows.Select(r => new ReportListItem(r.Id, r.Title, r.Preset, r.From, r.To, r.Status,
+            SeparateUsers && r.Cadence is null ? DashboardVisibility.Private : VisibilityOf(r.Visibility),
             r.OwnerId, r.OwnerName, blocks.GetValueOrDefault(r.Id), r.UpdatedAt,
             AutomaticOf(r.Workspace, r.Cadence, r.ProducedAt, r.NoData, r.NewerData, r.AiState, r.AiNote)))];
     }
@@ -252,8 +268,7 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
         cadence is null ? null : new AutomaticReport(workspace ?? "", cadence, at ?? default, noData, newer, ai ?? ReportAiStates.Never, note);
 
     public async Task<ReportDocumentModel?> GetAsync(Guid id, string userId, CancellationToken ct) =>
-        await db.ReportDocuments.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id && (r.OwnerId == userId || r.Visibility == Everyone), ct) is { } r
-            ? From(r) : null;
+        await Readable(userId).AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct) is { } r ? Read(r) : null;
 
     public async Task<(SaveOutcome Outcome, ReportDocumentModel? Report)> CreateAsync(
         string ownerId, string ownerName, ReportContent c, CancellationToken ct)
@@ -273,7 +288,7 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
         Guid id, string userId, string userName, string? ifMatch, ReportContent c, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(c);
-        if (await db.ReportDocuments.FirstOrDefaultAsync(r => r.Id == id && (r.OwnerId == userId || r.Visibility == Everyone), ct) is not { } r)
+        if (await Readable(userId).FirstOrDefaultAsync(r => r.Id == id, ct) is not { } r)
         {
             return (SaveOutcome.NotFound, null);
         }
@@ -295,7 +310,7 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
     public async Task<SaveOutcome> DeleteAsync(Guid id, string userId, bool isOperator, CancellationToken ct)
     {
         if (await db.ReportDocuments.Where(r => r.Id == id && (r.OwnerId == userId || (isOperator && r.Cadence != null))).ExecuteDeleteAsync(ct) > 0) return SaveOutcome.Saved;
-        return await db.ReportDocuments.AnyAsync(r => r.Id == id && r.Visibility == Everyone, ct) ? SaveOutcome.Forbidden : SaveOutcome.NotFound;
+        return await Readable(userId).AnyAsync(r => r.Id == id, ct) ? SaveOutcome.Forbidden : SaveOutcome.NotFound;
     }
 
     internal static void Apply(ReportDocument r, string ownerName, ReportContent c, DateTimeOffset now)

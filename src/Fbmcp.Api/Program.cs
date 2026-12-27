@@ -77,6 +77,8 @@ s.AddSingleton(sp => new PortalIngestService(
     sp.GetRequiredService<TimeProvider>(),
     builder.Environment.ContentRootPath));
 
+s.Configure<AccessOptions>(builder.Configuration.GetSection(AccessOptions.Section));
+
 string connection = builder.Configuration.GetConnectionString("Database")
     ?? throw new InvalidOperationException("ConnectionStrings:Database is not set.");
 s.AddDbContext<FbmcpDbContext>(o => o.UseFbmcp(connection));
@@ -155,7 +157,11 @@ s.AddHttpClient<Fbmcp.Api.Core.Alerts.AutoIncidentClient>(c => c.Timeout = TimeS
 s.AddScoped<Fbmcp.Api.Core.Alerts.AlertService>();
 s.AddScoped<Fbmcp.Api.Core.Alerts.AlertEvaluator>();
 s.AddScoped<Fbmcp.Api.Core.Alerts.MonitoringStatusService>();
-s.AddHostedService<AlertEvaluatorJob>();
+bool monitoring = builder.Configuration.GetValue("Monitoring:Enabled", true);
+if (monitoring)
+{
+    s.AddHostedService<AlertEvaluatorJob>();
+}
 s.AddScoped<Fbmcp.Api.Core.Hygiene.HygieneService>();
 s.AddScoped<LogPatternService>();
 s.AddScoped<Fbmcp.Api.Core.Traces.TraceService>();
@@ -248,10 +254,14 @@ RouteGroupBuilder api = app.MapGroup("/api/v1").WithGroupName(OpenApiSetup.Opera
     .WithMetadata(new Microsoft.AspNetCore.Mvc.ProducesResponseTypeAttribute(typeof(Microsoft.AspNetCore.Mvc.ProblemDetails), StatusCodes.Status402PaymentRequired, "application/problem+json"))
     .WithMetadata(new RequiresLicense(StatusCodes.Status402PaymentRequired, operatorLicenseProducts))
     .RequireRateLimiting(ApiRateLimit.Policy);
+if (app.Configuration.GetValue("Access:SeparateUsers", false))
+{
+    RouteAudiences.KeepStaffCalls(api);
+}
 WorkflowAndWorkEndpoints.Map(api);
 DataEndpoints.Map(api);
 AdminEndpoints.Map(api);
-StreamEndpoints.Map(api);
+StreamEndpoints.Map(api, monitoring);
 LicenseEndpoints.Map(api);
 DashboardEndpoints.Map(api);
 WorkflowGroupEndpoints.Map(api);
@@ -265,11 +275,14 @@ SandboxEndpoints.Map(api);
 EntitlementEndpoints.Map(api);
 MlEndpoints.Map(api);
 HomeEndpoints.Map(api);
-AlertEndpoints.Map(api);
-MonitoringStatusEndpoints.Map(api);
-ChangeEventEndpoints.Map(api);
 HygieneEndpoints.Map(api);
-TraceAndTopologyEndpoints.Map(api);
+if (monitoring)
+{
+    AlertEndpoints.Map(api);
+    MonitoringStatusEndpoints.Map(api);
+    ChangeEventEndpoints.Map(api);
+    TraceAndTopologyEndpoints.Map(api);
+}
 
 if (portalFiles is not null)
 {

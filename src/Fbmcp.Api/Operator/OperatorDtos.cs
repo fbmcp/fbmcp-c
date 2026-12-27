@@ -38,8 +38,20 @@ internal sealed record RevisionDto(
     string WorkflowId, long Revision, string ETag, JsonObject Config, string? Hash, string Source, string? AgentId,
     string UpdatedBy, DateTimeOffset UpdatedAt, IReadOnlyList<string> Warnings)
 {
+    /// <summary>The config's parts that say what the data is. The rest says where it comes from and how it is read.</summary>
+    private static readonly string[] AboutTheData = ["description", "categories", "summary", "dataset"];
+
     public static RevisionDto From(ConfigDocument d) =>
         new(d.WorkflowId, d.Revision, d.ETag, d.Config, d.Hash, d.Source, d.AgentId, d.UpdatedBy, d.UpdatedAt, d.Warnings);
+
+    /// <summary>For a customer: what the data is, without who changed it and where it comes from.</summary>
+    public static RevisionDto ForCustomer(ConfigDocument d) => From(d) with
+    {
+        Config = new JsonObject(AboutTheData.Where(d.Config.ContainsKey).Select(k => KeyValuePair.Create(k, d.Config[k]?.DeepClone()))),
+        AgentId = null,
+        UpdatedBy = "",
+        Warnings = [],
+    };
 }
 
 internal sealed record StoreConfigRequest(JsonObject? Config);
@@ -79,6 +91,10 @@ internal sealed record WorkItemDto(
     DateTimeOffset? LeaseExpiresAt, bool CancelRequested, int Attempts, int MaxAttempts, string? RunId, string? ResultStatus,
     DateTimeOffset CreatedAt, DateTimeOffset? ClaimedAt, DateTimeOffset? FinishedAt, DateTimeOffset UpdatedAt)
 {
+    /// <summary>With <paramref name="hideStaff"/>, without who asked for it and the files it read.</summary>
+    public static WorkItemDto From(WorkItem w, bool hideStaff) =>
+        hideStaff ? From(w) with { RequestedBy = "", Archives = [], SetNames = [] } : From(w);
+
     public static WorkItemDto From(WorkItem w) => new(
         w.WorkId, w.WorkflowId, w.Revision, w.Archives, w.Sets.Select(s => s.Split('=', 2)[0]).ToList(), w.TargetAgentId,
         w.RequestedBy, w.RequestId, w.Status, w.OfferedTo, w.ClaimedBy, w.LeaseExpiresAt, w.CancelRequested, w.Attempts,
