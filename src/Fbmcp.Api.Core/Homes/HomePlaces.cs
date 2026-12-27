@@ -22,7 +22,7 @@ internal sealed record HomeCity(string Id, string Name, string Currency, string 
 /// <summary>A part of a city as the agencies name it, and the box it lies in: south, west, north, east.</summary>
 internal sealed record HomeCityPart(IReadOnlyList<string> Names, double[] Box);
 
-/// <summary>The areas of the cities, one file per city in <c>Homes/Places</c> (docs/features/homes.md).</summary>
+/// <summary>The areas of the cities, one file per city in <c>Homes/Places</c>.</summary>
 internal static class HomePlaces
 {
     private const string Prefix = "places:";

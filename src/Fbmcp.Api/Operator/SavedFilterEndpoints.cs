@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>Each user's saved filters for the portal's top filter bar (docs/features/saved-filters.md).</summary>
+/// <summary>Each user's saved filters for the portal's top filter bar.</summary>
 internal static class SavedFilterEndpoints
 {
     public static void Map(RouteGroupBuilder api)

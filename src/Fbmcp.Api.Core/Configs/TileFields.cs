@@ -9,7 +9,7 @@ namespace Fbmcp.Api.Core.Configs;
 /// <summary>
 /// Checks a measures tile's fields against the datasets it reads: the measure must be a measure field of the tile's
 /// workflow, and the dimension a dimension field of it (or of <c>dimensionWorkflow</c>). A tile that fails would draw
-/// "no rows", so the check says which workflow has the field instead (docs/features/dashboards.md). Personal fields are
+/// "no rows", so the check says which workflow has the field instead. Personal fields are
 /// never charted.
 /// </summary>
 internal static class TileFields

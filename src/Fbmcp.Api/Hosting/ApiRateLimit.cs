@@ -12,7 +12,7 @@ namespace Fbmcp.Api.Hosting;
 /// <summary>
 /// Every signed-in portal user may send at most <c>RateLimit:ApiPerMinute</c> requests a minute to <c>/api/v1</c>
 /// (default 600), so one user or one stolen token cannot flood the database. Over that: 429 with Retry-After.
-/// The agent and ingest APIs have no limit: an agent's batches must never be dropped (docs/features/auth.md).
+/// The agent and ingest APIs have no limit: an agent's batches must never be dropped.
 /// </summary>
 internal static class ApiRateLimit
 {

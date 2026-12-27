@@ -7,7 +7,7 @@ using Fbmcp.Api.Core.Dashboards;
 
 namespace Fbmcp.Api.Tests;
 
-/// <summary>A measures tile must read fields its workflow has (docs/features/dashboards.md).</summary>
+/// <summary>A measures tile must read fields its workflow has.</summary>
 public class TileFieldTests
 {
     private static readonly Dictionary<string, JsonObject?> Datasets = new()

@@ -32,7 +32,7 @@ internal sealed record RecipeFigure
     public string? Slot { get; init; }
 }
 
-/// <summary>A section of a recipe. Which fields count depends on <see cref="Kind"/> (docs/features/automatic-reports.md).</summary>
+/// <summary>A section of a recipe. Which fields count depends on <see cref="Kind"/>.</summary>
 internal sealed record RecipeSection
 {
     public required string Kind { get; init; }
@@ -54,7 +54,7 @@ internal sealed record RecipeSection
     /// <summary>Figures: also the workspace's rules that have good or bad results.</summary>
     public bool Rules { get; init; }
 
-    /// <summary>Issues: the kinds of docs/features/reports.md to list.</summary>
+    /// <summary>Issues: the kinds of issue to list, by the names the date-range report gives them.</summary>
     public IReadOnlyList<string>? Issues { get; init; }
 
     /// <summary>Coverage: also name the sources that sent nothing.</summary>

@@ -158,10 +158,6 @@ s.AddScoped<Fbmcp.Api.Core.Alerts.AlertService>();
 s.AddScoped<Fbmcp.Api.Core.Alerts.AlertEvaluator>();
 s.AddScoped<Fbmcp.Api.Core.Alerts.MonitoringStatusService>();
 bool monitoring = builder.Configuration.GetValue("Monitoring:Enabled", true);
-if (monitoring)
-{
-    s.AddHostedService<AlertEvaluatorJob>();
-}
 s.AddScoped<Fbmcp.Api.Core.Hygiene.HygieneService>();
 s.AddScoped<LogPatternService>();
 s.AddScoped<Fbmcp.Api.Core.Traces.TraceService>();
@@ -175,9 +171,14 @@ s.AddSingleton<EntitlementPolicy>();
 s.AddScoped<ExecutionContextGate>();
 s.AddHostedService<LicenseRefreshJob>();
 s.AddHostedService<IntegrityHostedService>();
-s.AddHostedService<AutoReportJob>(); // After the two above: its first round needs the licenses they load.
+// After the two above: the first rounds of these two need the licenses they load.
+s.AddHostedService<AutoReportJob>();
+if (monitoring)
+{
+    s.AddHostedService<AlertEvaluatorJob>();
+}
 
-// Portal users: tokens checked by fbmcp-a, which owns the Keycloak integration (docs/features/auth.md).
+// Portal users: tokens checked by fbmcp-a, which owns the Keycloak integration.
 s.AddFbmcpAuth(builder.Configuration);
 // Agents: fbmcp-c's own tokens, accepted on the agent and ingest paths only.
 s.AddAuthentication()
@@ -212,7 +213,7 @@ app.UseExceptionHandler();
 app.UseSecurityEvents();
 app.UseStatusCodePages();
 
-// The portal's built files on the same origin (docs/features/operator-api.md), when Portal:Path is set.
+// The portal's built files on the same origin, when Portal:Path is set.
 string? portal = app.Configuration["Portal:Path"];
 PhysicalFileProvider? portalFiles = string.IsNullOrEmpty(portal) ? null
     : new PhysicalFileProvider(Path.GetFullPath(portal, app.Environment.ContentRootPath));
@@ -234,10 +235,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 // After authorization, so the limit is per signed-in user (Hosting/ApiRateLimit.cs).
 app.UseRateLimiter();
-// After authorization: an anonymous caller gets 401, never the license state (docs/features/licensing.md).
+// After authorization: an anonymous caller gets 401, never the license state.
 app.UseLicenseEnforcement();
 
-// The API's shape is not public: any signed-in portal user may read it, nobody else (docs/features/auth.md).
+// The API's shape is not public: any signed-in portal user may read it, nobody else.
 app.MapOpenApi("/openapi/{documentName}.json").RequireAuthorization(Policies.Viewer);
 app.MapHealthChecks("/health/live", new() { Predicate = _ => false });
 app.MapHealthChecks("/health/ready");
@@ -290,7 +291,7 @@ if (portalFiles is not null)
     app.MapFallbackToFile("index.html", new StaticFileOptions { FileProvider = portalFiles });
 }
 
-// Run folders a crash left behind (docs/features/sandbox.md).
+// Run folders a crash left behind.
 app.Services.GetRequiredService<Fbmcp.Api.Core.Sandbox.SandboxService>().Sweep();
 app.Services.GetRequiredService<PortalIngestService>().Sweep();
 

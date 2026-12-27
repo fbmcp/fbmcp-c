@@ -14,7 +14,7 @@ using Fbmcp.Api.Core.Segments;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>A rule's results, condition rules and the record filters (docs/features/rules.md, docs/features/row-queries.md).</summary>
+/// <summary>A rule's results, condition rules and the record filters.</summary>
 public class RuleResultTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private static readonly DateTimeOffset June1 = new(2026, 6, 1, 0, 0, 0, TimeSpan.Zero);

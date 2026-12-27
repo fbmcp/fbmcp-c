@@ -9,7 +9,7 @@ namespace Fbmcp.Api.Core.Rules;
 /// <summary>A limit of a condition rule. With <see cref="CompareTo"/> usual or lastYear, <see cref="Value"/> is a factor.</summary>
 internal sealed record ConditionLimit(bool Below, double Value, string CompareTo);
 
-/// <summary>A condition rule as configured (fbmcp-w docs/features/rules.md): when was a value past its limit?</summary>
+/// <summary>A condition rule as configured: when was a value past its limit?</summary>
 internal sealed record ConditionSpec(
     string Name, string? Field, string Agg, string? By, string Bucket, IReadOnlySet<DayOfWeek> Weekdays,
     IReadOnlyDictionary<string, string> Where, ConditionLimit Start, ConditionLimit? End, int UsualDays, int MinBuckets)

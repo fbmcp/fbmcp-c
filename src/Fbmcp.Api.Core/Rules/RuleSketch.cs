@@ -7,7 +7,7 @@ using System.Text.Json.Nodes;
 namespace Fbmcp.Api.Core.Rules;
 
 /// <summary>
-/// A duration histogram from which percentiles are read within 1%, merged by adding counts (docs/features/rules.md).
+/// A duration histogram from which percentiles are read within 1%, merged by adding counts.
 /// Bucket <c>i</c> holds whole milliseconds <c>ms</c> with <c>floor(ln(ms) / ln(1.02)) == i</c>; durations under 1 ms
 /// are bucket -1. JSON: <c>{"b":[index,…],"n":[count,…]}</c>, indexes ascending. fbmcp-w has its own copy
 /// (<c>DurationSketch</c>); both pass the same golden vectors.

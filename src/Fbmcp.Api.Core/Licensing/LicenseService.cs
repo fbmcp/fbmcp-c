@@ -18,7 +18,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Core.Licensing;
 
-/// <summary>Settings section "License" (docs/features/licensing.md).</summary>
+/// <summary>Settings section "License".</summary>
 public sealed class LicenseOptions
 {
     public const string Section = "License";

@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 namespace Fbmcp.Api.Core.Configs;
 
 /// <summary>
-/// The domain (dashboard preset) of a workflow (docs/features/datasets.md). The config names it in
+/// The domain (dashboard preset) of a workflow. The config names it in
 /// <c>dataset.dashboard.preset</c>; when it does not, the dataset's fields decide, with the same rules as daph's
 /// <c>inferPreset</c>, so daph, fbmcp-query and fbmcp-assist put every workflow in the same domain.
 /// </summary>

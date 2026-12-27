@@ -6,7 +6,7 @@ using Fbmcp.Api.Core.Rules;
 
 namespace Fbmcp.Api.Tests;
 
-/// <summary>The duration sketch must give fbmcp-w's buckets and percentiles (docs/features/rules.md).</summary>
+/// <summary>The duration sketch must give fbmcp-w's buckets and percentiles.</summary>
 public class RuleSketchTests
 {
     [Theory]

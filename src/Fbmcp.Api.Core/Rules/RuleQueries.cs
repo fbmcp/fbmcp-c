@@ -75,7 +75,7 @@ internal enum RuleSplit
 }
 
 /// <summary>
-/// The rules of a workflow, their totals and their charts (docs/features/rules.md). Totals read the per-run rule
+/// The rules of a workflow, their totals and their charts. Totals read the per-run rule
 /// summaries; charts read <c>rule_rollup_1m</c>, so their buckets are whole minutes. Percentiles come from the merged
 /// duration sketches: they are within 1% and kept inside the exact minimum and maximum.
 /// </summary>
@@ -115,7 +115,7 @@ internal sealed class RuleQueries(FbmcpDbContext db, ConditionCases conditions)
         return [.. list.OrderBy(r => r.Workflow, StringComparer.Ordinal).ThenBy(r => !r.InConfig)];
     }
 
-    /// <summary>The rules section of a workflow config (fbmcp-w's docs/features/rules.md), with its defaults.</summary>
+    /// <summary>The rules section of a workflow config, with its defaults.</summary>
     internal static IEnumerable<RuleInfo> FromConfig(string workflow, string config)
     {
         JsonNode? root;

@@ -17,7 +17,7 @@ internal sealed record DetectionSettingsDocument(IReadOnlyDictionary<string, dou
 }
 
 /// <summary>
-/// The portal-wide detection settings (docs/features/detection-settings.md): what the Overview, the reports and the
+/// The portal-wide detection settings: what the Overview, the reports and the
 /// dashboards call unusual, the length of the usual-day window, and how long silence means a stopped run. One set for
 /// everyone, so a report and the Overview agree. A workflow's own thresholds still win over these for that workflow.
 /// </summary>

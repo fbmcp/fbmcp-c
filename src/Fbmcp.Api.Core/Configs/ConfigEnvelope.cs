@@ -13,7 +13,7 @@ internal sealed record EnvelopeResult(JsonObject Config, IReadOnlyList<string> E
 }
 
 /// <summary>
-/// Checks the shape of a workflow config, not its content (docs/features/configs.md). The agent runs the full checks
+/// Checks the shape of a workflow config, not its content. The agent runs the full checks
 /// with the native libraries when it pulls.
 /// </summary>
 internal static class ConfigEnvelope

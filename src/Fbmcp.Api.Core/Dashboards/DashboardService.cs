@@ -94,7 +94,7 @@ internal enum SaveOutcome
 internal sealed record DashboardShareEntry(string UserId, string Access, string? Name = null);
 
 /// <summary>
-/// Users' dashboards (docs/features/dashboards.md). A user reads their own, those shared with them by name, and those
+/// Users' dashboards. A user reads their own, those shared with them by name, and those
 /// shared with everyone. Named users may be given edit access; only the owner shares, stops sharing or deletes.
 /// </summary>
 internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider time, IOptions<AccessOptions> accessOptions)

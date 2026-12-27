@@ -16,7 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>Dedupe workflows: a row read again is stored once; a changed keyed row replaces its old version (docs/features/datasets.md).</summary>
+/// <summary>Dedupe workflows: a row read again is stored once; a changed keyed row replaces its old version.</summary>
 public class DedupeTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private static async Task<string> NewRun()

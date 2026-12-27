@@ -27,7 +27,7 @@ internal static class RunStore
 
     /// <summary>
     /// Atomically adds ingested row counts at the end of a transaction so concurrent COPYs do not serialize. The event
-    /// times show that the run is still sending (docs/features/runs.md).
+    /// times show that the run is still sending.
     /// </summary>
     public static Task RecordIngestAsync(
         FbmcpDbContext db, string runId, int rowCount, long? revision, string configHash, string cycleId, DateTimeOffset now, CancellationToken ct) =>
@@ -56,7 +56,7 @@ internal static class RunStore
         return (await db.Runs.FromSql($"SELECT * FROM runs WHERE run_id = {proposed.RunId} FOR UPDATE").ToListAsync(ct)).First();
     }
 
-    /// <summary>Inserts or updates one summary row, keyed by run and group (docs/features/summaries.md).</summary>
+    /// <summary>Inserts or updates one summary row, keyed by run and group.</summary>
     public static Task UpsertSummaryAsync(FbmcpDbContext db, RunSummary s, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"""
             INSERT INTO run_summaries (run_id, group_key, group_values, terminal, workflow, workflow_revision, config_hash,
@@ -71,7 +71,7 @@ internal static class RunStore
                 config_hash = CASE WHEN EXCLUDED.config_hash = '' THEN run_summaries.config_hash ELSE EXCLUDED.config_hash END
             """, ct);
 
-    /// <summary>Inserts or updates one category row, keyed by run, name, value and day (docs/features/categories.md).</summary>
+    /// <summary>Inserts or updates one category row, keyed by run, name, value and day.</summary>
     public static Task UpsertCategoryAsync(FbmcpDbContext db, RunCategory c, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"""
             INSERT INTO run_categories (run_id, name, value, day, workflow, workflow_revision, config_hash,
@@ -86,7 +86,7 @@ internal static class RunStore
                 config_hash = CASE WHEN EXCLUDED.config_hash = '' THEN run_categories.config_hash ELSE EXCLUDED.config_hash END
             """, ct);
 
-    /// <summary>Inserts or updates one rule summary row, keyed by run, rule, outcome, terminal and day (docs/features/rules.md).</summary>
+    /// <summary>Inserts or updates one rule summary row, keyed by run, rule, outcome, terminal and day.</summary>
     public static Task UpsertRuleSummaryAsync(FbmcpDbContext db, RunRuleSummary r, CancellationToken ct) =>
         db.Database.ExecuteSqlAsync($"""
             INSERT INTO run_rule_summaries (run_id, rule, outcome, terminal, day, workflow, workflow_revision, config_hash,

@@ -121,4 +121,54 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
         Assert.Contains("id: 3", body, StringComparison.Ordinal);
         Assert.Contains("event: run-event", body, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task The_alert_stream_sends_every_alert_of_one_moment()
+    {
+        DateTimeOffset start = DateTimeOffset.UtcNow.AddMinutes(-1);
+        DateTimeOffset moment = start.AddSeconds(30);
+        await api.WithDb(async db =>
+        {
+            db.AlertInstances.AddRange(Enumerable.Range(0, 1200).Select(i => new AlertInstance
+            {
+                Id = Ids.NewUlid(DateTimeOffset.UtcNow), Fingerprint = $"stream-{i}", Workspace = "stream", Kind = "test", SignalKey = "test",
+                Title = $"stream-{i}", FirstSeenAt = moment, LastEvaluatedAt = moment, UpdatedAt = i < 300 ? moment.AddSeconds(-1) : moment,
+            }));
+            return await db.SaveChangesAsync();
+        });
+
+        // The first reader breaks off in the middle of that moment; the second goes on from the last id it got.
+        (HashSet<string> first, string id) = await ReadAlerts(start.ToString("O", System.Globalization.CultureInfo.InvariantCulture), 700);
+        (HashSet<string> second, _) = await ReadAlerts(id, 900);
+        Assert.Equal(1200, first.Union(second).Count());
+    }
+
+    /// <summary>Reads until <paramref name="count"/> alerts came, each of them once. Returns the last id too.</summary>
+    private async Task<(HashSet<string> Seen, string LastId)> ReadAlerts(string after, int count)
+    {
+        using HttpClient v = api.PortalClient("viewer");
+        using var req = new HttpRequestMessage(HttpMethod.Get, "/api/v1/stream/alerts");
+        req.Headers.Add("Last-Event-ID", after);
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using HttpResponseMessage r = await v.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cts.Token);
+        using var reader = new StreamReader(await r.Content.ReadAsStreamAsync(cts.Token));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string title = "", id = after;
+        while (seen.Count < count && await reader.ReadLineAsync(cts.Token) is { } line)
+        {
+            if (line.StartsWith("data: ", StringComparison.Ordinal))
+            {
+                title = JsonNode.Parse(line[6..])!["title"]!.GetValue<string>();
+            }
+            else if (line.StartsWith("id: ", StringComparison.Ordinal))
+            {
+                id = line[4..];
+            }
+            else if (line.Length == 0 && title.StartsWith("stream-", StringComparison.Ordinal))
+            {
+                Assert.True(seen.Add(title), $"{title} was sent twice");
+            }
+        }
+        return (seen, id);
+    }
 }

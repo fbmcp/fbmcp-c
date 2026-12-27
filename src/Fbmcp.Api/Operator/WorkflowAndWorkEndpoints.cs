@@ -24,7 +24,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>Workflows and work for the portal (docs/features/operator-api.md).</summary>
+/// <summary>Workflows and work for the portal.</summary>
 internal static class WorkflowAndWorkEndpoints
 {
     public static void Map(RouteGroupBuilder api)
@@ -38,7 +38,7 @@ internal static class WorkflowAndWorkEndpoints
         wf.MapPut("/{workflowId}/config", Store).WithName("storeWorkflowConfig").Produces(StatusCodes.Status412PreconditionFailed).RequireAuthorization(Policies.Operator);
         wf.MapDelete("/{workflowId}", DeleteWorkflow).WithName("deleteWorkflow").RequireAuthorization(Policies.Operator);
 
-        // The cursor may hold record ids: operators only (docs/features/sources.md).
+        // The cursor may hold record ids: operators only.
         wf.MapGet("/{workflowId}/source", GetSource).WithName("getWorkflowSource").RequireAuthorization(Policies.Operator);
         wf.MapDelete("/{workflowId}/source/cursor", ResetSourceCursor).WithName("resetWorkflowSourceCursor").RequireAuthorization(Policies.Operator);
         wf.MapPut("/{workflowId}/thresholds", StoreThresholds).WithName("storeWorkflowThresholds").RequireAuthorization(Policies.Operator);
@@ -244,7 +244,7 @@ internal static class WorkflowAndWorkEndpoints
     {
         var errors = new Dictionary<string, string[]>();
         if (!Ids.IsWorkflowId(body.WorkflowId)) errors["workflowId"] = ["not a workflow id"];
-        // A workflow that reads an API or a database takes no archives (docs/features/sources.md).
+        // A workflow that reads an API or a database takes no archives.
         else if (await sources.ReadsSourceAsync(body.WorkflowId, ct))
         {
             if (body.Archives is { Count: > 0 }) errors["archives"] = ["the workflow reads a source; it takes no archives"];

@@ -15,7 +15,7 @@ internal sealed record RuleOutcomeInfo(string Label, string Tone, bool Hide);
 internal sealed record RuleImpact(string Label, bool Change, string Field, string? From, bool LastYear, string? Unit);
 
 /// <summary>
-/// How a rule is worded and drawn (docs/features/rules.md), every default filled in, so the portal, the reports and the
+/// How a rule is worded and drawn, every default filled in, so the portal, the reports and the
 /// assistant say the same. Read from the rule's <c>display</c> in the workflow config.
 /// </summary>
 internal sealed record RuleDisplay(

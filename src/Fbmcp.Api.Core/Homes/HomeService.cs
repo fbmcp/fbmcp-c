@@ -23,7 +23,7 @@ internal sealed record Agency(string Workflow, string Name, string Market);
 internal sealed record HomeRead(string Run, DateOnly Day);
 
 /// <summary>
-/// Finds the adverts of one home at several agencies (docs/features/homes.md). It copies the facts of each listing out of
+/// Finds the adverts of one home at several agencies. It copies the facts of each listing out of
 /// the stored rows, asks fbmcp-ml which ones may be the same home, and gives each listing its home. The rows and their
 /// totals are never changed. Without fbmcp-ml the homes known so far stay.
 /// </summary>

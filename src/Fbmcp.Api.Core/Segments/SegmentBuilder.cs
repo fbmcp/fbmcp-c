@@ -7,7 +7,7 @@ using System.Globalization;
 namespace Fbmcp.Api.Core.Segments;
 
 /// <summary>
-/// Builds one segment from JSON rows (docs/segment-format.md): emits FC2\0 per-column Zstd containers
+/// Builds one segment from JSON rows: emits FC2\0 per-column Zstd containers
 /// with dictionary encoding, typed float64 numeric columns, and numeric min/max zone maps.
 /// </summary>
 internal sealed class SegmentBuilder

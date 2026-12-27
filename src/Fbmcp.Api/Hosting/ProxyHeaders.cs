@@ -11,7 +11,7 @@ namespace Fbmcp.Api.Hosting;
 /// proxies whose <c>X-Forwarded-For</c> and <c>X-Forwarded-Proto</c> fbmcp-c believes, so the security log and the
 /// rate limit see the real client address. Only the last hop is read, and only from a listed proxy: anyone else who
 /// sends the header is ignored, so it cannot be used to hide or fake an address. Empty (the default): the headers are
-/// never read (docs/features/auth.md).
+/// never read.
 /// </summary>
 internal static class ProxyHeaders
 {

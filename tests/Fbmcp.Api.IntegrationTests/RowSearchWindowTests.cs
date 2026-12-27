@@ -10,7 +10,7 @@ using Fbmcp.Api.Core;
 namespace Fbmcp.Api.IntegrationTests;
 
 /// <summary>
-/// Row search over many month partitions (docs/performance/row-search.md). The search reads the partitions in windows of
+/// Row search over many month partitions. The search reads the partitions in windows of
 /// SegmentQuery.WindowPartitions months, so a history longer than one window must still page in order, once per row.
 /// </summary>
 public class RowSearchWindowTests(ApiFactory api) : IClassFixture<ApiFactory>

@@ -22,7 +22,7 @@ internal sealed record MeasureChange(
 internal sealed record MeasureChangeList(ExportSide? Previous, ExportSide? Current, IReadOnlyList<MeasureChange> Items);
 
 /// <summary>
-/// What the last read of a dedupe workflow changed (docs/features/measures.md). After: the totals of every row stored
+/// What the last read of a dedupe workflow changed. After: the totals of every row stored
 /// now. Before: the same without the rows the last read added, with the versions it replaced (<c>row_history</c>)
 /// back. Personal fields are left out.
 /// </summary>

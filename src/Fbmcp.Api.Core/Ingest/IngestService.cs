@@ -38,7 +38,7 @@ internal enum IngestOutcome
 internal sealed record IngestResult(IngestOutcome Outcome, int Rows = 0, string? Error = null);
 
 /// <summary>
-/// Rows and summaries from the agent (docs/features/ingest.md). Rows arrive as segments (docs/segment-format.md) or, from
+/// Rows and summaries from the agent. Rows arrive as segments or, from
 /// fbmdr's http reporter, as JSON that is turned into segments here. One request holds the rows of one run; it is
 /// stored whole or not at all, and a repeated request changes nothing.
 /// </summary>
@@ -299,7 +299,7 @@ internal sealed class IngestService(
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
-        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps (docs/features/datasets.md).
+        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps.
         if (await Dedupe.DedupeRuns.IsDedupeAsync(db, batch.Workflow, ct))
         {
             return new IngestResult(IngestOutcome.Stored);
@@ -328,7 +328,7 @@ internal sealed class IngestService(
     private static readonly string[] FinalStatuses = ["succeeded", "failed", "cancelled"];
 
     /// <summary>
-    /// /ingest/runs: how a cycle or local run ended (docs/features/runs.md). Creates the run when its rows have not
+    /// /ingest/runs: how a cycle or local run ended. Creates the run when its rows have not
     /// arrived yet, otherwise updates it; the same call again changes nothing. A run that came from remote work is
     /// finished by its run.result and is left alone.
     /// </summary>
@@ -390,7 +390,7 @@ internal sealed class IngestService(
     private static readonly string[] SourceNumbers = ["httpStatus", "pages", "requests", "bytes", "recordsSeen", "recordsOld", "recordsMatched", "badTimes"];
 
     /// <summary>
-    /// What a source run read (docs/features/sources.md): only the known fields, with their types, so a run record
+    /// What a source run read: only the known fields, with their types, so a run record
     /// never keeps more than the agent's run report names.
     /// </summary>
     private static JsonObject SourceOf(JsonObject s)
@@ -411,7 +411,7 @@ internal sealed class IngestService(
         return o;
     }
 
-    /// <summary>/ingest/categories: matched rows per category value and day, from fbmcp-w's own reporter (docs/features/categories.md).</summary>
+    /// <summary>/ingest/categories: matched rows per category value and day, from fbmcp-w's own reporter.</summary>
     public async Task<IngestResult> IngestCategoriesAsync(string agentId, JsonObject body, CancellationToken ct)
     {
         if (Parse(body, agentId) is not { } batch)
@@ -433,7 +433,7 @@ internal sealed class IngestService(
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
-        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps (docs/features/datasets.md).
+        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps.
         if (await Dedupe.DedupeRuns.IsDedupeAsync(db, batch.Workflow, ct))
         {
             return new IngestResult(IngestOutcome.Stored);
@@ -468,7 +468,7 @@ internal sealed class IngestService(
     }
 
     /// <summary>
-    /// /ingest/measures: a dataset's measures per day and dimension value, from fbmcp-w (docs/features/measures.md).
+    /// /ingest/measures: a dataset's measures per day and dimension value, from fbmcp-w.
     /// A group sent again is added to what is stored, so a request is stored once (its number) and requests of one run
     /// are serialized by the run's row lock.
     /// </summary>
@@ -499,7 +499,7 @@ internal sealed class IngestService(
         {
             return new IngestResult(IngestOutcome.Forbidden, Error: "the run belongs to another agent, or its workflow is not one this agent registered");
         }
-        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps (docs/features/datasets.md).
+        // A dedupe workflow's totals are computed by fbmcp-c from the rows it keeps.
         if (await Dedupe.DedupeRuns.IsDedupeAsync(db, batch.Workflow, ct))
         {
             return new IngestResult(IngestOutcome.Stored);
@@ -534,7 +534,7 @@ internal sealed class IngestService(
         return new IngestResult(IngestOutcome.Stored, incoming.Count);
     }
 
-    /// <summary>/ingest/rules: rule summary rows from fbmcp-w's rule summary reporter (docs/features/rules.md).</summary>
+    /// <summary>/ingest/rules: rule summary rows from fbmcp-w's rule summary reporter.</summary>
     public async Task<IngestResult> IngestRulesAsync(string agentId, JsonObject body, CancellationToken ct)
     {
         if (Parse(body, agentId) is not { } batch)

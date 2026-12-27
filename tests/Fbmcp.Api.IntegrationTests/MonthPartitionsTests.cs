@@ -10,7 +10,7 @@ using Npgsql;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>The conversion of a database with one table per day to one per month (docs/database.md).</summary>
+/// <summary>The conversion of a database with one table per day to one per month.</summary>
 public sealed class MonthPartitionsTests : IAsyncLifetime
 {
     private readonly string _database = "fbmcpc_test_" + Guid.NewGuid().ToString("N")[..12];

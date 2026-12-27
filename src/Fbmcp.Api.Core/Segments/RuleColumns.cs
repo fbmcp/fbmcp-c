@@ -4,11 +4,11 @@
 namespace Fbmcp.Api.Core.Segments;
 
 /// <summary>
-/// The bookkeeping columns fbmcp-w adds to a rule row (fbmcp-w docs/features/rules.md): <c>end_ts</c>, <c>open_ms</c>, and for each
+/// The bookkeeping columns fbmcp-w adds to a rule row: <c>end_ts</c>, <c>open_ms</c>, and for each
 /// step seen <c>&lt;step&gt;_ms</c>, <c>&lt;step&gt;_file</c> and <c>&lt;step&gt;_line</c>. They are numbers, but nobody
 /// charts a step's line number or offset over time, and they were most of the numeric rollups of a rule-heavy
-/// ingest. So fbmcp-c keeps no numeric rollups for them and does not offer them as numeric attributes
-/// (docs/features/rules.md). <c>duration_ms</c>, the captures and the first line's own attributes stay numeric.
+/// ingest. So fbmcp-c keeps no numeric rollups for them and does not offer them as numeric attributes.
+/// <c>duration_ms</c>, the captures and the first line's own attributes stay numeric.
 /// </summary>
 internal static class RuleColumns
 {

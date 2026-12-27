@@ -6,7 +6,7 @@ using Fbmcp.Api.Core.Rules;
 
 namespace Fbmcp.Api.Tests;
 
-/// <summary>Condition rules, their wording and the numbers of a rule's section (docs/features/rules.md).</summary>
+/// <summary>Condition rules, their wording and the numbers of a rule's section.</summary>
 public class ConditionRuleTests
 {
     private static ConditionSpec Spec(string json) => ConditionSpec.Read(JsonNode.Parse(json))!;

@@ -8,7 +8,7 @@ using Fbmcp.Api.Core;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>GET /api/v1/reports over summaries, categories and rule summaries (docs/features/reports.md).</summary>
+/// <summary>GET /api/v1/reports over summaries, categories and rule summaries.</summary>
 public class ReportTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
 

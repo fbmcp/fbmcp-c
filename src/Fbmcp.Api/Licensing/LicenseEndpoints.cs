@@ -39,7 +39,7 @@ internal sealed record DaphTokenDto(string? Token);
 
 internal sealed record PutLicenseRequest(string? Token);
 
-/// <summary>License status and upload (docs/features/licensing.md). All work without licenses, so the portal can show why.</summary>
+/// <summary>License status and upload. All work without licenses, so the portal can show why.</summary>
 internal static class LicenseEndpoints
 {
     public static void Map(RouteGroupBuilder api)

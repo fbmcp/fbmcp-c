@@ -34,7 +34,7 @@ internal sealed class ConditionMemo(SegmentCatalog catalog)
 }
 
 /// <summary>
-/// Evaluates condition rules on the stored rows (docs/features/rules.md). Always over the whole history, so a case is not cut
+/// Evaluates condition rules on the stored rows. Always over the whole history, so a case is not cut
 /// at the edge of the range asked for and "usual" and "last year" have something to compare with; readers pick their range.
 /// </summary>
 internal sealed class ConditionCases(PostgresFc2QueryEngine engine, ConditionMemo memo)

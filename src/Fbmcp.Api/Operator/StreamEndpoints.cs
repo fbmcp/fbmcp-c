@@ -16,13 +16,22 @@ using Microsoft.Extensions.Options;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// Live updates for the portal as Server-Sent Events (docs/features/live-updates.md). The streams read the
+/// Live updates for the portal as Server-Sent Events. The streams read the
 /// database every second, so they work with one API instance or several. A reconnect sends
 /// Last-Event-ID and loses nothing. The portal reads them with fetch (EventSource cannot send the token).
 /// </summary>
 internal static class StreamEndpoints
 {
     private static readonly TimeSpan Tick = TimeSpan.FromSeconds(1);
+
+    /// <summary>The most changes read at once.</summary>
+    private const int Batch = 500;
+
+    /// <summary>
+    /// Up to when everything is sent, once a change of the moment <paramref name="at"/> is out. That moment counts only
+    /// with its last change, so a reader that breaks off in the middle of it gets the whole moment again.
+    /// </summary>
+    private static DateTimeOffset Sent(DateTimeOffset before, DateTimeOffset at, DateTimeOffset? next) => next == at ? before : at;
 
     public static void Map(RouteGroupBuilder api, bool monitoring)
     {
@@ -81,11 +90,19 @@ internal static class StreamEndpoints
         while (!ct.IsCancellationRequested)
         {
             List<WorkItem> changed = await db.WorkItems.AsNoTracking().Where(w => w.UpdatedAt > since)
-                .OrderBy(w => w.UpdatedAt).Take(500).ToListAsync(ct);
-            foreach (WorkItem w in changed)
+                .OrderBy(w => w.UpdatedAt).Take(Batch).ToListAsync(ct);
+            if (changed.Count == Batch)
             {
-                since = w.UpdatedAt;
-                yield return new SseItem<WorkItemDto>(WorkItemDto.From(w, hideStaff), "work") { EventId = w.UpdatedAt.ToString("O", CultureInfo.InvariantCulture) };
+                // The next read starts after the last moment, so everything of that moment goes out now.
+                DateTimeOffset last = changed[^1].UpdatedAt;
+                changed.RemoveAll(w => w.UpdatedAt == last);
+                changed.AddRange(await db.WorkItems.AsNoTracking().Where(w => w.UpdatedAt == last).ToListAsync(ct));
+            }
+            for (int i = 0; i < changed.Count; i++)
+            {
+                WorkItem w = changed[i];
+                since = Sent(since, w.UpdatedAt, i + 1 < changed.Count ? changed[i + 1].UpdatedAt : null);
+                yield return new SseItem<WorkItemDto>(WorkItemDto.From(w, hideStaff), "work") { EventId = since.ToString("O", CultureInfo.InvariantCulture) };
             }
             if (changed.Count == 0)
             {
@@ -108,11 +125,19 @@ internal static class StreamEndpoints
         while (!ct.IsCancellationRequested)
         {
             List<AlertInstance> changed = await db.AlertInstances.AsNoTracking().Where(a => a.UpdatedAt > since)
-                .OrderBy(a => a.UpdatedAt).Take(200).ToListAsync(ct);
-            foreach (AlertInstance a in changed)
+                .OrderBy(a => a.UpdatedAt).Take(Batch).ToListAsync(ct);
+            if (changed.Count == Batch)
             {
-                since = a.UpdatedAt;
-                yield return new SseItem<AlertInstanceDto>(AlertInstanceDto.From(a), "alert") { EventId = a.UpdatedAt.ToString("O", CultureInfo.InvariantCulture) };
+                // One evaluation gives many alerts the same moment, and the next read starts after it.
+                DateTimeOffset last = changed[^1].UpdatedAt;
+                changed.RemoveAll(a => a.UpdatedAt == last);
+                changed.AddRange(await db.AlertInstances.AsNoTracking().Where(a => a.UpdatedAt == last).ToListAsync(ct));
+            }
+            for (int i = 0; i < changed.Count; i++)
+            {
+                AlertInstance a = changed[i];
+                since = Sent(since, a.UpdatedAt, i + 1 < changed.Count ? changed[i + 1].UpdatedAt : null);
+                yield return new SseItem<AlertInstanceDto>(AlertInstanceDto.From(a), "alert") { EventId = since.ToString("O", CultureInfo.InvariantCulture) };
             }
             if (changed.Count == 0)
             {

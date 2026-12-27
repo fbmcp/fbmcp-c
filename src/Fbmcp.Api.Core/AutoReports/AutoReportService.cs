@@ -33,7 +33,7 @@ internal enum ProduceOutcome
 }
 
 /// <summary>
-/// Schedules, makes and keeps the automatic reports (docs/features/automatic-reports.md). A report is stored as a final
+/// Schedules, makes and keeps the automatic reports. A report is stored as a final
 /// report that everyone may read; its AI summary is added afterwards, so it never waits for a model.
 /// </summary>
 internal sealed class AutoReportService(

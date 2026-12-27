@@ -3,7 +3,7 @@
 
 namespace Fbmcp.Api.Core.Reports;
 
-// The report that GET /api/v1/reports returns (docs/features/reports.md). It is built only for that endpoint, so the
+// The report that GET /api/v1/reports returns. It is built only for that endpoint, so the
 // endpoint serializes these records as they are, without a separate DTO layer.
 
 /// <summary>How a report splits its range into periods.</summary>

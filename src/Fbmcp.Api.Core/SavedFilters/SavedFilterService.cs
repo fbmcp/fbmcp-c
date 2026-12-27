@@ -12,7 +12,7 @@ namespace Fbmcp.Api.Core.SavedFilters;
 internal sealed record SavedFilterCondition(string Field, IReadOnlyList<string>? Values, double? Min, double? Max);
 
 /// <summary>
-/// A named set of filters for the portal's top bar (docs/features/saved-filters.md): a time (a preset such as "30d", or
+/// A named set of filters for the portal's top bar: a time (a preset such as "30d", or
 /// from/to UTC days), workflows, a source, and conditions on dimensions and measures.
 /// </summary>
 internal sealed record SavedFilter(

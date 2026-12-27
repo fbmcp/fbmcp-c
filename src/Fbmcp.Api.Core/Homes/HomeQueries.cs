@@ -28,7 +28,7 @@ internal sealed record PairSide(string Workflow, string Agency, string ListingId
 internal sealed record PairView(HomePair Pair, PairSide A, PairSide B);
 
 /// <summary>
-/// Reads homes (docs/features/homes.md): each home once, whatever the number of agencies that advertise it. Plots, shops,
+/// Reads homes: each home once, whatever the number of agencies that advertise it. Plots, shops,
 /// offices and whole buildings are not homes and are left out.
 /// </summary>
 internal sealed class HomeQueries(FbmcpDbContext db, HomeService homes)

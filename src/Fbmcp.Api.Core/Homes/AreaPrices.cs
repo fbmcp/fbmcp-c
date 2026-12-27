@@ -60,7 +60,7 @@ internal sealed class AreaPriceMemo
 }
 
 /// <summary>
-/// What homes sold and rented for by area, from the cities' registers (docs/features/homes.md). These are paid prices:
+/// What homes sold and rented for by area, from the cities' registers. These are paid prices:
 /// they are never mixed with the asking prices of <see cref="HomeQueries"/>.
 /// </summary>
 internal sealed class AreaPriceQueries(FbmcpDbContext db, Datasets datasets, PostgresFc2QueryEngine engine, AreaPriceMemo memo, TimeProvider time)

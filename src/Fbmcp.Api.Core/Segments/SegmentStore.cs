@@ -120,7 +120,7 @@ internal static class SegmentStore
         }
     }
 
-    /// <summary>A rule segment's instances per minute and outcome, into rule_rollup_1m (docs/features/rules.md).</summary>
+    /// <summary>A rule segment's instances per minute and outcome, into rule_rollup_1m.</summary>
     private static async Task CopyRuleStatsAsync(
         NpgsqlConnection conn, SegmentRequestHeader h, IReadOnlyList<SegmentMeta> segments, int[] sourceKeys, CancellationToken ct)
     {

@@ -18,7 +18,7 @@ internal sealed record UsageQuery
     public string? UserId { get; init; }
 }
 
-/// <summary>Where users spend time in the portal: the browser reports it, admins read it (docs/features/usage.md).</summary>
+/// <summary>Where users spend time in the portal: the browser reports it, admins read it.</summary>
 internal static class UsageEndpoints
 {
     public static void Map(RouteGroupBuilder api)

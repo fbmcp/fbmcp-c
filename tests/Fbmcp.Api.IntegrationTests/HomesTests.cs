@@ -158,7 +158,7 @@ public abstract class HomesBase(HomesApi api) : IClassFixture<HomesApi>
 
 }
 
-/// <summary>Adverts of one home at several agencies are counted once (docs/features/homes.md).</summary>
+/// <summary>Adverts of one home at several agencies are counted once.</summary>
 public class HomesTests(HomesApi api) : HomesBase(api)
 {
     [Fact]
@@ -245,7 +245,7 @@ public class HomesTests(HomesApi api) : HomesBase(api)
     }
 }
 
-/// <summary>What homes are offered for by area, in a city without a register (docs/features/homes.md).</summary>
+/// <summary>What homes are offered for by area, in a city without a register.</summary>
 public class AskingPriceTests(HomesApi api) : HomesBase(api)
 {
     private static double D(JsonNode? n) => n!.GetValue<double>();

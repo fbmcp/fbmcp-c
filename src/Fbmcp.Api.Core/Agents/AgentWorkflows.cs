@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Fbmcp.Api.Core.Agents;
 
 /// <summary>
-/// The workflows an agent may touch: the ones it registered (docs/features/auth.md). Config reads, claims and ingest
+/// The workflows an agent may touch: the ones it registered. Config reads, claims and ingest
 /// for any other workflow are refused, so one agent's token cannot read or change another workflow's data.
 /// </summary>
 internal static class AgentWorkflows

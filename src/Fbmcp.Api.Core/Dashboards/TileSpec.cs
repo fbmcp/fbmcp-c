@@ -10,7 +10,7 @@ using Fbmcp.Api.Core.Rules;
 
 namespace Fbmcp.Api.Core.Dashboards;
 
-/// <summary>What a tile shows, and so which operator call the portal makes for its data (docs/features/dashboards.md).</summary>
+/// <summary>What a tile shows, and so which operator call the portal makes for its data.</summary>
 internal enum TileKind
 {
     /// <summary>One number: the matches in the range (summaries), optionally against the period before.</summary>
@@ -60,7 +60,7 @@ internal enum TileKind
     [JsonStringEnumMemberName("note")] Note,
 
     /// <summary>
-    /// A dataset measure (or the row count) per value of one dimension, or over every row (docs/features/measures.md).
+    /// A dataset measure (or the row count) per value of one dimension, or over every row.
     /// No range: every row, with or without a time.
     /// </summary>
     [JsonStringEnumMemberName("measures")] Measures,
@@ -219,7 +219,7 @@ internal sealed record TileSpec
 
     /// <summary>
     /// For measures: a second workflow whose <see cref="Dimension"/> groups this workflow's measure, linked by the
-    /// subject field both datasets share (docs/features/measures.md, "Group by"). Each subject's average of the measure is
+    /// subject field both datasets share. Each subject's average of the measure is
     /// grouped by the subject's value of the dimension, and <see cref="Agg"/> (avg, median, min, max or n) is taken over the
     /// subjects of each value. For example the average grade per school, when grades have no school field.
     /// </summary>

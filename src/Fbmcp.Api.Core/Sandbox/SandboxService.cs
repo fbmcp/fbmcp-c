@@ -10,7 +10,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Core.Sandbox;
 
-/// <summary>Settings of the workflow sandbox (docs/features/sandbox.md).</summary>
+/// <summary>Settings of the workflow sandbox.</summary>
 public sealed class SandboxOptions
 {
     public const string Section = "Sandbox";
@@ -86,8 +86,8 @@ public sealed record SandboxRun(SandboxOutcome Outcome, JsonObject? Result, stri
 public sealed record SandboxInputData(JsonObject Workflow, string FileName, string? MachineName, Stream? File, string? Text);
 
 /// <summary>
-/// Runs <c>fbmcp sandbox</c> in a child process per run, in a private folder deleted afterwards
-/// (docs/features/sandbox.md). Nothing is stored: no table row, no file after the run, no log line with input
+/// Runs <c>fbmcp sandbox</c> in a child process per run, in a private folder deleted afterwards.
+/// Nothing is stored: no table row, no file after the run, no log line with input
 /// text. Native crashes, hangs and memory blow-ups end one child, never the API.
 /// </summary>
 public sealed partial class SandboxService : IDisposable
@@ -143,6 +143,8 @@ public sealed partial class SandboxService : IDisposable
         if (_version is not null || Unavailable() is not null) return _version;
         try
         {
+            // The process starts in this folder, which is missing until the first run after a restart.
+            CreatePrivate(Root);
             var psi = Start(["version"]);
             using var p = Process.Start(psi)!;
             p.StandardInput.Close();
@@ -151,7 +153,7 @@ public sealed partial class SandboxService : IDisposable
             string? line = text.Split('\n').FirstOrDefault(l => l.StartsWith("fbmcp-w ", StringComparison.Ordinal));
             _version = line?["fbmcp-w ".Length..].Trim();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException)
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
         {
             LogNoVersion(_log, ex.GetType().Name);
         }

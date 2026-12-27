@@ -18,7 +18,7 @@ internal sealed record AssistantFeedbackEntry(
 internal sealed record AssistantFeedbackPage(IReadOnlyList<AssistantFeedbackEntry> Items, int Total, int Up, int Down);
 
 /// <summary>
-/// Thumbs up or down on assistant answers (docs/features/assistant.md). Users add them; admins read them to see which
+/// Thumbs up or down on assistant answers. Users add them; admins read them to see which
 /// questions fail and improve the vertical's prompt. The newest 5,000 are kept.
 /// </summary>
 internal sealed class AssistantFeedbackService(FbmcpDbContext db, TimeProvider time)

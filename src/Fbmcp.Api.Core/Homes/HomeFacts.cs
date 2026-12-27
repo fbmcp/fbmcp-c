@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 namespace Fbmcp.Api.Core.Homes;
 
 /// <summary>
-/// What an advert of a home says, in the same words and numbers for every agency (docs/features/homes.md). A fact the
+/// What an advert of a home says, in the same words and numbers for every agency. A fact the
 /// agency does not publish is missing, never guessed.
 /// </summary>
 internal static partial class HomeFacts

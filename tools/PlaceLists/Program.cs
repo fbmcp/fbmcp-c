@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
-// Fills a city's place list with every place OpenStreetMap knows there (docs/features/homes.md). Run it from the
+// Fills a city's place list with every place OpenStreetMap knows there. Run it from the
 // repository's root: dotnet run --project tools/PlaceLists -- build|check athens [answer.json]
 //   build  adds the places that are missing and writes src/Fbmcp.Api.Core/Homes/Places/{city}.json
 //   check  hides each place of the list and says whether its names alone find it again; writes nothing

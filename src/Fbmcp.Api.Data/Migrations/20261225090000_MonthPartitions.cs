@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Fbmcp.Api.Data.Migrations
 {
     /// <summary>
-    /// row_segments gets one partition per month instead of one per day (docs/database.md). PostgreSQL keeps memory and
+    /// row_segments gets one partition per month instead of one per day. PostgreSQL keeps memory and
     /// locks for every partition, so fifty years of history as 18,000 day tables exhausted both.
     /// </summary>
     [DbContext(typeof(FbmcpDbContext))]

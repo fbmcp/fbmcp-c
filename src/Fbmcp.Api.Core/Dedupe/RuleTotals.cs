@@ -11,7 +11,7 @@ namespace Fbmcp.Api.Core.Dedupe;
 
 /// <summary>
 /// A dedupe workflow's rule numbers, computed by fbmcp-c from the flow instances it keeps (one rule row each), as
-/// fbmcp-w computes them while it reads (fbmcp-w docs/features/rules.md): per rule, outcome, terminal and UTC day of
+/// fbmcp-w computes them while it reads: per rule, outcome, terminal and UTC day of
 /// the first step, the instances and, over those with a duration, its count, sum, min, max and sketch.
 /// </summary>
 internal sealed class RuleTotals(DateTimeOffset now)

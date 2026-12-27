@@ -17,7 +17,7 @@ internal sealed record WorkflowGroupsDocument(IReadOnlyList<WorkflowGroup> Group
 }
 
 /// <summary>
-/// Each user's workflow groups (docs/features/workflow-groups.md): one list per user, read and replaced whole. They
+/// Each user's workflow groups: one list per user, read and replaced whole. They
 /// are a label for the portal's view only. A group may name a workflow that no longer exists; the portal leaves it out.
 /// </summary>
 internal sealed class WorkflowGroupService(FbmcpDbContext db, TimeProvider time)

@@ -16,7 +16,7 @@ internal sealed record AsOfTotal(string Day, string Value, long N, double Sum, d
 internal enum AsOfOutcome { Ok, NotDedupe, Personal }
 
 /// <summary>
-/// A dedupe workflow's measures as they stood at a time (docs/features/measures.md): what pace needs, such as the
+/// A dedupe workflow's measures as they stood at a time: what pace needs, such as the
 /// bookings held for each stay day as of each earlier day. A row version counts when the run that read it had ended
 /// by then and no newer version had replaced it yet: the rows stored now, and the replaced ones in <c>row_history</c>.
 /// Personal fields are refused.

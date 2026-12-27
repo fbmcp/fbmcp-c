@@ -12,7 +12,7 @@ using static System.FormattableString;
 namespace Fbmcp.Api.Core.Reports;
 
 /// <summary>
-/// Builds a date-range report (docs/features/reports.md) from the pre-counted tables only: summaries, category counts
+/// Builds a date-range report from the pre-counted tables only: summaries, category counts
 /// and rule summaries. It never reads rows, so a year costs about as much as a day.
 /// </summary>
 internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, CategoryQueries categories, RuleQueries rules, DetectionSettingsService settings)
@@ -319,7 +319,7 @@ internal sealed class ReportService(FbmcpDbContext db, ReportQueries groups, Cat
         return new Report(range, coverage, summary, periods, drill, sorted, topCategories, terminals, charts, notes);
     }
 
-    /// <summary>True for a workflow that only runs rules (<c>dataset.dashboard.role: "rules"</c>, docs/features/rules.md): it never has summaries.</summary>
+    /// <summary>True for a workflow that only runs rules (<c>dataset.dashboard.role: "rules"</c>): it never has summaries.</summary>
     private async Task<bool> IsRulesOnlyAsync(Workflow? w, CancellationToken ct) =>
         w is not null && await db.WorkflowRevisions.AsNoTracking().Where(r => r.WorkflowId == w.Id && r.Revision == w.LatestRevision)
             .Select(r => r.Config).FirstOrDefaultAsync(ct) is { } config && Configs.Datasets.IsRulesOnly(Configs.Datasets.Dataset(config));

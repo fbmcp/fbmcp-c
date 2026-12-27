@@ -50,7 +50,7 @@ public sealed class AssistedApiFactory : ApiFactory
     }
 }
 
-/// <summary>Automatic reports from schedule to stored document (docs/features/automatic-reports.md).</summary>
+/// <summary>Automatic reports from schedule to stored document.</summary>
 public class AutoReportTests(AssistedApiFactory api) : IClassFixture<AssistedApiFactory>
 {
     private static int _last;

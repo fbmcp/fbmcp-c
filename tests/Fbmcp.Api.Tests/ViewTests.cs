@@ -7,7 +7,7 @@ using Fbmcp.Api.Core.Dashboards;
 
 namespace Fbmcp.Api.Tests;
 
-/// <summary>Measure tiles (docs/features/dashboards.md) and a workflow's views (docs/features/configs.md).</summary>
+/// <summary>Measure tiles and a workflow's views.</summary>
 public class ViewTests
 {
     private static (TileSpec? Spec, Dictionary<string, string[]> Errors) Tile(string json)

@@ -6,7 +6,7 @@ using Fbmcp.Api.Data;
 
 namespace Fbmcp.Api.Core.Search;
 
-/// <summary>Filters shared by every row search (docs/features/row-queries.md).</summary>
+/// <summary>Filters shared by every row search.</summary>
 internal sealed record RowFilter
 {
     public string? RunId { get; init; }
@@ -29,17 +29,17 @@ internal sealed record RowFilter
 
     /// <summary>
     /// Further conditions on @source and the attributes, all of which must hold, with the operators and meaning of
-    /// <c>POST /query</c> (docs/features/row-queries.md). Not @time, and not another workflow's fields.
+    /// <c>POST /query</c>. Not @time, and not another workflow's fields.
     /// </summary>
     public IReadOnlyList<Query.QueryFilter> Filters { get; init; } = [];
 
-    /// <summary>"" for match rows; a rule's name for its rule rows (docs/features/rules.md). The two never mix.</summary>
+    /// <summary>"" for match rows; a rule's name for its rule rows. The two never mix.</summary>
     public string Rule { get; init; } = "";
 
 }
 
 /// <summary>
-/// Row search over segments (docs/performance/row-search.md): newest rows first, rows without a time before
+/// Row search over segments: newest rows first, rows without a time before
 /// them, like ORDER BY ts DESC NULLS FIRST, id DESC. Segments are read newest first until the page is certain:
 /// a row is final once no unread segment can hold a newer one.
 /// </summary>

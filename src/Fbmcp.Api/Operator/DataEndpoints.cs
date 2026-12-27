@@ -20,7 +20,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>Runs, filtered rows and summaries for the portal (docs/features/operator-api.md).</summary>
+/// <summary>Runs, filtered rows and summaries for the portal.</summary>
 internal static class DataEndpoints
 {
     public static void Map(RouteGroupBuilder api)
@@ -73,7 +73,7 @@ internal static class DataEndpoints
     }
 
     /// <summary>
-    /// A top-down report of whole UTC days (docs/features/reports.md): summary, periods, the worst period, issues,
+    /// A top-down report of whole UTC days: summary, periods, the worst period, issues,
     /// worst and best terminals, and chart data with what stands out. Reads only pre-counted tables.
     /// </summary>
     private static async Task<Results<Ok<Report>, ValidationProblem>> GetReport(
@@ -166,7 +166,7 @@ internal static class DataEndpoints
     }
 
     /// <summary>
-    /// The personal fields of the workflows a filter reads (docs/features/datasets.md). Empty for admins: they see
+    /// The personal fields of the workflows a filter reads. Empty for admins: they see
     /// personal data; everyone else gets it masked, the AI tools included (they call with the user's own token).
     /// </summary>
     private static async Task<Dictionary<string, HashSet<string>>> PersonalFor(RowFilter f, Datasets datasets, HttpContext http, CancellationToken ct) =>
@@ -351,7 +351,7 @@ internal static class DataEndpoints
     }
 
     /// <summary>
-    /// A measure per value of one dimension, one page at a time (docs/features/measures.md). Every value is listed;
+    /// A measure per value of one dimension, one page at a time. Every value is listed;
     /// a personal field is refused.
     /// </summary>
     private static async Task<Results<Ok<PageOf<MeasureTotalDto>>, ValidationProblem>> Measures(
@@ -380,7 +380,7 @@ internal static class DataEndpoints
     }
 
     /// <summary>
-    /// What the last read of a dedupe workflow changed, the largest relative changes first (docs/features/measures.md).
+    /// What the last read of a dedupe workflow changed, the largest relative changes first.
     /// Empty items before a second read.
     /// </summary>
     private static async Task<Results<Ok<MeasureChangesDto>, ValidationProblem>> MeasureChangesOf(
@@ -398,7 +398,7 @@ internal static class DataEndpoints
     }
 
     /// <summary>
-    /// A dedupe workflow's measure per UTC day and dimension value as it stood at <c>asOf</c> (docs/features/measures.md):
+    /// A dedupe workflow's measure per UTC day and dimension value as it stood at <c>asOf</c>:
     /// pace, for example the bookings held for each stay day as of an earlier day. Dimension and measure "" give the row
     /// count of all rows. At most 400 days from..to.
     /// </summary>
@@ -426,7 +426,7 @@ internal static class DataEndpoints
     }
 
     /// <summary>
-    /// Workflows side by side by their dataset subject (docs/features/measures.md): one row per subject, one value per
+    /// Workflows side by side by their dataset subject: one row per subject, one value per
     /// column, null where the subject has no rows. Read-only; a POST because the columns are a list.
     /// </summary>
     private static async Task<Results<Ok<JoinDto>, ValidationProblem>> JoinMeasures(JoinRequest q, SubjectJoin join, CancellationToken ct)
@@ -593,7 +593,7 @@ internal static class DataEndpoints
     }
 
     /// <summary>
-    /// A rule's results in one answer (docs/features/rules.md): how many cases, how long, how much of the time, per group,
+    /// A rule's results in one answer: how many cases, how long, how much of the time, per group,
     /// over time, and the longest ones. The same shape for event rules and condition rules.
     /// </summary>
     private static async Task<Results<Ok<RuleResultDto>, NotFound, ValidationProblem, StatusCodeHttpResult>> RuleResultsOf(

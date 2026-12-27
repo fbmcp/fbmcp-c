@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Fbmcp.Api.Core.Configs;
 
 /// <summary>
-/// The <c>dataset</c> block of each workflow's latest revision (docs/features/datasets.md): what the rows are, and
+/// The <c>dataset</c> block of each workflow's latest revision: what the rows are, and
 /// which fields are personal. The latest revision decides for every row of the workflow, old rows included, so a
 /// field marked personal today is masked in rows sent before.
 /// </summary>
@@ -40,7 +40,7 @@ internal sealed class Datasets(FbmcpDbContext db)
     }
 
     /// <summary>
-    /// Each dedupe workflow's stored data, by workflow id (docs/features/datasets.md): its last deduped run, when, and
+    /// Each dedupe workflow's stored data, by workflow id: its last deduped run, when, and
     /// how many rows are stored now. Workflows with no deduped run are left out.
     /// </summary>
     public async Task<Dictionary<string, DedupedData>> DedupedAsync(IReadOnlyCollection<string> workflowIds, CancellationToken ct) =>
@@ -121,7 +121,7 @@ internal sealed class Datasets(FbmcpDbContext db)
 internal sealed record DedupedData(string WorkflowId, string RunId, DateTimeOffset At, long Rows);
 
 /// <summary>
-/// Hides personal values in a row (docs/features/datasets.md): each personal attribute becomes <see cref="Token"/>,
+/// Hides personal values in a row: each personal attribute becomes <see cref="Token"/>,
 /// and so does every place its value appears in the raw line, as written or CSV-quoted. A value too short to find
 /// safely (under 3 characters) masks the whole raw line instead.
 /// </summary>

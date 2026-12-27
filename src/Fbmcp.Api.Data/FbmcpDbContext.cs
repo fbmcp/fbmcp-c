@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Metadata;
 namespace Fbmcp.Api.Data;
 
 /// <summary>
-/// The fbmcp-c database (docs/database.md). Names are snake_case. Parts EF Core cannot
+/// The fbmcp-c database. Names are snake_case. Parts EF Core cannot
 /// express (the partitioned report_rows table, the append-only triggers) are raw SQL in the migrations.
 /// </summary>
 public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : DbContext(options)

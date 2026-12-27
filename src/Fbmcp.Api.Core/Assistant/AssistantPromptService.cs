@@ -26,7 +26,7 @@ internal sealed record AssistantPromptDocument(
 }
 
 /// <summary>
-/// The installation's instructions for the assistant, one per vertical (docs/features/assistant.md). They are added
+/// The installation's instructions for the assistant, one per vertical. They are added
 /// below fbmcp-assist's own rules, which they cannot replace.
 /// </summary>
 internal sealed class AssistantPromptService(FbmcpDbContext db, TimeProvider time)

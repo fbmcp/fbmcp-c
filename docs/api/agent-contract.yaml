@@ -1,7 +1,7 @@
 # Copy of fbmcp-w's docs/api/openapi.yaml, with source leases and cursors (2026-12-14).
-# fbmcp-c shares no code with fbmcp-w (docs/plan.md, Q9). When fbmcp-w changes its contract, copy the
+# fbmcp-c shares no code with fbmcp-w. When fbmcp-w changes its contract, copy the
 # file again by hand; the contract tests then show what fbmcp-c must change.
-# The remote API that fbmcp-w calls (docs/plan.md, section 6).
+# The remote API that fbmcp-w calls.
 # fbmcp-w only makes outbound calls; the API never calls fbmcp-w (Q1).
 # This file is the contract the separate API implementation must follow.
 openapi: 3.1.0

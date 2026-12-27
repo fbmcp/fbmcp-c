@@ -17,7 +17,7 @@ internal enum EventsOutcome
     NotFound,
 }
 
-/// <summary>Run events and results (docs/features/runs.md).</summary>
+/// <summary>Run events and results.</summary>
 internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
 {
     public const string ResultType = "run.result";
@@ -139,7 +139,7 @@ internal sealed class RunService(FbmcpDbContext db, TimeProvider time)
             }
         }
 
-        // Rule summaries (docs/features/rules.md); an invalid entry is skipped, the rest of the result still counts.
+        // Rule summaries; an invalid entry is skipped, the rest of the result still counts.
         if (!dedupe && JsonValues.Get(data, "rules") is JsonObject rules && JsonValues.Get(rules, "summary") is JsonArray ruleSummary)
         {
             string instance = JsonValues.String(JsonValues.Get(data, "instanceId")) ?? run.AgentId;

@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 namespace Fbmcp.Api.Data.Migrations
 {
-    /// <summary>run_categories: per-category matched-row counts (docs/features/categories.md).</summary>
+    /// <summary>run_categories: per-category matched-row counts.</summary>
     public partial class Categories : Migration
     {
         /// <inheritdoc />

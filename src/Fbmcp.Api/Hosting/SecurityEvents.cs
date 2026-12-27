@@ -10,8 +10,7 @@ namespace Fbmcp.Api.Hosting;
 /// <summary>
 /// Writes one warning to the log category <c>Fbmcp.Security</c> for every refused request: 401 (no or a bad token),
 /// 403 (a missing role, a disabled agent) and 429 (a rate limit). Each line has the method, the path (never the query),
-/// the user or agent, and the client address, so a log collector can alert on token guessing or role probing
-/// (docs/features/auth.md).
+/// the user or agent, and the client address, so a log collector can alert on token guessing or role probing.
 /// </summary>
 internal static partial class SecurityEvents
 {

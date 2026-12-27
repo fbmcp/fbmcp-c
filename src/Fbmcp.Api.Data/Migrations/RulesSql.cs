@@ -4,7 +4,7 @@
 namespace Fbmcp.Api.Data.Migrations;
 
 /// <summary>
-/// Rule rows and rule rollups (docs/features/rules.md). Rule rows are segments like match rows, told apart by
+/// Rule rows and rule rollups. Rule rows are segments like match rows, told apart by
 /// <c>rule</c>: '' for match rows, the rule's name for rule rows. Every row query names the rule it reads, so match rows
 /// never mix with rule rows. Existing rows get '' without a table rewrite (a constant default).
 /// </summary>

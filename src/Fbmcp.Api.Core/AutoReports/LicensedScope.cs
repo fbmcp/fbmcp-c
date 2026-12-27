@@ -9,8 +9,8 @@ using Microsoft.Extensions.Options;
 namespace Fbmcp.Api.Core.AutoReports;
 
 /// <summary>
-/// The license check for work without a request. It asks for what the operator API asks for (docs/features/licensing.md):
-/// usable licenses of fbmcp-c and daph (or fbmcp-c alone in headless mode). Without them no automatic report is made.
+/// The license check for work without a request. It asks for what the operator API asks for:
+/// usable licenses of fbmcp-c and daph (or fbmcp-c alone in headless mode). Without them no automatic report is made and no alert is evaluated.
 /// </summary>
 internal static class LicensedScope
 {

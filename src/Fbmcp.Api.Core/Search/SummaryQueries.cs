@@ -18,7 +18,7 @@ internal sealed record SummaryFilter(string? RunId, string? Workflow, string? Te
 
 internal sealed record SummaryTotal(string? Workflow, string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 
-/// <summary>Summary rows, and totals across runs (docs/features/summaries.md).</summary>
+/// <summary>Summary rows, and totals across runs.</summary>
 internal sealed class SummaryQueries(FbmcpDbContext db)
 {
     /// <summary>

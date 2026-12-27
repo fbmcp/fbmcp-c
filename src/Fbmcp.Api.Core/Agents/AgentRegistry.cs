@@ -21,7 +21,7 @@ internal enum RegisterOutcome
     UnknownAgent,
 }
 
-/// <summary>Agents: register with the session rule, last-seen times, and the admin side (docs/features/auth.md).</summary>
+/// <summary>Agents: register with the session rule, last-seen times, and the admin side.</summary>
 internal sealed class AgentRegistry(FbmcpDbContext db, TimeProvider time, IOptions<AgentsOptions> options)
 {
     public TimeSpan ActivityWindow => TimeSpan.FromSeconds(options.Value.ActivityWindowSeconds);

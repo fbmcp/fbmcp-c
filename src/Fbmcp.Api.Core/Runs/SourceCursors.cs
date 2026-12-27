@@ -36,7 +36,7 @@ internal sealed record SourceState(
 internal sealed record SourceResult(SourceOutcome Outcome, SourceState? State = null, string? Error = null);
 
 /// <summary>
-/// The cursor and read lease of each workflow that reads an API or a database (docs/features/sources.md). A run takes
+/// The cursor and read lease of each workflow that reads an API or a database. A run takes
 /// the lease before it reads, so no two runs read the same source at once, and stores its cursor once every row it
 /// sent is stored, which also ends the lease. Only the lease holder stores a cursor, and it started from the stored
 /// one, so a cursor never moves back.

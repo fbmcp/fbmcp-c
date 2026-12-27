@@ -10,7 +10,7 @@ using Fbmcp.Api.Core.Segments;
 namespace Fbmcp.Api.Core.Dedupe;
 
 /// <summary>
-/// What makes a row of a dedupe workflow the same row (docs/features/datasets.md). The hash covers the terminal, the
+/// What makes a row of a dedupe workflow the same row. The hash covers the terminal, the
 /// time and every stored value, by attribute name; not the line number, the file, archive or path it was read from, nor
 /// values taken from those names, so the same booking in tomorrow's export is the same row. A missing value and a
 /// missing column hash the same.

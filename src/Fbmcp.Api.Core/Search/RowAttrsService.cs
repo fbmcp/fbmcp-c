@@ -13,8 +13,8 @@ internal sealed record RowAttr(string Attr, long Count, double Min, double Max);
 
 /// <summary>
 /// The numeric attributes of the rows in a time range, most frequent first: what the portal offers to chart,
-/// so nobody has to guess attribute names. Whole minutes come from the per-minute numeric rollups
-/// (docs/performance/chart-rollups.md); the partial minutes at the edges decode segments, like the series
+/// so nobody has to guess attribute names. Whole minutes come from the per-minute numeric rollups;
+/// the partial minutes at the edges decode segments, like the series
 /// endpoint. Text and attribute filters are not supported: they would decode every segment.
 /// </summary>
 internal sealed class RowAttrsService(SegmentQuery segments)

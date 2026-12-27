@@ -24,7 +24,7 @@ internal enum RouteAudience
 }
 
 /// <summary>
-/// The audience of every operator call, by its operation id (docs/features/separate-users.md). With
+/// The audience of every operator call, by its operation id. With
 /// <c>Access:SeparateUsers</c> the staff calls need the operator role, on top of the role they always need. A call that
 /// is not listed here counts as a staff call, and a test fails until it is listed.
 /// </summary>

@@ -11,7 +11,7 @@ using Fbmcp.Api.Core.Homes;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>What homes sold and rented for by area, from a register (docs/features/homes.md).</summary>
+/// <summary>What homes sold and rented for by area, from a register.</summary>
 public class AreaPriceTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private const string Marina = "Marsa Dubai", Circle = "Al Barsha South Fourth";

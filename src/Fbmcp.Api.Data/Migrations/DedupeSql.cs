@@ -4,7 +4,7 @@
 namespace Fbmcp.Api.Data.Migrations;
 
 /// <summary>
-/// Dedupe workflows (docs/features/datasets.md): where each key's current row lives, and the rows that a newer version
+/// Dedupe workflows: where each key's current row lives, and the rows that a newer version
 /// of their key replaced. Like the segment store, no column references runs, and text keys compare as bytes.
 /// </summary>
 internal static class DedupeSql

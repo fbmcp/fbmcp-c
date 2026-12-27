@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>Dataset measures from fbmcp-w (docs/features/measures.md).</summary>
+/// <summary>Dataset measures from fbmcp-w.</summary>
 public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private static string NewRun() => Ids.NewUlid(DateTimeOffset.UtcNow);

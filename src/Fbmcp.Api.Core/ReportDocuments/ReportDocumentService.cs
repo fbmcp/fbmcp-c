@@ -65,7 +65,7 @@ internal static class ReportStatus
     public const string Final = "final";
 }
 
-/// <summary>What an automatic report is about and where its AI summary stands (docs/features/automatic-reports.md).</summary>
+/// <summary>What an automatic report is about and where its AI summary stands.</summary>
 internal sealed record AutomaticReport(
     string Workspace, string Cadence, DateTimeOffset ProducedAt, bool NoData, bool NewerData, string Ai, string? AiNote);
 
@@ -94,7 +94,7 @@ internal sealed record ReportInput(
     string? Status, DashboardVisibility? Visibility);
 
 /// <summary>
-/// Users' reports (docs/features/report-documents.md). Like dashboards, a report is its owner's; "everyone" lets every
+/// Users' reports. Like dashboards, a report is its owner's; "everyone" lets every
 /// signed-in user read it. Export to DOCX and PDF happens in the portal; fbmcp-c only stores the blocks.
 /// </summary>
 internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvider time, IOptions<AccessOptions> accessOptions)

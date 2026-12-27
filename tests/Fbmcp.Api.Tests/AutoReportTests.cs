@@ -9,7 +9,7 @@ using Fbmcp.Api.Core.ReportDocuments;
 
 namespace Fbmcp.Api.Tests;
 
-/// <summary>When automatic reports are due, what a workspace is, and how numbers read (docs/features/automatic-reports.md).</summary>
+/// <summary>When automatic reports are due, what a workspace is, and how numbers read.</summary>
 public class AutoReportTests
 {
     private static readonly TimeSpan Grace = TimeSpan.FromHours(12);

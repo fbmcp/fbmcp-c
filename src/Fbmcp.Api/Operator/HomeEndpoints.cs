@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// Homes that several agencies advertise (docs/features/homes.md). Everyone reads the totals; single adverts are for
+/// Homes that several agencies advertise. Everyone reads the totals; single adverts are for
 /// operators, who check them.
 /// </summary>
 internal static class HomeEndpoints

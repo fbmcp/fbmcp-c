@@ -124,7 +124,7 @@ public class ContractTests(ApiFactory api) : IClassFixture<ApiFactory>
         }
     }
 
-    /// <summary>Facts of fbmcp-w's client that the YAML does not say (docs/features/agent-api.md), checked the way the client works.</summary>
+    /// <summary>Facts of fbmcp-w's client that the YAML does not say, checked the way the client works.</summary>
     [Fact]
     public async Task The_client_reads_a_strong_etag()
     {

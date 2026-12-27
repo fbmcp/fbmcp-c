@@ -42,7 +42,7 @@ internal sealed record LastMade(DateOnly From, DateTimeOffset At, bool NoData);
 /// <summary>A report that is due.</summary>
 internal sealed record DueReport(ReportSpanDays Days, bool NoData);
 
-/// <summary>Which report is due when (docs/features/automatic-reports.md). Pure.</summary>
+/// <summary>Which report is due when. Pure.</summary>
 internal static class ReportCalendar
 {
     public static ReportSpanDays PeriodOf(DateOnly day, string cadence)

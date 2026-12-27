@@ -7,7 +7,7 @@ using Fbmcp.Api.Data;
 
 namespace Fbmcp.Api.Core.Measures;
 
-/// <summary>Reads and merges measure rows from fbmcp-w (docs/features/measures.md).</summary>
+/// <summary>Reads and merges measure rows from fbmcp-w.</summary>
 internal static class MeasureInput
 {
     public const int MaxName = 128;

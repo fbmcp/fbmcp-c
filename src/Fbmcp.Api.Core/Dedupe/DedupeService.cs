@@ -11,7 +11,7 @@ using NpgsqlTypes;
 namespace Fbmcp.Api.Core.Dedupe;
 
 /// <summary>
-/// Dedupe workflows (docs/features/datasets.md). Rows arrive as they are read; once a run has ended, fbmcp-c goes over
+/// Dedupe workflows. Rows arrive as they are read; once a run has ended, fbmcp-c goes over
 /// the UTC days it touched, in run order:
 /// <list type="bullet">
 /// <item>a row already stored (same hash) is dropped;</item>

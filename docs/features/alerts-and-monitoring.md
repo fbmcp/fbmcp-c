@@ -6,7 +6,7 @@
 
 Implemented in `src/Fbmcp.Api.Core/Alerts/` (`AlertEvaluator`, `AlertStateMachine`, `AlertService`), `AlertEvaluatorJob`, and `src/Fbmcp.Api/Operator/AlertEndpoints.cs`:
 
-- `AlertEvaluatorJob` runs every `Alerts:IntervalSeconds` (default `60s`, disabled when `Alerts:Enabled=false`). With `Monitoring:Enabled=false` it is not registered and none of these calls exist ([separate-users.md](./separate-users.md)).
+- `AlertEvaluatorJob` runs every `Alerts:IntervalSeconds` (default `60s`, disabled when `Alerts:Enabled=false`). With `Monitoring:Enabled=false` it is not registered and none of these calls exist ([separate-users.md](./separate-users.md)). Each round first checks the `fbmcp-c` and `daph` licenses (`LicensedScope`; `fbmcp-c` alone in headless mode) and evaluates nothing, with a warning in the log, when one is not usable. It also stops before reading any rows when no workflow has the `monitoring` preset.
 - Each candidate signal is fingerprinted as `SHA256(workspace|workflowId|signalKey|entity)` and stored in `alert_instances` (unique index on `fingerprint`) with check constraints:
   - `state IN ('pending', 'firing', 'acknowledged', 'resolved')`
   - `severity IN ('critical', 'warning', 'info')`

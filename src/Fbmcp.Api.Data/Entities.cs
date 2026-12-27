@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
-// The tables of docs/database.md. JSON columns are strings mapped to jsonb, so the
+// The database tables. JSON columns are strings mapped to jsonb, so the
 // services decide how to read and write them. Times are always UTC.
 
 namespace Fbmcp.Api.Data;
@@ -12,7 +12,7 @@ public sealed class Workflow
     public long LatestRevision { get; set; }
     public string? Description { get; set; }
 
-    /// <summary>jsonb object of the Overview's attention thresholds this workflow overrides (docs/features/overview.md), or null.</summary>
+    /// <summary>jsonb object of the Overview's attention thresholds this workflow overrides, or null.</summary>
     public string? Thresholds { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
@@ -150,7 +150,7 @@ public sealed class Run
     public string? Result { get; set; }
 
     /// <summary>
-    /// A run of a dedupe workflow (docs/features/datasets.md): null while it runs, then one of <see cref="DedupeStates"/>.
+    /// A run of a dedupe workflow: null while it runs, then one of <see cref="DedupeStates"/>.
     /// Always null for other workflows.
     /// </summary>
     public string? Dedupe { get; set; }
@@ -159,7 +159,7 @@ public sealed class Run
     public DateTimeOffset? DedupeAt { get; set; }
 }
 
-/// <summary>Where a run of a dedupe workflow stands (docs/features/datasets.md).</summary>
+/// <summary>Where a run of a dedupe workflow stands.</summary>
 public static class DedupeStates
 {
     /// <summary>The run ended well; fbmcp-c has yet to drop its repeated rows and recompute the totals.</summary>
@@ -198,12 +198,12 @@ public sealed class RunEvent
     public DateTimeOffset ReceivedAt { get; set; }
 }
 
-/// <summary>One filtered detail row, as read back from its segment (docs/segment-format.md). Not a table.</summary>
+/// <summary>One filtered detail row, as read back from its segment. Not a table.</summary>
 public sealed class ReportRow
 {
     public long Id { get; set; }
 
-    /// <summary>'' for a match row; the rule's name for a rule row (docs/features/rules.md).</summary>
+    /// <summary>'' for a match row; the rule's name for a rule row.</summary>
     public string Rule { get; set; } = "";
     public DateTimeOffset ReceivedAt { get; set; }
     public string RunId { get; set; } = "";
@@ -260,7 +260,7 @@ public static class SummarySources
     public const string Reporter = "reporter";
 }
 
-/// <summary>One category count: how many rows of a run matched a category value on a UTC day (docs/features/categories.md).</summary>
+/// <summary>One category count: how many rows of a run matched a category value on a UTC day.</summary>
 public sealed class RunCategory
 {
     public string RunId { get; set; } = "";
@@ -280,7 +280,7 @@ public sealed class RunCategory
 }
 
 /// <summary>
-/// One measure of one group of a run (docs/features/measures.md): rows of a UTC day ("" without a time) with one value
+/// One measure of one group of a run: rows of a UTC day ("" without a time) with one value
 /// of one dimension ("" and "" for every row). Measure "" is the row count. fbmcp-w may send a group more than once; the
 /// counts add up and the sketches merge.
 /// </summary>
@@ -323,7 +323,7 @@ public static class CategorySources
 }
 
 /// <summary>
-/// One rule's instances with one outcome, on one terminal and UTC day, in one run (docs/features/rules.md). Durations
+/// One rule's instances with one outcome, on one terminal and UTC day, in one run. Durations
 /// are whole milliseconds over the instances that have one; <see cref="Sketch"/> is their histogram, for percentiles.
 /// </summary>
 public sealed class RunRuleSummary
@@ -435,7 +435,7 @@ public sealed class PortalAction
 }
 
 /// <summary>
-/// One piece of portal usage reported by the browser (docs/features/usage.md): active time on a page, or a named action.
+/// One piece of portal usage reported by the browser: active time on a page, or a named action.
 /// Never a URL, a query string, a field value or a keystroke.
 /// </summary>
 public sealed class UsageEvent
@@ -501,7 +501,7 @@ public sealed class LicenseClock
     public DateTimeOffset HighWater { get; set; }
 }
 
-/// <summary>A user's own dashboard of AI-mode tiles (docs/features/dashboards.md). Only its owner reads or changes it.</summary>
+/// <summary>A user's own dashboard of AI-mode tiles. Only its owner reads or changes it.</summary>
 public sealed class Dashboard
 {
     public Guid Id { get; set; }
@@ -547,7 +547,7 @@ public sealed class DashboardShare
 }
 
 /// <summary>
-/// One user's named workflow groups, as one jsonb list (docs/features/workflow-groups.md). Only the portal's workflow
+/// One user's named workflow groups, as one jsonb list. Only the portal's workflow
 /// picker reads them; they change no data and no workflow.
 /// </summary>
 public sealed class WorkflowGroupList
@@ -565,7 +565,7 @@ public sealed class WorkflowGroupList
 }
 
 /// <summary>
-/// The installation's own instructions for the AI assistant in one dashboard vertical (docs/features/assistant.md). The
+/// The installation's own instructions for the AI assistant in one dashboard vertical. The
 /// assistant's shipped rules for the vertical live in fbmcp-assist; this row only adds to them.
 /// </summary>
 public sealed class AssistantPrompt
@@ -588,7 +588,7 @@ public sealed class AssistantPrompt
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
-/// <summary>One rating of an assistant answer (docs/features/assistant.md). Admins read them to improve the prompts.</summary>
+/// <summary>One rating of an assistant answer. Admins read them to improve the prompts.</summary>
 public sealed class AssistantFeedback
 {
     public Guid Id { get; set; }
@@ -611,7 +611,7 @@ public sealed class AssistantFeedback
 }
 
 /// <summary>
-/// A user's report (docs/features/report-documents.md): a title, a date range and blocks (headings, text, charts,
+/// A user's report: a title, a date range and blocks (headings, text, charts,
 /// tables, KPI rows, page breaks). A finalised report keeps the numbers of its charts, so an export matches its text.
 /// </summary>
 public sealed class ReportDocument
@@ -652,7 +652,7 @@ public sealed class ReportDocument
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 
-    // An automatic report (docs/features/automatic-reports.md). All null or false for a user's own report.
+    // An automatic report. All null or false for a user's own report.
 
     /// <summary>"daily", "weekly" or "monthly".</summary>
     public string? Cadence { get; set; }
@@ -697,8 +697,8 @@ public static class ReportAiStates
 }
 
 /// <summary>
-/// The settings and progress of one workspace's daily, weekly or monthly automatic report
-/// (docs/features/automatic-reports.md). Without a row the defaults apply.
+/// The settings and progress of one workspace's daily, weekly or monthly automatic report.
+/// Without a row the defaults apply.
 /// </summary>
 public sealed class ReportSchedule
 {
@@ -720,7 +720,7 @@ public sealed class ReportSchedule
     public DateTimeOffset? UpdatedAt { get; set; }
 }
 
-/// <summary>One advert of a home at one agency (docs/features/homes.md). Its rows in the store are never changed; this says which home it is.</summary>
+/// <summary>One advert of a home at one agency. Its rows in the store are never changed; this says which home it is.</summary>
 public sealed class HomeListing
 {
     /// <summary>Counts up from the first listing seen. The smallest number of a home's listings is the home's number.</summary>
@@ -742,7 +742,7 @@ public sealed class HomeListing
     public string Facts { get; set; } = "{}";
 }
 
-/// <summary>Two listings that may be one home: what the matching said and what a person answered (docs/features/homes.md).</summary>
+/// <summary>Two listings that may be one home: what the matching said and what a person answered.</summary>
 public sealed class HomePair
 {
     /// <summary>The smaller of the two listing numbers.</summary>
@@ -776,7 +776,7 @@ public sealed class HomePair
     public bool Refused { get; set; }
 }
 
-/// <summary>How far the matching of one market is (docs/features/homes.md).</summary>
+/// <summary>How far the matching of one market is.</summary>
 public sealed class HomeMarket
 {
     public string Market { get; set; } = "";
@@ -813,7 +813,7 @@ public sealed class SavedFilterList
 }
 
 /// <summary>
-/// The cursor and read lease of a workflow that reads a source (docs/features/sources.md): one row per workflow.
+/// The cursor and read lease of a workflow that reads a source: one row per workflow.
 /// </summary>
 public sealed class SourceCursor
 {
@@ -831,7 +831,7 @@ public sealed class SourceCursor
     public string? CursorAgentId { get; set; }
     public DateTimeOffset? SavedAt { get; set; }
 
-    /// <summary>The agent reading the source now, if any (docs/features/sources.md).</summary>
+    /// <summary>The agent reading the source now, if any.</summary>
     public string? LeaseAgentId { get; set; }
 
     public string? LeaseRunId { get; set; }

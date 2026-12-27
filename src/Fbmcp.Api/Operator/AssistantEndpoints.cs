@@ -15,8 +15,8 @@ using Microsoft.Extensions.Options;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// What the installation adds to the AI assistant: instructions per dashboard vertical, and ratings of its answers
-/// (docs/features/assistant.md). fbmcp-assist reads the instructions with the asking user's token.
+/// What the installation adds to the AI assistant: instructions per dashboard vertical, and ratings of its answers.
+/// fbmcp-assist reads the instructions with the asking user's token.
 /// </summary>
 internal static class AssistantEndpoints
 {

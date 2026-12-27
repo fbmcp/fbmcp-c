@@ -7,7 +7,7 @@ using Fbmcp.Api.Core.Configs;
 namespace Fbmcp.Api.Core.Dedupe;
 
 /// <summary>
-/// What fbmcp-c needs from a dedupe workflow's latest config (docs/features/datasets.md): its key, which columns say
+/// What fbmcp-c needs from a dedupe workflow's latest config: its key, which columns say
 /// nothing about the row itself, and what its summary, categories and measures count.
 /// </summary>
 internal sealed record DedupeSpec(
@@ -22,7 +22,7 @@ internal sealed record DedupeSpec(
     IReadOnlyList<string> SubjectDimensions)
 {
     /// <summary>
-    /// The columns a rule row has besides its first line's own (fbmcp-w docs/features/rules.md): what the instance
+    /// The columns a rule row has besides its first line's own: what the instance
     /// did, not which line started it. A flow instance is known by its rule and that first line.
     /// </summary>
     public IReadOnlySet<string> RuleColumns { get; init; } = new HashSet<string>();

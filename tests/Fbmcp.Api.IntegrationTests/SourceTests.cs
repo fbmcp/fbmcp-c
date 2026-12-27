@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>Workflows that read an API or a database: read leases and cursors (docs/features/sources.md).</summary>
+/// <summary>Workflows that read an API or a database: read leases and cursors.</summary>
 public class SourceTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private static string NewRun() => Ids.NewUlid(DateTimeOffset.UtcNow);

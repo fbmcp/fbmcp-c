@@ -15,7 +15,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>Users' dashboards (own and shared), and the tile spec check (docs/features/dashboards.md).</summary>
+/// <summary>Users' dashboards (own and shared), and the tile spec check.</summary>
 internal static class DashboardEndpoints
 {
     public static void Map(RouteGroupBuilder api)

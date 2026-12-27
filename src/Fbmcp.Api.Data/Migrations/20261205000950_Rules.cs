@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Fbmcp.Api.Data.Migrations
 {
     /// <summary>
-    /// Business rules (docs/features/rules.md): run_rule_summaries, rule_rollup_1m, and a rule column on the segment
+    /// Business rules: run_rule_summaries, rule_rollup_1m, and a rule column on the segment
     /// and row rollup tables.
     /// </summary>
     public partial class Rules : Migration

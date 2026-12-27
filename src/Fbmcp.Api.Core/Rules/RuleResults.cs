@@ -17,7 +17,7 @@ internal sealed record RuleResultFilter(
     DateTimeOffset? From, DateTimeOffset? To, string? Terminal, IReadOnlyList<QueryFilter> Where, int MaxItems = 200, int MaxGroups = 50);
 
 /// <summary>
-/// A rule's results in one answer (docs/features/rules.md): cases, groups, change over time and impact, the same for event
+/// A rule's results in one answer: cases, groups, change over time and impact, the same for event
 /// rules (read from their stored rows) and condition rules (evaluated on the stored data).
 /// </summary>
 internal sealed class RuleResults(FbmcpDbContext db, SegmentQuery segments, ConditionCases conditions, Datasets datasets)

@@ -31,15 +31,15 @@ internal sealed partial class AlertEvaluator(
     public async Task<int> EvaluateAsync(CancellationToken ct)
     {
         DateTimeOffset now = time.GetUtcNow();
-        IReadOnlyDictionary<string, double> defaults = await detection.EffectiveAsync(ct);
-        Overview ov = await overview.LoadAsync(now, null, ct);
-
         // Map workflowId -> (workspace slug, preset, rule alert configs).
         var workflowMeta = await LoadWorkflowMetaAsync(ct);
         if (!workflowMeta.Values.Any(m => m.Preset == "monitoring"))
         {
             return 0;
         }
+        // Read only when there is something to watch: the overview counts every workflow's rows.
+        IReadOnlyDictionary<string, double> defaults = await detection.EffectiveAsync(ct);
+        Overview ov = await overview.LoadAsync(now, null, ct);
         var candidates = new List<AlertCandidate>();
 
         int defFor = Math.Max(0, options.Value.DefaultForDurationSeconds);

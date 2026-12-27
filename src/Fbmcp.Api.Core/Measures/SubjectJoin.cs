@@ -58,7 +58,7 @@ internal sealed class JoinRefused(Dictionary<string, string[]> errors) : Excepti
 }
 
 /// <summary>
-/// Puts workflows side by side by <c>dataset.subject.field</c> (docs/features/measures.md): one row per subject, one value
+/// Puts workflows side by side by <c>dataset.subject.field</c>: one row per subject, one value
 /// per column. Measure aggregates and counts read <c>run_measures</c> (the subject field is a measure dimension);
 /// a dimension value is read from the workflow's rows, because measures group one dimension at a time and so cannot
 /// tell which student is female. Personal fields are refused, like the measures API.

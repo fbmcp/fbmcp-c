@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
-// Bodies of the operator API (docs/features/operator-api.md), the portal's client is generated from them.
+// Bodies of the operator API, the portal's client is generated from them.
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Configs;
@@ -16,9 +16,9 @@ internal sealed record PageOf<T>(IReadOnlyList<T> Items, int Page, int PageSize,
 
 
 /// <summary>
-/// A workflow; <see cref="Dataset"/> is the latest revision's dataset block (docs/features/datasets.md), null for plain
+/// A workflow; <see cref="Dataset"/> is the latest revision's dataset block, null for plain
 /// events. <see cref="Preset"/> is its domain: the one the dataset names, else the one its fields suggest.
-/// <see cref="Source"/> is "api" or "db" for a workflow that reads a source (docs/features/sources.md), null for archives.
+/// <see cref="Source"/> is "api" or "db" for a workflow that reads a source, null for archives.
 /// </summary>
 internal sealed record WorkflowDto(string Id, long LatestRevision, string? Description, DateTimeOffset UpdatedAt, JsonObject? Thresholds,
     JsonObject? Dataset, DedupeDto? Dedupe, string Preset, string? Source)
@@ -31,7 +31,7 @@ internal sealed record WorkflowDto(string Id, long LatestRevision, string? Descr
     internal static JsonObject? ParseThresholds(string? json) => json is null ? null : JsonNode.Parse(json) as JsonObject;
 }
 
-/// <summary>A dedupe workflow's stored data (docs/features/datasets.md): its last deduped run, when, and the rows stored now.</summary>
+/// <summary>A dedupe workflow's stored data: its last deduped run, when, and the rows stored now.</summary>
 internal sealed record DedupeDto(string RunId, DateTimeOffset At, long Rows);
 
 internal sealed record RevisionDto(
@@ -138,7 +138,7 @@ internal sealed record RunQuery : PageQuery
     public string? CycleId { get; init; }
     public string? WorkId { get; init; }
 
-    /// <summary>true: only runs that are going on now (docs/features/runs.md).</summary>
+    /// <summary>true: only runs that are going on now.</summary>
     public bool? Active { get; init; }
 }
 
@@ -202,7 +202,7 @@ internal record RowQuery : PageQuery
 
 
 
-    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
+    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance.</summary>
     public string? Rule { get; init; }
 
     public RowFilter ToFilter() => new()
@@ -316,7 +316,7 @@ internal sealed record RowHistogramQuery
     public int? MaxSeries { get; init; }
 
 
-    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
+    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance.</summary>
     public string? Rule { get; init; }
 
     public RowFilter ToFilter() => new()
@@ -359,7 +359,7 @@ internal sealed record RowSeriesQuery
     /// <summary>Optional dimension/attribute (or <c>@source</c>) to split the series by (top 12 series returned).</summary>
     public string? By { get; init; }
 
-    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
+    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance.</summary>
     public string? Rule { get; init; }
 
     public RowFilter ToFilter() => new()
@@ -400,7 +400,7 @@ internal sealed record RowAttrsQuery
     public DateTimeOffset? To { get; init; }
 
 
-    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance (docs/features/rules.md).</summary>
+    /// <summary>Empty for match rows (the default); a rule's name for its rule rows, one per instance.</summary>
     public string? Rule { get; init; }
 
     public RowFilter ToFilter() => new()
@@ -441,7 +441,7 @@ internal sealed record SummaryQuery : PageQuery
 
 internal sealed record SummaryTotalDto(string? Workflow, string? Terminal, DateOnly? Day, long Matched, int Runs, DateTimeOffset? FirstTs, DateTimeOffset? LastTs);
 
-/// <summary>One workflow's measure over one dimension (docs/features/measures.md).</summary>
+/// <summary>One workflow's measure over one dimension.</summary>
 internal sealed record MeasureQuery : PageQuery
 {
     /// <summary>The workflow (one id).</summary>
@@ -1086,7 +1086,7 @@ internal sealed record ReportDocumentSummaryDto(
 }
 
 /// <summary>
-/// Only on a report that was made by itself (docs/features/automatic-reports.md). <c>Cadence</c> is daily, weekly or
+/// Only on a report that was made by itself. <c>Cadence</c> is daily, weekly or
 /// monthly. <c>NewerData</c>: data of its days arrived after it was made. <c>Ai</c> says where the AI summary stands:
 /// pending, added, off, failed or never; <c>AiNote</c> says why there is none.
 /// </summary>
@@ -1138,7 +1138,7 @@ internal sealed record SaveReportDocumentRequest(
     public Fbmcp.Api.Core.ReportDocuments.ReportInput ToInput() => new(Title, Preset, Range, From, To, Blocks, Status, Visibility);
 }
 
-/// <summary>The cursor and read lease of a workflow that reads a source (docs/features/sources.md).</summary>
+/// <summary>The cursor and read lease of a workflow that reads a source.</summary>
 internal sealed record SourceStateDto
 {
     public required string WorkflowId { get; init; }

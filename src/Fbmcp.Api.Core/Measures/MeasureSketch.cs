@@ -8,7 +8,7 @@ using System.Text.Json.Nodes;
 namespace Fbmcp.Api.Core.Measures;
 
 /// <summary>
-/// The spread of a measure's values (docs/features/measures.md). It keeps every distinct value with its count while there
+/// The spread of a measure's values. It keeps every distinct value with its count while there
 /// are at most <see cref="MaxExact"/> of them, so grades or scores stay exact. Past that it keeps signed log buckets:
 /// a positive value <c>x</c> goes to bucket <c>floor(ln(x) / ln(1.02))</c>, a negative one to the same bucket of
 /// <c>-x</c> on the negative side, and zero to its own count. A bucket's value is within 1% of every value in it.

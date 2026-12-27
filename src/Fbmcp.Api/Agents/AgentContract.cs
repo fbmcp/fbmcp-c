@@ -118,7 +118,7 @@ internal sealed record SourceLeaseRequest
     public string? RunId { get; init; }
 }
 
-/// <summary>The read lease and the cursor the read starts after (docs/features/sources.md).</summary>
+/// <summary>The read lease and the cursor the read starts after.</summary>
 internal sealed record SourceLeaseDocument
 {
     public required string RunId { get; init; }

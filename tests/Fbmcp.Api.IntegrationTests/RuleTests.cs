@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>Rule rows, rule rollups, rule summaries and the rules API (docs/features/rules.md).</summary>
+/// <summary>Rule rows, rule rollups, rule summaries and the rules API.</summary>
 public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private const long At10 = 1796032800000000000; // 2026-11-30T10:00:00Z

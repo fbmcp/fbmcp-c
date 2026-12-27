@@ -339,6 +339,18 @@ public sealed class SandboxServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task The_version_is_known_before_the_first_run()
+    {
+        using SandboxService s = Service();
+        Assert.False(Directory.Exists(_root));
+        Assert.Equal("0.0.0-fake", await s.VersionAsync(default));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_root));
+        }
+    }
+
+    [Fact]
     public async Task A_run_that_takes_too_long_is_killed_and_cleaned_up()
     {
         using SandboxService s = Service();

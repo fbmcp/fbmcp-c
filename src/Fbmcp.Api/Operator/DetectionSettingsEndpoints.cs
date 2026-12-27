@@ -11,7 +11,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>The portal-wide detection settings (docs/features/detection-settings.md): read by all, changed by operators and admins.</summary>
+/// <summary>The portal-wide detection settings: read by all, changed by operators and admins.</summary>
 internal static class DetectionSettingsEndpoints
 {
     public static void Map(RouteGroupBuilder api)

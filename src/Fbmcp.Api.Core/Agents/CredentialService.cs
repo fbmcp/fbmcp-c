@@ -13,7 +13,7 @@ namespace Fbmcp.Api.Core.Agents;
 internal sealed record AgentPrincipal(string AgentId, bool Disabled);
 
 /// <summary>
-/// Agent tokens (docs/features/auth.md): 32 random bytes, shown once. Only the SHA-256 of the token is stored.
+/// Agent tokens: 32 random bytes, shown once. Only the SHA-256 of the token is stored.
 /// </summary>
 internal sealed class CredentialService(FbmcpDbContext db, TimeProvider time)
 {

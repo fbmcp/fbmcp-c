@@ -31,7 +31,7 @@ public sealed class ShiftedTime : TimeProvider
 
 /// <summary>
 /// The API on its own throwaway database. The server is FBMCPC_TEST_POSTGRES (default: localhost),
-/// for example a local PostgreSQL 17+ (docs/database.md).
+/// for example a local PostgreSQL 17+.
 /// Keycloak tokens are signed with a test key instead of fetched keys.
 /// </summary>
 public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
@@ -63,6 +63,10 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         builder.UseSetting("Work:PollCheckMilliseconds", "100");
         // No reports by themselves: the tests of automatic reports run a round when they need one.
         builder.UseSetting("AutoReports:Enabled", "false");
+        // Alerts are evaluated when a test asks for it.
+        builder.UseSetting("Alerts:Enabled", "false");
+        // Runs are deduped when a test asks for it: the job would get to them first.
+        builder.UseSetting("Dedupe:IntervalSeconds", "86400");
         // Homes are matched when a test asks for it.
         builder.UseSetting("Homes:IntervalSeconds", "86400");
         // Licenses from a fresh folder, never ./licenses. TestLicenses clears FBMCP_C_LICENSE / DAPH_LICENSE at start.

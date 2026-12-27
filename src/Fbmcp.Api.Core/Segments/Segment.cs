@@ -9,7 +9,7 @@ using System.Text.Json.Nodes;
 namespace Fbmcp.Api.Core.Segments;
 
 /// <summary>
-/// The segment format (docs/segment-format.md). A segment holds up to <see cref="MaxRows"/> rows of one run and one
+/// The segment format. A segment holds up to <see cref="MaxRows"/> rows of one run and one
 /// source, all of one UTC day, as compressed columns. Its metadata (counts, time range, value sets, per-minute
 /// rollups) travels uncompressed, so fbmcp-c stores a segment without decompressing it.
 /// </summary>
@@ -67,7 +67,7 @@ internal sealed record SegmentRequestHeader(
 
 /// <summary>
 /// A rule segment's instances of one outcome whose first step is in one minute: their count, and over those with a
-/// duration (whole ms) the count, sum, min, max and duration sketch buckets (docs/features/rules.md).
+/// duration (whole ms) the count, sum, min, max and duration sketch buckets.
 /// </summary>
 internal sealed record RuleStat(
     long Minute, string Outcome, int Count, int DurCount, long DurSum, long DurMin, long DurMax, (int Bucket, long Count)[] Buckets);

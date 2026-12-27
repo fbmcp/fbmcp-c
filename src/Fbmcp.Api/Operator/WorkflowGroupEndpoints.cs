@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>Each user's named workflow groups for the portal's workflow picker (docs/features/workflow-groups.md).</summary>
+/// <summary>Each user's named workflow groups for the portal's workflow picker.</summary>
 internal static class WorkflowGroupEndpoints
 {
     public static void Map(RouteGroupBuilder api)

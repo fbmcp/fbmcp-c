@@ -6,7 +6,7 @@ using Fbmcp.Api.Core.Homes;
 
 namespace Fbmcp.Api.Tests;
 
-/// <summary>What an advert says, and which adverts become one home (docs/features/homes.md).</summary>
+/// <summary>What an advert says, and which adverts become one home.</summary>
 public class HomeTests
 {
     private static JsonObject Facts(string name, string value) => new() { [name] = value };

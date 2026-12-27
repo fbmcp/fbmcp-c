@@ -28,7 +28,7 @@ internal sealed record OverviewWorkflow(
 internal sealed record Overview(DateTimeOffset At, int BaselineDays, IReadOnlyList<OverviewWorkflow> Workflows);
 
 /// <summary>
-/// Every workflow's Overview numbers in one answer (docs/features/overview.md): the last 24 hours against the baseline
+/// Every workflow's Overview numbers in one answer: the last 24 hours against the baseline
 /// days (the whole UTC days before today), per terminal and per rule. The portal compares them; the thresholds stay there.
 /// The queries are the ones behind /summaries/totals, /rows/histogram and /rules/totals, run in this process.
 /// </summary>

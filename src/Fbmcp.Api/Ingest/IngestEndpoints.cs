@@ -17,7 +17,7 @@ using Fbmcp.Api.Licensing;
 namespace Fbmcp.Api.Ingest;
 
 /// <summary>
-/// Rows and summaries from the agent (docs/features/ingest.md), with the agent's own token. Rows come as segments
+/// Rows and summaries from the agent, with the agent's own token. Rows come as segments
 /// (/ingest/segments) or, from fbmdr's http reporter, as {"request": n, "rows": [...]} (/ingest/rows).
 /// </summary>
 internal static class IngestEndpoints
@@ -56,7 +56,7 @@ internal static class IngestEndpoints
         }
     }
 
-    /// <summary>The agent's compressed segments (docs/segment-format.md): stored as they arrive, never parsed as JSON.</summary>
+    /// <summary>The agent's compressed segments: stored as they arrive, never parsed as JSON.</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Segments(
         HttpRequest request, ClaimsPrincipal user, IngestService ingest, CancellationToken ct)
     {
@@ -75,17 +75,17 @@ internal static class IngestEndpoints
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
         Answer(await ingest.IngestCategoriesAsync(AgentClaims.AgentOf(user), body, ct));
 
-    /// <summary>A dataset's measures per day and dimension value, from fbmcp-w (docs/features/measures.md).</summary>
+    /// <summary>A dataset's measures per day and dimension value, from fbmcp-w.</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Measures(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
         Answer(await ingest.IngestMeasuresAsync(AgentClaims.AgentOf(user), body, ct));
 
-    /// <summary>How a cycle or local run ended (docs/features/runs.md): its status, times and statistics.</summary>
+    /// <summary>How a cycle or local run ended: its status, times and statistics.</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> RunEnd(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
         Answer(await ingest.IngestRunAsync(AgentClaims.AgentOf(user), body, ct));
 
-    /// <summary>Rule summary rows from fbmcp-w's rule summary reporter (docs/features/rules.md).</summary>
+    /// <summary>Rule summary rows from fbmcp-w's rule summary reporter.</summary>
     private static async Task<Results<NoContent, ValidationProblem, StatusCodeHttpResult>> Rules(
         [FromBody] JsonObject body, ClaimsPrincipal user, IngestService ingest, CancellationToken ct) =>
         Answer(await ingest.IngestRulesAsync(AgentClaims.AgentOf(user), body, ct));

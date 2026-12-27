@@ -16,7 +16,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// The workflow sandbox (docs/features/sandbox.md): run a config on one upload or paste through fbmcp-w's real
+/// The workflow sandbox: run a config on one upload or paste through fbmcp-w's real
 /// pipeline, and store nothing. The one row written is the action log entry, without any input text.
 /// </summary>
 internal static class SandboxEndpoints

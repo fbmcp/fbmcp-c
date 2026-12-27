@@ -13,7 +13,7 @@ using Fbmcp.Api.Data;
 namespace Fbmcp.Api.Core.Dedupe;
 
 /// <summary>
-/// The totals of one run of a dedupe workflow, computed by fbmcp-c from the rows it stores (docs/features/datasets.md): the
+/// The totals of one run of a dedupe workflow, computed by fbmcp-c from the rows it stores: the
 /// summary, the categories, the measures and the subject links, counted as fbmcp-w counts them while it reads.
 /// </summary>
 internal sealed class TotalsBuilder(DedupeSpec spec, DateTimeOffset now)

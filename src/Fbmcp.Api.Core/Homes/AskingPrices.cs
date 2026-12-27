@@ -6,7 +6,7 @@ using System.Text.Json.Nodes;
 namespace Fbmcp.Api.Core.Homes;
 
 /// <summary>
-/// What homes are offered for by area, in the cities without a register (docs/features/homes.md). Each home counts once,
+/// What homes are offered for by area, in the cities without a register. Each home counts once,
 /// whatever the number of agencies. These are asking prices: they are never mixed with the paid prices of
 /// <see cref="AreaPriceQueries"/>, only answered in the same shape.
 /// </summary>

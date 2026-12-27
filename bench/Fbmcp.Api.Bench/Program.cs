@@ -95,7 +95,7 @@ static async Task Load(string connection, Options opt, DateTimeOffset start)
     var sw = Stopwatch.StartNew();
     long perDay = opt.Rows / opt.Days;
     long written = 0;
-    // Rows are stored as segments (docs/performance/segment-storage.md), built and copied as /ingest/rows does it.
+    // Rows are stored as segments, built and copied as /ingest/rows does it.
     var catalog = new SegmentCatalog(Microsoft.Extensions.Options.Options.Create(new IngestOptions()));
     string[] attrNames = ["duration_ms", "level", "msg"]; // Ordinal order, like the ingest path.
     var values = new AttrValueBox[attrNames.Length];

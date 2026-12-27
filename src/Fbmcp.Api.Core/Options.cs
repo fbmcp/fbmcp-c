@@ -3,7 +3,7 @@
 
 namespace Fbmcp.Api.Core;
 
-/// <summary>Settings from appsettings.json (docs/architecture.md, Settings). Each class binds one section.</summary>
+/// <summary>Settings from appsettings.json. Each class binds one section.</summary>
 public sealed class AgentsOptions
 {
     public const string Section = "Agents";
@@ -34,7 +34,7 @@ public sealed class SourcesOptions
 {
     public const string Section = "Sources";
 
-    /// <summary>How long a read lease lasts unless the agent renews it (docs/features/sources.md).</summary>
+    /// <summary>How long a read lease lasts unless the agent renews it.</summary>
     public int LeaseSeconds { get; set; } = 300;
 }
 
@@ -57,7 +57,7 @@ public sealed class RetentionOptions
     public int ReportRowsDays { get; set; }
     public int SummariesDays { get; set; }
 
-    /// <summary>Portal usage events (docs/features/usage.md).</summary>
+    /// <summary>Portal usage events.</summary>
     public int UsageDays { get; set; } = 365;
 
     /// <summary>How often the maintenance job (partitions, retention) runs.</summary>
@@ -69,7 +69,7 @@ public sealed class IngestOptions
     public const string Section = "Ingest";
 
     /// <summary>
-    /// Concurrent COPY sessions. Four sessions used only 2.3-2.5 cores in the probe (docs/performance/ingest-path.md), so more
+    /// Concurrent COPY sessions. Four sessions used only 2.3-2.5 cores in the probe, so more
     /// mostly add contention; requests beyond this wait.
     /// </summary>
     public int Writers { get; set; } = 4;
@@ -108,7 +108,7 @@ public sealed class PortalIngestOptions
     public int MaxConcurrent { get; set; } = 2;
 }
 
-/// <summary>The dedupe job (docs/features/datasets.md).</summary>
+/// <summary>The dedupe job.</summary>
 public sealed class DedupeOptions
 {
     public const string Section = "Dedupe";
@@ -123,7 +123,7 @@ public sealed class DedupeOptions
     public long MaxRows { get; set; } = 200_000;
 }
 
-/// <summary>The job that finds the adverts of one home at several agencies (docs/features/homes.md).</summary>
+/// <summary>The job that finds the adverts of one home at several agencies.</summary>
 public sealed class HomesOptions
 {
     public const string Section = "Homes";
@@ -135,7 +135,7 @@ public sealed class HomesOptions
     public int RetryMinutes { get; set; } = 15;
 }
 
-/// <summary>The job that makes the automatic reports (docs/features/automatic-reports.md).</summary>
+/// <summary>The job that makes the automatic reports.</summary>
 public sealed class AutoReportOptions
 {
     public const string Section = "AutoReports";
@@ -220,7 +220,7 @@ public sealed class AlertsOptions
     public string KeysDir { get; set; } = "";
 }
 
-/// <summary>Who may see what in an installation (docs/features/separate-users.md).</summary>
+/// <summary>Who may see what in an installation.</summary>
 public sealed class AccessOptions
 {
     public const string Section = "Access";

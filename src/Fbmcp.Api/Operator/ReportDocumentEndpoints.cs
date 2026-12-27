@@ -18,8 +18,8 @@ using Microsoft.Extensions.Options;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// Users' reports: headings, text, charts, tables and KPI rows the portal exports as DOCX or PDF
-/// (docs/features/report-documents.md). Not to be confused with <c>/reports</c>, which computes a date-range report.
+/// Users' reports: headings, text, charts, tables and KPI rows the portal exports as DOCX or PDF.
+/// Not to be confused with <c>/reports</c>, which computes a date-range report.
 /// </summary>
 internal static class ReportDocumentEndpoints
 {

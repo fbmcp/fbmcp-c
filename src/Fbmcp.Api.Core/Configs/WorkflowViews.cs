@@ -7,7 +7,7 @@ using Fbmcp.Api.Core.Dashboards;
 namespace Fbmcp.Api.Core.Configs;
 
 /// <summary>
-/// Checks a workflow's views (<c>dataset.views</c>, docs/features/configs.md): the charts its owners chose. A view is a
+/// Checks a workflow's views (<c>dataset.views</c>): the charts its owners chose. A view is a
 /// tile spec without a workflow (it is the config's own) and without a range (it follows the portal's range), checked
 /// with the dashboards' tile rules, so any view can be pinned to a dashboard. Fields must have the right role in the
 /// same dataset, and personal fields are never charted.
@@ -33,7 +33,7 @@ internal static class WorkflowViews
                 if (Datasets.FieldRoleOf(f.Value) is { } role) roles[f.Key] = role;
             }
         }
-        // fbmcp-w adds up the subject field like a dimension (datasets.md), so a view may rank subjects.
+        // fbmcp-w adds up the subject field like a dimension, so a view may rank subjects.
         if (dataset["subject"]?["field"] is JsonValue sf && sf.TryGetValue(out string? subject) && subject.Length > 0
             && roles.GetValueOrDefault(subject) != Datasets.PersonalRole)
         {

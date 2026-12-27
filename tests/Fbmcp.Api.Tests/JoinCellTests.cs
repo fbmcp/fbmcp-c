@@ -5,7 +5,7 @@ using Fbmcp.Api.Core.Measures;
 
 namespace Fbmcp.Api.Tests;
 
-/// <summary>Two-factor groups of a join: the stats per pair of dimension values (docs/features/measures.md).</summary>
+/// <summary>Two-factor groups of a join: the stats per pair of dimension values.</summary>
 public class JoinCellTests
 {
     [Fact]

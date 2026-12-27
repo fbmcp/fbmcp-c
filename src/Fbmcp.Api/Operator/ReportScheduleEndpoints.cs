@@ -16,7 +16,7 @@ using Microsoft.Extensions.Options;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// The schedules of the automatic reports (docs/features/automatic-reports.md): read by all, changed by operators and
+/// The schedules of the automatic reports: read by all, changed by operators and
 /// admins. The reports themselves are report documents.
 /// </summary>
 internal static class ReportScheduleEndpoints

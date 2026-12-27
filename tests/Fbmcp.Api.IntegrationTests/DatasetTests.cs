@@ -9,7 +9,7 @@ using Fbmcp.Api.Core;
 
 namespace Fbmcp.Api.IntegrationTests;
 
-/// <summary>A workflow's dataset block and the personal fields it masks (docs/features/datasets.md).</summary>
+/// <summary>A workflow's dataset block and the personal fields it masks.</summary>
 public class DatasetTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     private static string NewRun() => Ids.NewUlid(DateTimeOffset.UtcNow);

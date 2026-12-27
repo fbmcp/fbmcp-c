@@ -176,8 +176,8 @@ jobs:
           sc.exe stop fbmcp-c
           if (-not $ok) { throw "the service did not become ready" }
 
-  # Self-contained builds (no .NET needed): fbmcp-c-X.Y.Z-windows-x64.zip (the Windows service build,
-  # docs/deploy.md 2) and fbmcp-c-X.Y.Z-linux-{x64,arm64}.tar.gz, plus the API documents this build serves
+  # Self-contained builds (no .NET needed): fbmcp-c-X.Y.Z-windows-x64.zip (the Windows service
+  # build) and fbmcp-c-X.Y.Z-linux-{x64,arm64}.tar.gz, plus the API documents this build serves
   # (the portal generates its client from the operator one).
   package:
     needs: [macos, linux, windows]

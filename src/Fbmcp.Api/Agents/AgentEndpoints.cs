@@ -21,7 +21,7 @@ using Fbmcp.Api.Licensing;
 namespace Fbmcp.Api.Agents;
 
 /// <summary>
-/// The calls fbmcp-w makes (docs/features/agent-api.md), on the contract's exact paths. They answer
+/// The calls fbmcp-w makes, on the contract's exact paths. They answer
 /// only with the codes the contract names, plus 400 for a malformed request and 403 for the wrong agent.
 /// Agents only read workflow configs, and only for the workflows they registered: configs are stored through the
 /// operator API (daph, fbmcp-admin), never with an agent token.

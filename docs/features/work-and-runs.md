@@ -45,3 +45,5 @@ Implemented in `src/Fbmcp.Api/Operator/StreamEndpoints.cs` (gated by the `liveSs
 | `GET` | `/api/v1/stream/runs/{runId}` | `Viewer` | Streams live `run_events` for a specific run as SSE frames. |
 | `GET` | `/api/v1/stream/work` | `Viewer` | Streams live work queue status changes as SSE frames. |
 | `GET` | `/api/v1/stream/alerts` | `Viewer` | Streams live server-side alert state updates as SSE frames. |
+
+The work and alert streams read up to 500 changes at a time and always send every change of the same moment. The event id moves to a moment only with its last change, so a reconnect with `Last-Event-ID` misses none and can repeat some.

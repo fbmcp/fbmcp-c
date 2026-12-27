@@ -19,7 +19,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>The signed-in user, agents, tokens, audit copies and portal activity (docs/features/operator-api.md).</summary>
+/// <summary>The signed-in user, agents, tokens, audit copies and portal activity.</summary>
 internal static class AdminEndpoints
 {
     public static void Map(RouteGroupBuilder api)
@@ -135,7 +135,7 @@ internal static class AdminEndpoints
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["name"] = ["1-128 characters"] });
         }
-        // Agent tokens always expire: 90 days by default, a year at most (docs/features/auth.md).
+        // Agent tokens always expire: 90 days by default, a year at most.
         DateTimeOffset now = DateTimeOffset.UtcNow;
         DateTimeOffset expiresAt = body.ExpiresAt ?? now + CredentialService.DefaultLifetime;
         if (expiresAt <= now || expiresAt > now + CredentialService.MaxLifetime)

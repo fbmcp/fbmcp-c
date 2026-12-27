@@ -10,6 +10,7 @@ These rules are mandatory for all coding and documentation agents working in thi
 4. **Keep `index.md` synchronized.** Every markdown document in the repository (`README.md`, `AGENTS.md`, `docs/architecture.md`, `docs/system-architecture.md`, and every file under `docs/features/`) must appear in `index.md` with a relative link and a one-sentence description. Update `index.md` in the same change whenever you add, rename, or remove a document.
 5. **Preserve non-markdown contract artifacts in `docs/api/`.** `docs/api/agent-contract.yaml`, `docs/api/agent.openapi.json`, `docs/api/ingest.openapi.json`, and `docs/api/operator.openapi.json` are consumed by `Fbmcp.Api.ContractTests`, `Fbmcp.Api.IntegrationTests`, and CI packaging. Regenerate OpenAPI JSON snapshots with `FBMCPC_UPDATE_OPENAPI=1` when endpoints change.
 6. **Writing style.** Use direct, technical, plain English. Avoid marketing language and rhetorical padding such as "not only ... but also ...", "seamlessly", "leverages", or "empowers".
+7. **No documents in code comments.** Never name, link to, or cite a documentation file (`*.md`) in a code comment, docstring, or configuration-file comment. Write the reason in the comment itself. When you edit a comment that names one, remove the reference. Files the program reads or packages at run time are not documentation files.
 
 ## Repository Layout
 

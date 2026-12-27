@@ -25,7 +25,7 @@ internal sealed record UsageReport(
     IReadOnlyList<UsageUserStat> Users, IReadOnlyList<UsagePageStat> Pages, IReadOnlyList<UsageDayStat> Days,
     IReadOnlyList<UsageActionStat> Actions, IReadOnlyList<UsageSessionStat> RecentSessions);
 
-/// <summary>Stores and reports portal usage (docs/features/usage.md). Time spent is only what the browser measured while the user was active.</summary>
+/// <summary>Stores and reports portal usage. Time spent is only what the browser measured while the user was active.</summary>
 internal sealed partial class UsageService(FbmcpDbContext db, TimeProvider time)
 {
     public const int MaxEvents = 100;

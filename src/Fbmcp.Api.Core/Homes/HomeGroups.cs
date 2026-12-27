@@ -10,7 +10,7 @@ internal sealed record HomeAdvert(long Number, string Source, DateOnly First, Da
 internal sealed record HomeLink(long A, long B, bool Rule, double Bits, string? Answer);
 
 /// <summary>
-/// Puts listings of one home together (docs/features/homes.md). A home's number is the smallest number of its listings,
+/// Puts listings of one home together. A home's number is the smallest number of its listings,
 /// so the same links always give the same homes and taking a link away gives the old ones back.
 /// </summary>
 internal static class HomeGroups

@@ -27,7 +27,7 @@ internal sealed record ChartNumbers(string Shape, IReadOnlyList<string> Labels, 
 internal sealed record ChartNumbersSeries(string Name, IReadOnlyList<double?> Values);
 
 /// <summary>
-/// Turns a recipe into the blocks of a report (docs/features/automatic-reports.md): numbers, charts and plain sentences,
+/// Turns a recipe into the blocks of a report: numbers, charts and plain sentences,
 /// without AI. It knows roles, slots, rules and measures, but no vertical. Fields marked personal are never read.
 /// </summary>
 internal sealed class ReportBuilder(

@@ -26,7 +26,7 @@ internal sealed record MeasureDistribution(
     IReadOnlyDictionary<string, double?> Quantiles, IReadOnlyList<(double Value, long Count)> Points);
 
 /// <summary>
-/// Reads <c>run_measures</c> (docs/features/measures.md). Every value of a dimension is kept, so the list is paged and
+/// Reads <c>run_measures</c>. Every value of a dimension is kept, so the list is paged and
 /// sorted in Postgres; quantiles are read from the merged sketches of the page's values only.
 /// </summary>
 internal sealed class MeasureQueries(FbmcpDbContext db, Datasets datasets)

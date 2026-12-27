@@ -23,7 +23,7 @@ internal sealed record CategoryPage(IReadOnlyList<CategoryTotal> Items, int Tota
 internal sealed record CategorySeries(DateOnly? Day, string Name, string Value, long Matched, int Runs);
 
 /// <summary>
-/// Category counts and totals across runs (docs/features/categories.md). A category keeps every value: nothing is
+/// Category counts and totals across runs. A category keeps every value: nothing is
 /// ever folded into an "other" value, here or in fbmcp-w.
 /// </summary>
 internal sealed class CategoryQueries(FbmcpDbContext db)

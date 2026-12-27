@@ -9,7 +9,7 @@ using Fbmcp.Api.Data;
 namespace Fbmcp.Api.Core.Rules;
 
 /// <summary>
-/// Reads rule summary rows as fbmcp-w sends them (docs/features/rules.md): from <c>run.result</c>'s
+/// Reads rule summary rows as fbmcp-w sends them: from <c>run.result</c>'s
 /// <c>rules.summary</c> (camelCase, sketch an object) or from the rule summary reporter (snake_case, sketch as JSON text).
 /// </summary>
 internal static class RuleSummaryInput

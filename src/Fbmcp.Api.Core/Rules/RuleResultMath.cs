@@ -32,7 +32,7 @@ internal sealed record RuleResult(
     DateTimeOffset? From, DateTimeOffset? To, RuleGroup Total, IReadOnlyList<RuleGroup> Groups, int GroupCount, string TrendBucket,
     IReadOnlyList<RuleTrendPoint> Trend, IReadOnlyList<RuleCase> Items);
 
-/// <summary>Turns cases into the numbers of a rule's section (docs/features/rules.md). Pure.</summary>
+/// <summary>Turns cases into the numbers of a rule's section. Pure.</summary>
 internal static class RuleResultMath
 {
     /// <param name="all">Cases that may touch the range; the ones that do not are dropped here.</param>

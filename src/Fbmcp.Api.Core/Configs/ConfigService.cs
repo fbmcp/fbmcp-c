@@ -23,7 +23,7 @@ internal sealed record ConfigDocument(
         r.Source, r.AgentId, r.Warnings is null ? [] : JsonSerializer.Deserialize<List<string>>(r.Warnings) ?? []);
 }
 
-/// <summary>How a PUT is conditioned (docs/features/configs.md).</summary>
+/// <summary>How a PUT is conditioned.</summary>
 internal enum PutCondition
 {
     /// <summary>No If-Match and no If-None-Match: refused with 412.</summary>
@@ -49,7 +49,7 @@ internal enum PutOutcome
 
 internal sealed record PutConfigResult(PutOutcome Outcome, ConfigDocument? Document = null, IReadOnlyList<string>? Errors = null);
 
-/// <summary>Workflow configs and their revisions (docs/features/configs.md).</summary>
+/// <summary>Workflow configs and their revisions.</summary>
 internal sealed class ConfigService(
     FbmcpDbContext db, TimeProvider time, IOptions<ConfigsOptions> options, ExecutionContextGate? gate = null, EntitlementPolicy? entitlements = null)
 {

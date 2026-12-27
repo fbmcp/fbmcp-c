@@ -13,7 +13,7 @@ using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Jobs;
 
-/// <summary>Turns expired leases back into pending work (docs/features/work-and-leases.md).</summary>
+/// <summary>Turns expired leases back into pending work.</summary>
 internal sealed partial class LeaseExpiryJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<WorkOptions> options, ILogger<LeaseExpiryJob> log)
     : BackgroundService
 {
@@ -45,7 +45,7 @@ internal sealed partial class LeaseExpiryJob(IServiceScopeFactory scopes, TimePr
     private static partial void LogFailed(ILogger log, Exception ex);
 }
 
-/// <summary>Statistics of the segment store and retention (docs/features/retention.md). Runs at startup, then every IntervalHours.</summary>
+/// <summary>Statistics of the segment store and retention. Runs at startup, then every IntervalHours.</summary>
 internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<RetentionOptions> options, ILogger<MaintenanceJob> log)
     : BackgroundService
 {
@@ -77,7 +77,7 @@ internal sealed partial class MaintenanceJob(IServiceScopeFactory scopes, TimePr
 }
 
 /// <summary>
-/// Dedupes the runs of dedupe workflows that ended (docs/features/datasets.md): rows read before are dropped, replaced
+/// Dedupes the runs of dedupe workflows that ended: rows read before are dropped, replaced
 /// versions move to the history, and the totals are computed again.
 /// </summary>
 internal sealed partial class DedupeJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<DedupeOptions> options, ILogger<DedupeJob> log)
@@ -109,7 +109,7 @@ internal sealed partial class DedupeJob(IServiceScopeFactory scopes, TimeProvide
     private static partial void LogFailed(ILogger log, Exception ex);
 }
 
-/// <summary>Makes the automatic reports that are due and adds their AI summaries (docs/features/automatic-reports.md).</summary>
+/// <summary>Makes the automatic reports that are due and adds their AI summaries.</summary>
 internal sealed partial class AutoReportJob(AutoReportRunner runner, IOptions<AutoReportOptions> options, ILogger<AutoReportJob> log)
     : BackgroundService
 {
@@ -133,7 +133,7 @@ internal sealed partial class AutoReportJob(AutoReportRunner runner, IOptions<Au
     private static partial void LogFailed(ILogger log, Exception ex);
 }
 
-/// <summary>Finds the adverts of one home after an agency was read (docs/features/homes.md).</summary>
+/// <summary>Finds the adverts of one home after an agency was read.</summary>
 internal sealed partial class HomesJob(IServiceScopeFactory scopes, TimeProvider time, IOptions<HomesOptions> options, ILogger<HomesJob> log)
     : BackgroundService
 {
@@ -177,8 +177,7 @@ internal sealed partial class AlertEvaluatorJob(IServiceScopeFactory scopes, Tim
         {
             try
             {
-                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
-                await scope.ServiceProvider.GetRequiredService<AlertEvaluator>().EvaluateAsync(stoppingToken);
+                await RunOnceAsync(stoppingToken);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -187,6 +186,22 @@ internal sealed partial class AlertEvaluatorJob(IServiceScopeFactory scopes, Tim
         }
         while (await timer.WaitForNextTickAsync(stoppingToken));
     }
+
+    /// <summary>Returns how many alerts changed state, or null when a license is missing or not usable.</summary>
+    internal async Task<int?> RunOnceAsync(CancellationToken ct)
+    {
+        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        // There is no request here whose middleware checks the licenses, and the row queries refuse to run without that check.
+        if (!LicensedScope.TryOpen(scope.ServiceProvider))
+        {
+            LogUnlicensed(log);
+            return null;
+        }
+        return await scope.ServiceProvider.GetRequiredService<AlertEvaluator>().EvaluateAsync(ct);
+    }
+
+    [LoggerMessage(LogLevel.Warning, "Alerts are not evaluated: the fbmcp-c or daph license is not usable.")]
+    private static partial void LogUnlicensed(ILogger log);
 
     [LoggerMessage(LogLevel.Error, "The alert evaluator job failed.")]
     private static partial void LogFailed(ILogger log, Exception ex);

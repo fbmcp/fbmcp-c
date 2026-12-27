@@ -7,7 +7,7 @@ using Fbmcp.Api.Data;
 
 namespace Fbmcp.Api.Tests;
 
-/// <summary>fbmcp-c's copy of fbmcp-w's value sketch (docs/features/measures.md): the same JSON as fbmcp-w's MeasureTests.</summary>
+/// <summary>fbmcp-c's copy of fbmcp-w's value sketch: the same JSON as fbmcp-w's MeasureTests.</summary>
 public class MeasureSketchTests
 {
     /// <summary>1..65, 0, -1 and -100 in buckets; the same bytes as fbmcp-w's MeasureTests.BucketedJson.</summary>
