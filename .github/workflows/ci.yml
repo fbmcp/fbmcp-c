@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Ioannis Brant-Ioannidis
 # SPDX-License-Identifier: MIT
 
-# Builds fbmcp-c and runs every test against PostgreSQL 17, on macOS and Linux.
+# Builds fbmcp-c and runs every test against PostgreSQL 17, on Linux x64 and ARM64.
 # The package job then publishes the self-contained builds and the API documents
 # (uploaded as dist-* artifacts).
 #
@@ -46,37 +46,6 @@ jobs:
         with:
           node-version: 22
       - run: scripts/lint.sh
-
-  macos:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v5
-      - name: Read the pinned sibling tags
-        run: |
-          grep -E '^[A-Z_]+=' .github/dependencies.env >> "$GITHUB_ENV"
-          echo "FbmcpARoot=$GITHUB_WORKSPACE/fbmcp-a" >> "$GITHUB_ENV"
-      # Auth/ is fbmcp-a's client library: its source must be next to this repository.
-      - uses: actions/checkout@v5
-        with:
-          repository: fbmcp/fbmcp-a
-          ref: ${{ env.FBMCP_A_REF }}
-          path: fbmcp-a
-          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
-      - name: PostgreSQL 17
-        run: |
-          brew install postgresql@17
-          brew services start postgresql@17
-          for _ in $(seq 1 30); do "$(brew --prefix postgresql@17)/bin/pg_isready" && break; sleep 1; done
-      - name: fbmcp-w for the sandbox tests
-        shell: bash
-        run: echo "FBMCPC_TEST_FBMCPW=$(scripts/fetch-fbmcp-w.sh macos-arm64 "$RUNNER_TEMP/fbmcp-w")" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - run: dotnet build -c Release
-      - run: dotnet test -c Release --no-build --logger "console;verbosity=normal"
-        env:
-          FBMCPC_TEST_POSTGRES: Host=localhost;Username=runner
 
   linux:
     runs-on: ${{ matrix.os }}
@@ -128,7 +97,7 @@ jobs:
   # Self-contained builds (no .NET needed): fbmcp-c-X.Y.Z-linux-{x64,arm64}.tar.gz, plus the API
   # documents this build serves (the portal generates its client from the operator one).
   package:
-    needs: [macos, linux]
+    needs: linux
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ inputs.version }}

@@ -8,7 +8,7 @@
 #   3. publish  writes fbmcp-c-X.Y.Z-SHA256SUMS.txt and creates the GitHub release with every package.
 #
 # Package names: <component>-X.Y.Z-<platform>.tar.gz, where <platform> is one of
-# linux-x64, linux-arm64, macos-arm64, macos-x64. Files that are not per platform are
+# linux-x64 or linux-arm64. Files that are not per platform are
 # <component>-X.Y.Z-<name>.<ext>.
 name: release
 

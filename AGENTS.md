@@ -15,7 +15,7 @@ These rules are mandatory for all coding and documentation agents working in thi
 ## Repository Layout
 
 - `fbmcp-c.slnx` — Solution file (.NET 10, `TreatWarningsAsErrors=true`, `Nullable=enable`, `AnalysisLevel=latest-recommended`)
-- `Directory.Build.props` — Shared MSBuild properties (`Version=4.0.0`, `AspNetPatch=10.0.15`, `FbmcpARoot=../fbmcp-a`, integrity compiler-visible properties)
+- `Directory.Build.props` — Shared MSBuild properties (`Version=4.1.0`, `AspNetPatch=10.0.15`, `FbmcpARoot=../fbmcp-a`, integrity compiler-visible properties)
 - `Directory.Build.targets` — Limits the .NET platform check (CA1416) to Linux and macOS
 - `src/Fbmcp.Api` — ASP.NET Core host, endpoints, middleware, auth handlers, licensing middleware, OpenAPI setup, and background `HostedService` jobs
 - `src/Fbmcp.Api.Core` — Domain services, segment codec, query engine, alerting state machine, auto-reports, dedupe, homes matching, redaction, tracing, topology/RCA, sandbox, and licensing/integrity verification

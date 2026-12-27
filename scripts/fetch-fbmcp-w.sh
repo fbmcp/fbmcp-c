@@ -5,7 +5,7 @@
 # Downloads the fbmcp-w release that .github/dependencies.env pins (FBMCP_W_REF) for one platform and unpacks it
 # into a folder: the binary (fbmcp), its runtimes/ and integrity.json land directly in that folder.
 #
-#   scripts/fetch-fbmcp-w.sh <macos-arm64|linux-x64|linux-arm64> <folder>
+#   scripts/fetch-fbmcp-w.sh <linux-x64|linux-arm64> <folder>
 #
 # Needs gh (GH_TOKEN in CI). Prints the binary's path.
 set -euo pipefail

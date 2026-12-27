@@ -1,6 +1,6 @@
 # fbmcp-c
 
-`fbmcp-c` is the central control plane and ingestion/analytics API of the `fbmcp-suite` platform (version `4.0.0`, .NET 10, PostgreSQL 17).
+`fbmcp-c` is the central control plane and ingestion/analytics API of the `fbmcp-suite` platform (version `4.1.0`, .NET 10, PostgreSQL 17).
 
 It stores workflow configurations, dispatches work to `fbmcp-w` agents, ingests compressed row segments and pre-aggregated summaries, runs background evaluation and maintenance jobs, and serves the operator API consumed by `daph` and the MCP servers.
 
