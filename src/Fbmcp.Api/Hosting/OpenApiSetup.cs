@@ -48,7 +48,9 @@ internal static class OpenApiSetup
         doc.AddComponent<IOpenApiSecurityScheme>("bearer", new OpenApiSecurityScheme { Type = SecuritySchemeType.Http, Scheme = "bearer" });
         doc.AddComponent<IOpenApiSecurityScheme>("apiKey", new OpenApiSecurityScheme
         {
-            Type = SecuritySchemeType.ApiKey, In = ParameterLocation.Header, Name = AgentTokenHandler.ApiKeyHeader,
+            Type = SecuritySchemeType.ApiKey,
+            In = ParameterLocation.Header,
+            Name = AgentTokenHandler.ApiKeyHeader,
         });
         doc.Security =
         [

@@ -51,7 +51,11 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
         string runId = NewRun();
         var result = new JsonObject
         {
-            ["runId"] = runId, ["status"] = "partiallySucceeded", ["revision"] = 1, ["configHash"] = "h1", ["instanceId"] = "ev-a",
+            ["runId"] = runId,
+            ["status"] = "partiallySucceeded",
+            ["revision"] = 1,
+            ["configHash"] = "h1",
+            ["instanceId"] = "ev-a",
             ["summary"] = new JsonArray(
                 new JsonObject { ["group"] = new JsonObject { ["terminal"] = "T1" }, ["matched"] = 3, ["firstTs"] = 1796032800000000000, ["lastTs"] = 1796036400000000000 },
                 new JsonObject { ["group"] = new JsonObject { ["terminal"] = "T2" }, ["matched"] = 0 }),
@@ -489,7 +493,10 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
             ["status"] = "succeeded",
             ["categories"] = new JsonArray(new JsonObject
             {
-                ["name"] = "exception", ["value"] = "System.TimeoutException", ["day"] = "2026-11-30", ["matched"] = 5,
+                ["name"] = "exception",
+                ["value"] = "System.TimeoutException",
+                ["day"] = "2026-11-30",
+                ["matched"] = 5,
             }),
         };
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events",
@@ -717,8 +724,13 @@ public class RunsAndIngestTests(ApiFactory api) : IClassFixture<ApiFactory>
             """).SingleAsync();
     private static JsonObject RunEnd(string agent, string runId, string workflow = "wf-rows", string status = "succeeded") => new()
     {
-        ["run_id"] = runId, ["instance"] = agent, ["workflow"] = workflow, ["status"] = status,
-        ["started_at"] = "2026-12-01T10:00:00Z", ["finished_at"] = "2026-12-01T10:00:42Z", ["error"] = status == "failed" ? "boom" : null,
+        ["run_id"] = runId,
+        ["instance"] = agent,
+        ["workflow"] = workflow,
+        ["status"] = status,
+        ["started_at"] = "2026-12-01T10:00:00Z",
+        ["finished_at"] = "2026-12-01T10:00:42Z",
+        ["error"] = status == "failed" ? "boom" : null,
         ["stats"] = new JsonObject { ["files"] = 2, ["filesFailed"] = 0, ["records"] = 9, ["bytes"] = 1024, ["rows"] = 7, ["rejected"] = 2, ["durationMs"] = 42000, ["rowsPerSec"] = 0.2 },
     };
 

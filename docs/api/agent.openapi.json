@@ -150,6 +150,42 @@
         }
       }
     },
+    "/agents/{agentId}/workflows": {
+      "get": {
+        "tags": [
+          "Agent contract"
+        ],
+        "operationId": "getAgentWorkflows",
+        "parameters": [
+          {
+            "name": "agentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentWorkflowList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          }
+        }
+      }
+    },
     "/agents/{agentId}/work": {
       "get": {
         "tags": [
@@ -734,6 +770,20 @@
               "string"
             ],
             "format": "int32"
+          }
+        }
+      },
+      "AgentWorkflowList": {
+        "required": [
+          "workflows"
+        ],
+        "type": "object",
+        "properties": {
+          "workflows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

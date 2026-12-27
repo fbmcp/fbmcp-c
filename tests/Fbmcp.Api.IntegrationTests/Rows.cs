@@ -16,10 +16,23 @@ internal static class Rows
         string? time = ts is null ? null : "10:00:00.000";
         var row = new JsonObject
         {
-            ["instance"] = agent, ["cycle_id"] = cycleId, ["backup_dir"] = "/backup", ["workflow"] = "wf-rows",
-            ["workflow_revision"] = 1, ["config_hash"] = "cfg123", ["run_id"] = runId, ["terminal"] = terminal,
-            ["archive"] = "/data/in/a.zip", ["file"] = "logs/app.log", ["line"] = line, ["raw"] = raw,
-            ["event_ts"] = ts, ["event_date"] = date, ["event_time"] = time, ["inner_archive"] = "", ["msg"] = raw,
+            ["instance"] = agent,
+            ["cycle_id"] = cycleId,
+            ["backup_dir"] = "/backup",
+            ["workflow"] = "wf-rows",
+            ["workflow_revision"] = 1,
+            ["config_hash"] = "cfg123",
+            ["run_id"] = runId,
+            ["terminal"] = terminal,
+            ["archive"] = "/data/in/a.zip",
+            ["file"] = "logs/app.log",
+            ["line"] = line,
+            ["raw"] = raw,
+            ["event_ts"] = ts,
+            ["event_date"] = date,
+            ["event_time"] = time,
+            ["inner_archive"] = "",
+            ["msg"] = raw,
         };
         // Every column that is not a standard one is an attribute.
         foreach ((string key, JsonNode? value) in attrs)
@@ -31,19 +44,35 @@ internal static class Rows
 
     public static JsonObject Summary(string agent, string runId, string terminal, long matched, string cycleId = "") => new()
     {
-        ["instance"] = agent, ["cycle_id"] = cycleId, ["backup_dir"] = "/backup", ["workflow"] = "wf-rows",
-        ["workflow_revision"] = 1, ["config_hash"] = "cfg123", ["run_id"] = runId, ["terminal"] = terminal,
-        ["matched"] = matched, ["first_ts"] = "2026-11-30T10:00:00Z", ["last_ts"] = "2026-11-30T11:00:00Z",
+        ["instance"] = agent,
+        ["cycle_id"] = cycleId,
+        ["backup_dir"] = "/backup",
+        ["workflow"] = "wf-rows",
+        ["workflow_revision"] = 1,
+        ["config_hash"] = "cfg123",
+        ["run_id"] = runId,
+        ["terminal"] = terminal,
+        ["matched"] = matched,
+        ["first_ts"] = "2026-11-30T10:00:00Z",
+        ["last_ts"] = "2026-11-30T11:00:00Z",
     };
 
     public static JsonObject Category(string agent, string runId, string name, string value, long matched,
         string day = "", string cycleId = "") => new()
-    {
-        ["instance"] = agent, ["cycle_id"] = cycleId, ["workflow"] = "wf-rows",
-        ["workflow_revision"] = 1, ["config_hash"] = "cfg123", ["run_id"] = runId,
-        ["name"] = name, ["value"] = value, ["day"] = day, ["matched"] = matched,
-        ["first_ts"] = "2026-11-30T10:00:00Z", ["last_ts"] = "2026-11-30T11:00:00Z",
-    };
+        {
+            ["instance"] = agent,
+            ["cycle_id"] = cycleId,
+            ["workflow"] = "wf-rows",
+            ["workflow_revision"] = 1,
+            ["config_hash"] = "cfg123",
+            ["run_id"] = runId,
+            ["name"] = name,
+            ["value"] = value,
+            ["day"] = day,
+            ["matched"] = matched,
+            ["first_ts"] = "2026-11-30T10:00:00Z",
+            ["last_ts"] = "2026-11-30T11:00:00Z",
+        };
 
     public static JsonObject Batch(long request, params JsonObject[] rows) =>
         new() { ["request"] = request, ["rows"] = new JsonArray(rows.Select(r => (JsonNode?)r).ToArray()) };

@@ -1,0 +1,8 @@
+<!-- Copyright (c) 2026 Ioannis Brant-Ioannidis -->
+<!-- SPDX-License-Identifier: MIT -->
+<Project>
+  <!-- fbmcp-c runs on Linux and macOS: without this, the platform check (CA1416) also asks for Windows. -->
+  <ItemGroup>
+    <SupportedPlatform Remove="Windows" />
+  </ItemGroup>
+</Project>

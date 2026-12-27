@@ -16,8 +16,31 @@ internal static class PlaceNames
 
     private static readonly Dictionary<char, string> Letters = new()
     {
-        ['α'] = "a", ['β'] = "v", ['γ'] = "g", ['δ'] = "d", ['ε'] = "e", ['ζ'] = "z", ['η'] = "i", ['θ'] = "th", ['ι'] = "i", ['κ'] = "k", ['λ'] = "l", ['μ'] = "m",
-        ['ν'] = "n", ['ξ'] = "x", ['ο'] = "o", ['π'] = "p", ['ρ'] = "r", ['σ'] = "s", ['ς'] = "s", ['τ'] = "t", ['υ'] = "y", ['φ'] = "f", ['χ'] = "ch", ['ψ'] = "ps", ['ω'] = "o",
+        ['α'] = "a",
+        ['β'] = "v",
+        ['γ'] = "g",
+        ['δ'] = "d",
+        ['ε'] = "e",
+        ['ζ'] = "z",
+        ['η'] = "i",
+        ['θ'] = "th",
+        ['ι'] = "i",
+        ['κ'] = "k",
+        ['λ'] = "l",
+        ['μ'] = "m",
+        ['ν'] = "n",
+        ['ξ'] = "x",
+        ['ο'] = "o",
+        ['π'] = "p",
+        ['ρ'] = "r",
+        ['σ'] = "s",
+        ['ς'] = "s",
+        ['τ'] = "t",
+        ['υ'] = "y",
+        ['φ'] = "f",
+        ['χ'] = "ch",
+        ['ψ'] = "ps",
+        ['ω'] = "o",
     };
 
     /// <summary>The ways to write one Greek sound in Latin letters, in this order: Pagkrati and Pangrati, Peyki and Pefki, Evkarpia and Efkarpia.</summary>
@@ -33,8 +56,19 @@ internal static class PlaceNames
 
     private static readonly Dictionary<string, string> ArabicWords = new(StringComparer.Ordinal)
     {
-        ["al"] = "", ["the"] = "", ["first"] = "1", ["second"] = "2", ["third"] = "3", ["fourth"] = "4", ["fifth"] = "5", ["sixth"] = "6", ["seventh"] = "7", ["eighth"] = "8",
-        ["jabal"] = "jebel", ["nadd"] = "nad", ["centre"] = "center",
+        ["al"] = "",
+        ["the"] = "",
+        ["first"] = "1",
+        ["second"] = "2",
+        ["third"] = "3",
+        ["fourth"] = "4",
+        ["fifth"] = "5",
+        ["sixth"] = "6",
+        ["seventh"] = "7",
+        ["eighth"] = "8",
+        ["jabal"] = "jebel",
+        ["nadd"] = "nad",
+        ["centre"] = "center",
     };
 
     public static string Fold(string name, string? spelling)

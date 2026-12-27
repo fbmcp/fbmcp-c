@@ -50,7 +50,11 @@ internal sealed class AutoReportService(
     /// <summary>Weekly on, daily and monthly off, AI when it is available.</summary>
     private static ReportSchedule Default(ReportWorkspace w, string cadence) => new()
     {
-        Preset = w.Preset, Workspace = w.Title, Cadence = cadence, Enabled = cadence == Cadences.Weekly, UseAi = true,
+        Preset = w.Preset,
+        Workspace = w.Title,
+        Cadence = cadence,
+        Enabled = cadence == Cadences.Weekly,
+        UseAi = true,
     };
 
     /// <summary>The workspaces that can have reports: those of a vertical with a recipe.</summary>

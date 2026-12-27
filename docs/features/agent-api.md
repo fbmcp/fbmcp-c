@@ -15,6 +15,7 @@ The Agent API implements the HTTP contract consumed by `fbmcp-w` agents (`src/Fb
 | Method | Path | Operation | Description |
 | --- | --- | --- | --- |
 | `POST` | `/agents/{agentId}/register` | `registerAgent` | Registers an agent session (`sessionId`, `host`, `fbmcpVersion`, `native` library versions, `workflows`, `maxConcurrentRuns`, `licenses`). Returns `204` on success or `409` if another active session holds the same `agentId` within `Agents:ActivityWindowSeconds` (default `90s`). |
+| `GET` | `/agents/{agentId}/workflows` | `getAgentWorkflows` | Returns the ids of the workflows assigned to the agent (`workflows`). Answers `403` for another agent's id and for an unknown or disabled agent. |
 | `GET` | `/workflows/{workflowId}/config` | `getWorkflowConfig` | Returns the latest workflow revision and `ETag` header for a workflow the agent serves. Agents only read configs; configs are authored via the operator API. |
 | `GET` | `/workflows/{workflowId}/config/{revision}` | `getWorkflowConfigRevision` | Returns a specific workflow config revision (`revision >= 1`). |
 | `GET` | `/agents/{agentId}/work?wait=30` | `pollWork` | Long-polls for pending work (`wait` in `0..60` seconds, default `30`). Updates agent last-seen activity. Returns `200` with a `WorkItemDocument` (`workId`, `workflowId`, `revision`, `archives`, `sets`, `requestedBy`, `requestId`) or `204` if none is available. |

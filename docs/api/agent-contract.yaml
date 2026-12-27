@@ -1,4 +1,4 @@
-# Copy of fbmcp-w's docs/api/openapi.yaml, with source leases and cursors (2026-12-14).
+# Copy of fbmcp-w's docs/api/openapi.yaml, with source leases and cursors (2026-12-27).
 # fbmcp-c shares no code with fbmcp-w. When fbmcp-w changes its contract, copy the
 # file again by hand; the contract tests then show what fbmcp-c must change.
 # The remote API that fbmcp-w calls.
@@ -79,6 +79,20 @@ paths:
       responses:
         '204': { description: Registered. }
         '409': { description: Another instance is active with this agent id. }
+
+  /agents/{agentId}/workflows:
+    parameters:
+      - $ref: '#/components/parameters/AgentId'
+    get:
+      summary: The workflows assigned to an agent.
+      operationId: getAgentWorkflows
+      responses:
+        '200':
+          description: The ids of the workflows this agent runs.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentWorkflowList' }
+        '403': { description: 'The token belongs to another agent, or the agent is unknown or disabled.' }
 
   /agents/{agentId}/work:
     parameters:
@@ -272,6 +286,11 @@ components:
         workflows: { type: array, items: { type: string } }
         maxConcurrentRuns: { type: integer }
         licenses: { $ref: '#/components/schemas/AgentLicenses' }
+    AgentWorkflowList:
+      type: object
+      required: [workflows]
+      properties:
+        workflows: { type: array, items: { type: string } }
     ModuleLicense:
       type: object
       required: [product, state, usable, inGrace, expiringSoon]

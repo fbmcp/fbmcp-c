@@ -75,8 +75,13 @@ internal sealed class SubjectJoin(FbmcpDbContext db, Datasets datasets, SegmentQ
 
     public static JoinKind? KindOf(string? s) => s switch
     {
-        "mean" => JoinKind.Mean, "sum" => JoinKind.Sum, "min" => JoinKind.Min, "max" => JoinKind.Max,
-        "count" => JoinKind.Count, "dimension" => JoinKind.Dimension, _ => null,
+        "mean" => JoinKind.Mean,
+        "sum" => JoinKind.Sum,
+        "min" => JoinKind.Min,
+        "max" => JoinKind.Max,
+        "count" => JoinKind.Count,
+        "dimension" => JoinKind.Dimension,
+        _ => null,
     };
 
     public async Task<JoinPage> JoinAsync(

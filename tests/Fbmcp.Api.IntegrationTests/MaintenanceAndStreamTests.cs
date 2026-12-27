@@ -100,7 +100,8 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
         string runId = Ids.NewUlid(DateTimeOffset.UtcNow);
         await a.PostAsJsonAsync($"/runs/{runId}/events", new
         {
-            agentId = "sse-a", workId,
+            agentId = "sse-a",
+            workId,
             events = new object[]
             {
                 new { seq = 1, type = "run.started", time = DateTimeOffset.UtcNow, data = new { } },
@@ -131,8 +132,15 @@ public class MaintenanceAndStreamTests(ApiFactory api) : IClassFixture<ApiFactor
         {
             db.AlertInstances.AddRange(Enumerable.Range(0, 1200).Select(i => new AlertInstance
             {
-                Id = Ids.NewUlid(DateTimeOffset.UtcNow), Fingerprint = $"stream-{i}", Workspace = "stream", Kind = "test", SignalKey = "test",
-                Title = $"stream-{i}", FirstSeenAt = moment, LastEvaluatedAt = moment, UpdatedAt = i < 300 ? moment.AddSeconds(-1) : moment,
+                Id = Ids.NewUlid(DateTimeOffset.UtcNow),
+                Fingerprint = $"stream-{i}",
+                Workspace = "stream",
+                Kind = "test",
+                SignalKey = "test",
+                Title = $"stream-{i}",
+                FirstSeenAt = moment,
+                LastEvaluatedAt = moment,
+                UpdatedAt = i < 300 ? moment.AddSeconds(-1) : moment,
             }));
             return await db.SaveChangesAsync();
         });

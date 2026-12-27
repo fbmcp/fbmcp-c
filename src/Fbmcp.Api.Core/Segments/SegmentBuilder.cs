@@ -230,8 +230,15 @@ internal sealed class SegmentBuilder
 
         var meta = new SegmentMeta
         {
-            Terminal = terminal, Archive = archive, InnerArchive = innerArchive, File = file, Rows = n, TimedRows = _timed,
-            TsMin = _timed > 0 ? _tsMin : 0, TsMax = _timed > 0 ? _tsMax : 0, Attrs = _attrs,
+            Terminal = terminal,
+            Archive = archive,
+            InnerArchive = innerArchive,
+            File = file,
+            Rows = n,
+            TimedRows = _timed,
+            TsMin = _timed > 0 ? _tsMin : 0,
+            TsMax = _timed > 0 ? _tsMax : 0,
+            Attrs = _attrs,
             ValueSets = [.. _sets.Select(s => s?.Select(b => b is null ? null : System.Text.Encoding.UTF8.GetString(b)).ToList())],
             Minutes = [.. _minutes.OrderBy(m => m.Key).Select(m => (m.Key, m.Value))],
             Numbers = [.. _numbers.OrderBy(x => x.Key.Attr).ThenBy(x => x.Key.Minute).Select(x => x.Value.ToStat(x.Key.Attr, x.Key.Minute))],

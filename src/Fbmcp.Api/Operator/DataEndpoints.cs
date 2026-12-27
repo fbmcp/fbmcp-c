@@ -418,9 +418,9 @@ internal static class DataEndpoints
         return outcome switch
         {
             Fbmcp.Api.Core.Dedupe.AsOfOutcome.NotDedupe => TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                { ["workflow"] = ["not a dedupe workflow (dataset.dedupe): its rows are never replaced"] }),
+            { ["workflow"] = ["not a dedupe workflow (dataset.dedupe): its rows are never replaced"] }),
             Fbmcp.Api.Core.Dedupe.AsOfOutcome.Personal => TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                { ["dimension"] = ["personal data is never added up"] }),
+            { ["dimension"] = ["personal data is never added up"] }),
             _ => TypedResults.Ok(new MeasuresAsOfDto(asOf.Value, [.. items.Select(i => new MeasureAsOfDto(i.Day, i.Value, i.N, i.Sum, i.Mean))])),
         };
     }
@@ -612,7 +612,7 @@ internal static class DataEndpoints
         if (RowFilters.Read(q.Filters).FirstOrDefault(f => !fields.Contains(f.Field)) is { } unknown)
         {
             return TypedResults.ValidationProblem(new Dictionary<string, string[]>
-                { ["filters"] = [$"rule '{rule.Name}' has no field '{unknown.Field}'; it has {string.Join(", ", fields)}"] });
+            { ["filters"] = [$"rule '{rule.Name}' has no field '{unknown.Field}'; it has {string.Join(", ", fields)}"] });
         }
 
         // The rule is part of the question: its limits and wording can change without new rows.

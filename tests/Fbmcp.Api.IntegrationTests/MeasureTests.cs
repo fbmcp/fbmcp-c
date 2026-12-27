@@ -38,8 +38,16 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         var r = new JsonObject
         {
-            ["run_id"] = runId, ["instance"] = agent, ["workflow"] = workflow, ["config_hash"] = "", ["cycle_id"] = "",
-            ["day"] = day, ["dimension"] = dimension, ["value"] = value, ["measure"] = measure, ["n"] = n,
+            ["run_id"] = runId,
+            ["instance"] = agent,
+            ["workflow"] = workflow,
+            ["config_hash"] = "",
+            ["cycle_id"] = "",
+            ["day"] = day,
+            ["dimension"] = dimension,
+            ["value"] = value,
+            ["measure"] = measure,
+            ["n"] = n,
         };
         if (measure.Length == 0) return r;
         r["invalid"] = invalid;
@@ -252,7 +260,8 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
         {
             ["columns"] = new JsonArray(Col("mean", grades, "mean", "grade"), Col("max", grades, "max", "grade"),
                 Col("incidents", incidents, "count"), Col("sex", students, "dimension", "sex")),
-            ["sort"] = "mean", ["desc"] = true,
+            ["sort"] = "mean",
+            ["desc"] = true,
         };
         using HttpResponseMessage ok = await Join(body);
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode);
@@ -338,7 +347,9 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
         // Paging by subject.
         using HttpResponseMessage paged = await Join(new JsonObject
         {
-            ["columns"] = new JsonArray(Col("incidents", incidents, "count")), ["pageSize"] = 1, ["page"] = 2,
+            ["columns"] = new JsonArray(Col("incidents", incidents, "count")),
+            ["pageSize"] = 1,
+            ["page"] = 2,
         });
         JsonObject p = (await paged.Content.ReadFromJsonAsync<JsonObject>())!;
         Assert.Equal(2, p["total"]!.GetValue<int>());

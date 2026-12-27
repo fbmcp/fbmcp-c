@@ -63,8 +63,10 @@ public class RuleResultTests(ApiFactory api) : IClassFixture<ApiFactory>
                 JsonObject row = Rows.Detail(agent, runId, $"{property},{value}", terminal: "PMS", line: rows.Count + 1,
                     ts: June1.AddDays(d).ToUnixTimeMilliseconds() * 1_000_000, attrs: new JsonObject
                     {
-                        ["property"] = property, ["occupancy"] = value.ToString(CultureInfo.InvariantCulture),
-                        ["revenue"] = (value * 10).ToString(CultureInfo.InvariantCulture), ["guest"] = "Ann",
+                        ["property"] = property,
+                        ["occupancy"] = value.ToString(CultureInfo.InvariantCulture),
+                        ["revenue"] = (value * 10).ToString(CultureInfo.InvariantCulture),
+                        ["guest"] = "Ann",
                     });
                 if (property == "CITY" && d == 0) row["note"] = "Late checkout";
                 row["workflow"] = workflow;

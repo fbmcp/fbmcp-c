@@ -10,8 +10,14 @@ internal static class ThresholdRules
 {
     private static readonly Dictionary<string, double> Minimums = new(StringComparer.Ordinal)
     {
-        ["eventsRatio"] = 1, ["eventsMinExtra"] = 0, ["terminalRatio"] = 1, ["terminalMinExtra"] = 0,
-        ["failRatio"] = 1, ["failMin"] = 0, ["slowRatio"] = 1, ["slowMin"] = 0,
+        ["eventsRatio"] = 1,
+        ["eventsMinExtra"] = 0,
+        ["terminalRatio"] = 1,
+        ["terminalMinExtra"] = 0,
+        ["failRatio"] = 1,
+        ["failMin"] = 0,
+        ["slowRatio"] = 1,
+        ["slowMin"] = 0,
     };
 
     public static IReadOnlyCollection<string> All => Minimums.Keys;

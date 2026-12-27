@@ -46,12 +46,26 @@ internal sealed class RuleTotals(DateTimeOffset now)
             StoredSegment h = _headers[runId];
             yield return new RunRuleSummary
             {
-                RunId = runId, Rule = rule, Outcome = outcome, Terminal = terminal, Day = day, Workflow = workflow,
-                WorkflowRevision = h.Revision, ConfigHash = h.ConfigHash, Instance = h.Instance, CycleId = h.CycleId,
-                Count = a.Count, DurCount = a.DurCount, DurSumMs = a.DurSum,
-                DurMinMs = a.DurCount > 0 ? a.DurMin : null, DurMaxMs = a.DurCount > 0 ? a.DurMax : null,
+                RunId = runId,
+                Rule = rule,
+                Outcome = outcome,
+                Terminal = terminal,
+                Day = day,
+                Workflow = workflow,
+                WorkflowRevision = h.Revision,
+                ConfigHash = h.ConfigHash,
+                Instance = h.Instance,
+                CycleId = h.CycleId,
+                Count = a.Count,
+                DurCount = a.DurCount,
+                DurSumMs = a.DurSum,
+                DurMinMs = a.DurCount > 0 ? a.DurMin : null,
+                DurMaxMs = a.DurCount > 0 ? a.DurMax : null,
                 Sketch = a.DurCount > 0 ? a.Sketch.ToJson() : null,
-                FirstTs = At(a.First), LastTs = At(a.Last), Source = SummarySources.Result, ReceivedAt = now,
+                FirstTs = At(a.First),
+                LastTs = At(a.Last),
+                Source = SummarySources.Result,
+                ReceivedAt = now,
             };
         }
     }

@@ -20,7 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../src/Fbmcp.Api/Fbmcp.Api.csproj" />
-    <!-- The fake fbmcp-w for the sandbox tests: its fbmcp(.exe) lands next to the tests. -->
+    <!-- The fake fbmcp-w for the sandbox tests: its fbmcp lands next to the tests. -->
     <ProjectReference Include="../FakeFbmcpW/FakeFbmcpW.csproj" />
   </ItemGroup>
 

@@ -133,7 +133,8 @@ internal sealed class RuleQueries(FbmcpDbContext db, ConditionCases conditions)
             string? about = Text(c!["description"]);
             yield return new RuleInfo(workflow, spec.Name, "condition", about, null, [], InConfig: true, HasResults: true)
             {
-                Condition = spec, Config = c.ToJsonString(),
+                Condition = spec,
+                Config = c.ToJsonString(),
                 Display = RuleDisplay.Read(c["display"], spec.Name, about, isCondition: true, spec.By),
             };
         }

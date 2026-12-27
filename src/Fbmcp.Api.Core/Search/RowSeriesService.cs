@@ -179,9 +179,16 @@ internal sealed partial class RowSeriesService(SegmentQuery segments)
             if (b < 0 || b >= acc.Length) continue;
             Merge(acc, (int)b, new Acc
             {
-                N = r.GetInt64(1), Min = r.GetDouble(2), Max = r.GetDouble(3), Sum = r.GetDouble(4),
-                FirstTs = r.GetInt64(5), FirstId = r.GetInt64(6), First = r.GetDouble(7),
-                LastTs = r.GetInt64(8), LastId = r.GetInt64(9), Last = r.GetDouble(10),
+                N = r.GetInt64(1),
+                Min = r.GetDouble(2),
+                Max = r.GetDouble(3),
+                Sum = r.GetDouble(4),
+                FirstTs = r.GetInt64(5),
+                FirstId = r.GetInt64(6),
+                First = r.GetDouble(7),
+                LastTs = r.GetInt64(8),
+                LastId = r.GetInt64(9),
+                Last = r.GetDouble(10),
             });
         }
     }
@@ -333,9 +340,16 @@ internal sealed partial class RowSeriesService(SegmentQuery segments)
         bool bLast = b.LastTs > a.LastTs || (b.LastTs == a.LastTs && b.LastId > a.LastId);
         return new Acc
         {
-            N = a.N + b.N, Min = Math.Min(a.Min, b.Min), Max = Math.Max(a.Max, b.Max), Sum = a.Sum + b.Sum,
-            FirstTs = bFirst ? b.FirstTs : a.FirstTs, FirstId = bFirst ? b.FirstId : a.FirstId, First = bFirst ? b.First : a.First,
-            LastTs = bLast ? b.LastTs : a.LastTs, LastId = bLast ? b.LastId : a.LastId, Last = bLast ? b.Last : a.Last,
+            N = a.N + b.N,
+            Min = Math.Min(a.Min, b.Min),
+            Max = Math.Max(a.Max, b.Max),
+            Sum = a.Sum + b.Sum,
+            FirstTs = bFirst ? b.FirstTs : a.FirstTs,
+            FirstId = bFirst ? b.FirstId : a.FirstId,
+            First = bFirst ? b.First : a.First,
+            LastTs = bLast ? b.LastTs : a.LastTs,
+            LastId = bLast ? b.LastId : a.LastId,
+            Last = bLast ? b.Last : a.Last,
         };
     }
 

@@ -92,18 +92,44 @@ public class AutoReportTests(AssistedApiFactory api) : IClassFixture<AssistedApi
         sketch.Add(Fbmcp.Api.Core.Rules.RuleSketch.Bucket(ms / count), count);
         return new()
         {
-            ["instance"] = $"{wf}-a", ["cycle_id"] = "", ["backup_dir"] = "/backup", ["workflow"] = wf, ["workflow_revision"] = 1,
-            ["config_hash"] = "cfg123", ["run_id"] = runId, ["rule"] = "out-of-service", ["outcome"] = outcome, ["terminal"] = terminal, ["day"] = day,
-            ["count"] = count, ["dur_count"] = count, ["dur_sum_ms"] = ms, ["dur_min_ms"] = ms / count, ["dur_max_ms"] = ms / count, ["dur_sketch"] = sketch.ToJson(),
-            ["first_ts"] = At("08:00:00"), ["last_ts"] = At("09:00:00"),
+            ["instance"] = $"{wf}-a",
+            ["cycle_id"] = "",
+            ["backup_dir"] = "/backup",
+            ["workflow"] = wf,
+            ["workflow_revision"] = 1,
+            ["config_hash"] = "cfg123",
+            ["run_id"] = runId,
+            ["rule"] = "out-of-service",
+            ["outcome"] = outcome,
+            ["terminal"] = terminal,
+            ["day"] = day,
+            ["count"] = count,
+            ["dur_count"] = count,
+            ["dur_sum_ms"] = ms,
+            ["dur_min_ms"] = ms / count,
+            ["dur_max_ms"] = ms / count,
+            ["dur_sketch"] = sketch.ToJson(),
+            ["first_ts"] = At("08:00:00"),
+            ["last_ts"] = At("09:00:00"),
         };
     }
 
     private static JsonObject Measure(string wf, string runId, string day, string dimension, string value, string measure, long n, double sum) => new()
     {
-        ["run_id"] = runId, ["instance"] = $"{wf}-a", ["workflow"] = wf, ["config_hash"] = "", ["cycle_id"] = "", ["day"] = day,
-        ["dimension"] = dimension, ["value"] = value, ["measure"] = measure, ["n"] = n, ["invalid"] = 0, ["sum"] = sum,
-        ["min"] = sum / n, ["max"] = sum / n,
+        ["run_id"] = runId,
+        ["instance"] = $"{wf}-a",
+        ["workflow"] = wf,
+        ["config_hash"] = "",
+        ["cycle_id"] = "",
+        ["day"] = day,
+        ["dimension"] = dimension,
+        ["value"] = value,
+        ["measure"] = measure,
+        ["n"] = n,
+        ["invalid"] = 0,
+        ["sum"] = sum,
+        ["min"] = sum / n,
+        ["max"] = sum / n,
         ["sketch"] = new JsonObject { ["v"] = new JsonArray(sum / n), ["n"] = new JsonArray(n) },
     };
 

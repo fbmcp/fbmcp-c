@@ -35,10 +35,23 @@ public class ReportTests(ApiFactory api) : IClassFixture<ApiFactory>
 
     private static JsonObject RuleSummary(string Wf, string runId, string outcome, string terminal, string day, long count) => new()
     {
-        ["instance"] = $"{Wf}-a", ["cycle_id"] = "", ["backup_dir"] = "/backup", ["workflow"] = Wf,
-        ["workflow_revision"] = 1, ["config_hash"] = "cfg123", ["run_id"] = runId,
-        ["rule"] = "pay", ["outcome"] = outcome, ["terminal"] = terminal, ["day"] = day, ["count"] = count,
-        ["dur_count"] = 0, ["dur_sum_ms"] = 0, ["dur_min_ms"] = null, ["dur_max_ms"] = null, ["dur_sketch"] = null,
+        ["instance"] = $"{Wf}-a",
+        ["cycle_id"] = "",
+        ["backup_dir"] = "/backup",
+        ["workflow"] = Wf,
+        ["workflow_revision"] = 1,
+        ["config_hash"] = "cfg123",
+        ["run_id"] = runId,
+        ["rule"] = "pay",
+        ["outcome"] = outcome,
+        ["terminal"] = terminal,
+        ["day"] = day,
+        ["count"] = count,
+        ["dur_count"] = 0,
+        ["dur_sum_ms"] = 0,
+        ["dur_min_ms"] = null,
+        ["dur_max_ms"] = null,
+        ["dur_sketch"] = null,
         ["first_ts"] = DateTimeOffset.Parse($"{day}T08:00:00Z", System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds() * 1_000_000,
         ["last_ts"] = DateTimeOffset.Parse($"{day}T09:00:00Z", System.Globalization.CultureInfo.InvariantCulture).ToUnixTimeMilliseconds() * 1_000_000,
     };

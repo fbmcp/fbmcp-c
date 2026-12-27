@@ -16,6 +16,7 @@ These rules are mandatory for all coding and documentation agents working in thi
 
 - `fbmcp-c.slnx` — Solution file (.NET 10, `TreatWarningsAsErrors=true`, `Nullable=enable`, `AnalysisLevel=latest-recommended`)
 - `Directory.Build.props` — Shared MSBuild properties (`Version=4.0.0`, `AspNetPatch=10.0.15`, `FbmcpARoot=../fbmcp-a`, integrity compiler-visible properties)
+- `Directory.Build.targets` — Limits the .NET platform check (CA1416) to Linux and macOS
 - `src/Fbmcp.Api` — ASP.NET Core host, endpoints, middleware, auth handlers, licensing middleware, OpenAPI setup, and background `HostedService` jobs
 - `src/Fbmcp.Api.Core` — Domain services, segment codec, query engine, alerting state machine, auto-reports, dedupe, homes matching, redaction, tracing, topology/RCA, sandbox, and licensing/integrity verification
 - `src/Fbmcp.Api.Data` — EF Core `FbmcpDbContext`, entity definitions, and PostgreSQL migrations (including raw SQL for partitioned tables, rollups, and append-only triggers)
@@ -28,6 +29,11 @@ These rules are mandatory for all coding and documentation agents working in thi
 - `tools/IlHardenTool` — Post-publish IL hardening tool invoked by `scripts/harden.mjs`
 - `tools/PlaceLists` — OpenStreetMap Overpass CLI that updates `src/Fbmcp.Api.Core/Homes/Places/*.json`
 - `scripts/` — `fetch-fbmcp-w.sh`, `harden.mjs`, `verify-dist.mjs`
+
+## Format and Lint
+
+- Run `scripts/lint.sh --fix` after every change; `scripts/lint.sh` must pass. The release pipeline runs it as the `lint` job, and `.githooks/pre-commit` runs it before a commit in clones where `git config core.hooksPath .githooks` is set.
+- The same `scripts/lint.sh` is used in every repository of the suite, with fixed tool versions. It skips vendored and generated files.
 
 ## Build and Verification Commands
 

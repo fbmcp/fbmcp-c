@@ -376,7 +376,11 @@ internal sealed partial class DashboardService(FbmcpDbContext db, TimeProvider t
             {
                 db.DashboardShares.Add(new DashboardShare
                 {
-                    DashboardId = id, UserId = s.UserId, UserName = name, Access = s.Access, CreatedAt = now,
+                    DashboardId = id,
+                    UserId = s.UserId,
+                    UserName = name,
+                    Access = s.Access,
+                    CreatedAt = now,
                 });
             }
         }

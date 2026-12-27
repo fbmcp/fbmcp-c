@@ -76,7 +76,7 @@ public sealed partial class PortalIngestService : IDisposable
 
     private string? Executable => string.IsNullOrWhiteSpace(ConfiguredFbmcpPath)
         ? null
-        : SandboxService.ExecutablePath(Path.GetFullPath(Path.Combine(_contentRoot, ConfiguredFbmcpPath!)));
+        : Path.GetFullPath(Path.Combine(_contentRoot, ConfiguredFbmcpPath!));
 
     public string? Unavailable()
     {

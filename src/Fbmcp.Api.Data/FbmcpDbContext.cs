@@ -258,7 +258,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
 
         modelBuilder.Entity<IngestRequest>(e =>
         {
-            e.HasKey(x => new { x.RunId, x.Kind, x.Request });            e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
+            e.HasKey(x => new { x.RunId, x.Kind, x.Request }); e.Property(x => x.RunId).HasMaxLength(26).IsFixedLength();
             e.Property(x => x.Kind).HasMaxLength(16);
             e.HasOne<Run>().WithMany().HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
         });

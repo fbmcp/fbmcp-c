@@ -79,8 +79,12 @@ public class DedupeTests(ApiFactory api) : IClassFixture<ApiFactory>
     private static async Task End(HttpClient a, string agent, string workflow, string runId, string status = "succeeded") =>
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/runs", new JsonObject
         {
-            ["run_id"] = runId, ["instance"] = agent, ["workflow"] = workflow, ["status"] = status,
-            ["started_at"] = DateTimeOffset.UtcNow.AddSeconds(-1), ["finished_at"] = DateTimeOffset.UtcNow,
+            ["run_id"] = runId,
+            ["instance"] = agent,
+            ["workflow"] = workflow,
+            ["status"] = status,
+            ["started_at"] = DateTimeOffset.UtcNow.AddSeconds(-1),
+            ["finished_at"] = DateTimeOffset.UtcNow,
         })).StatusCode);
 
     private Task<int> Dedupe(string workflow) =>
@@ -468,13 +472,17 @@ public class DedupeTests(ApiFactory api) : IClassFixture<ApiFactory>
             await Read(a, "dd-f", wf, runId, 1, 1, rows);
             var result = new JsonObject
             {
-                ["runId"] = runId, ["status"] = status, ["instanceId"] = "dd-f",
+                ["runId"] = runId,
+                ["status"] = status,
+                ["instanceId"] = "dd-f",
                 ["summary"] = new JsonArray(new JsonObject { ["group"] = new JsonObject { ["terminal"] = "T42" }, ["matched"] = 999 }),
                 ["categories"] = new JsonArray(new JsonObject { ["name"] = "level", ["value"] = "x", ["matched"] = 999 }),
             };
             Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events", new
             {
-                agentId = "dd-f", workId, events = new[] { new { seq = 1L, type = "run.result", time = DateTimeOffset.UtcNow, data = result } },
+                agentId = "dd-f",
+                workId,
+                events = new[] { new { seq = 1L, type = "run.result", time = DateTimeOffset.UtcNow, data = result } },
             })).StatusCode);
             return runId;
         }
@@ -543,7 +551,11 @@ public class DedupeTests(ApiFactory api) : IClassFixture<ApiFactory>
         static string S(long v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
         var attrs = new JsonObject
         {
-            ["outcome"] = outcome, ["start_ms"] = "0", ["start_file"] = file, ["start_line"] = S(line), ["start_amount"] = "40",
+            ["outcome"] = outcome,
+            ["start_ms"] = "0",
+            ["start_file"] = file,
+            ["start_line"] = S(line),
+            ["start_amount"] = "40",
         };
         if (durationMs is { } d)
         {
@@ -579,7 +591,8 @@ public class DedupeTests(ApiFactory api) : IClassFixture<ApiFactory>
         {
             ["entries"] = new JsonArray(new JsonObject
             {
-                ["name"] = "pay", ["kind"] = "duration",
+                ["name"] = "pay",
+                ["kind"] = "duration",
                 ["steps"] = new JsonArray(new JsonObject { ["name"] = "start" }, new JsonObject { ["name"] = "end" }),
                 ["capture"] = new JsonArray(new JsonObject { ["step"] = "start", ["attr"] = "amount" }),
             }),

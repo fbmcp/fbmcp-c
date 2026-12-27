@@ -120,63 +120,63 @@ internal sealed class NotificationDispatcher(
             switch (channel.Kind)
             {
                 case NotificationChannelKinds.Slack:
-                {
-                    string? url = secret ?? cfg["url"]?.GetValue<string>();
-                    if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("Slack webhook URL is missing.");
-                    string text = $"*[REPORT]* {title}\n{snippet}" + (link.Length > 0 ? $"\n<{link}|Open report>" : "");
-                    using HttpResponseMessage res = await http.PostAsJsonAsync(url, new { text }, ct);
-                    res.EnsureSuccessStatusCode();
-                    break;
-                }
-                case NotificationChannelKinds.Teams:
-                {
-                    string? url = secret ?? cfg["url"]?.GetValue<string>();
-                    if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("Teams webhook URL is missing.");
-                    var payload = new { title = $"[REPORT] {title}", text = snippet + (link.Length > 0 ? $"\n\n[Open report]({link})" : "") };
-                    using HttpResponseMessage res = await http.PostAsJsonAsync(url, payload, ct);
-                    res.EnsureSuccessStatusCode();
-                    break;
-                }
-                case NotificationChannelKinds.Email:
-                {
-                    string host = cfg["host"]?.GetValue<string>() ?? "";
-                    int port = cfg["port"]?.GetValue<int>() ?? 587;
-                    string from = cfg["from"]?.GetValue<string>() ?? "";
-                    string to = cfg["to"]?.GetValue<string>() ?? "";
-                    string? username = cfg["username"]?.GetValue<string>();
-                    bool ssl = cfg["ssl"]?.GetValue<bool>() ?? true;
-                    if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to))
-                        throw new InvalidOperationException("Email channel requires host, from, and to.");
-                    using var client = new SmtpClient(host, port) { EnableSsl = ssl };
-                    if (!string.IsNullOrWhiteSpace(username))
-                        client.Credentials = new System.Net.NetworkCredential(username, secret ?? "");
-                    using var mail = new MailMessage(from, to)
                     {
-                        Subject = $"[fbmcp report] {title}",
-                        Body = markdown + (link.Length > 0 ? $"\nLink: {link}\n" : ""),
-                    };
-                    await client.SendMailAsync(mail, ct);
-                    break;
-                }
-                case NotificationChannelKinds.Webhook:
-                {
-                    string? url = cfg["url"]?.GetValue<string>();
-                    if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("Webhook URL is missing.");
-                    string body = JsonSerializer.Serialize(new { eventType = "report.produced", reportId, title, markdown, link });
-                    using var req = new HttpRequestMessage(HttpMethod.Post, url)
-                    {
-                        Content = new StringContent(body, Encoding.UTF8, "application/json"),
-                    };
-                    req.Headers.TryAddWithoutValidation("X-Fbmcp-Event", "report.produced");
-                    if (!string.IsNullOrWhiteSpace(secret))
-                    {
-                        byte[] sig = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(body));
-                        req.Headers.TryAddWithoutValidation("X-Fbmcp-Signature-256", "sha256=" + Convert.ToHexStringLower(sig));
+                        string? url = secret ?? cfg["url"]?.GetValue<string>();
+                        if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("Slack webhook URL is missing.");
+                        string text = $"*[REPORT]* {title}\n{snippet}" + (link.Length > 0 ? $"\n<{link}|Open report>" : "");
+                        using HttpResponseMessage res = await http.PostAsJsonAsync(url, new { text }, ct);
+                        res.EnsureSuccessStatusCode();
+                        break;
                     }
-                    using HttpResponseMessage res = await http.SendAsync(req, ct);
-                    res.EnsureSuccessStatusCode();
-                    break;
-                }
+                case NotificationChannelKinds.Teams:
+                    {
+                        string? url = secret ?? cfg["url"]?.GetValue<string>();
+                        if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("Teams webhook URL is missing.");
+                        var payload = new { title = $"[REPORT] {title}", text = snippet + (link.Length > 0 ? $"\n\n[Open report]({link})" : "") };
+                        using HttpResponseMessage res = await http.PostAsJsonAsync(url, payload, ct);
+                        res.EnsureSuccessStatusCode();
+                        break;
+                    }
+                case NotificationChannelKinds.Email:
+                    {
+                        string host = cfg["host"]?.GetValue<string>() ?? "";
+                        int port = cfg["port"]?.GetValue<int>() ?? 587;
+                        string from = cfg["from"]?.GetValue<string>() ?? "";
+                        string to = cfg["to"]?.GetValue<string>() ?? "";
+                        string? username = cfg["username"]?.GetValue<string>();
+                        bool ssl = cfg["ssl"]?.GetValue<bool>() ?? true;
+                        if (string.IsNullOrWhiteSpace(host) || string.IsNullOrWhiteSpace(from) || string.IsNullOrWhiteSpace(to))
+                            throw new InvalidOperationException("Email channel requires host, from, and to.");
+                        using var client = new SmtpClient(host, port) { EnableSsl = ssl };
+                        if (!string.IsNullOrWhiteSpace(username))
+                            client.Credentials = new System.Net.NetworkCredential(username, secret ?? "");
+                        using var mail = new MailMessage(from, to)
+                        {
+                            Subject = $"[fbmcp report] {title}",
+                            Body = markdown + (link.Length > 0 ? $"\nLink: {link}\n" : ""),
+                        };
+                        await client.SendMailAsync(mail, ct);
+                        break;
+                    }
+                case NotificationChannelKinds.Webhook:
+                    {
+                        string? url = cfg["url"]?.GetValue<string>();
+                        if (string.IsNullOrWhiteSpace(url)) throw new InvalidOperationException("Webhook URL is missing.");
+                        string body = JsonSerializer.Serialize(new { eventType = "report.produced", reportId, title, markdown, link });
+                        using var req = new HttpRequestMessage(HttpMethod.Post, url)
+                        {
+                            Content = new StringContent(body, Encoding.UTF8, "application/json"),
+                        };
+                        req.Headers.TryAddWithoutValidation("X-Fbmcp-Event", "report.produced");
+                        if (!string.IsNullOrWhiteSpace(secret))
+                        {
+                            byte[] sig = HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(body));
+                            req.Headers.TryAddWithoutValidation("X-Fbmcp-Signature-256", "sha256=" + Convert.ToHexStringLower(sig));
+                        }
+                        using HttpResponseMessage res = await http.SendAsync(req, ct);
+                        res.EnsureSuccessStatusCode();
+                        break;
+                    }
                 default:
                     return new(false, (int)sw.ElapsedMilliseconds, $"Channel kind '{channel.Kind}' does not support report delivery.");
             }

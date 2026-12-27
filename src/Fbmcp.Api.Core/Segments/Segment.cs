@@ -282,9 +282,21 @@ internal sealed class SegmentMeta
         byte[] data = r.Take(dataLength).ToArray();
         return new SegmentMeta
         {
-            Terminal = terminal, Archive = archive, InnerArchive = inner, File = file, Rows = rows, TimedRows = timed,
-            TsMin = tsMin, TsMax = tsMax, Attrs = attrs, ValueSets = sets, Minutes = minutes, Numbers = numbers,
-            RuleStats = ruleStats, RawLength = rawLength, Data = data,
+            Terminal = terminal,
+            Archive = archive,
+            InnerArchive = inner,
+            File = file,
+            Rows = rows,
+            TimedRows = timed,
+            TsMin = tsMin,
+            TsMax = tsMax,
+            Attrs = attrs,
+            ValueSets = sets,
+            Minutes = minutes,
+            Numbers = numbers,
+            RuleStats = ruleStats,
+            RawLength = rawLength,
+            Data = data,
         };
     }
 }
@@ -298,8 +310,14 @@ internal static class SegmentRequest
         w.Bytes(SegmentFormat.Magic);
         var json = new JsonObject
         {
-            ["request"] = h.Request, ["run_id"] = h.RunId, ["instance"] = h.Instance, ["cycle_id"] = h.CycleId,
-            ["backup_dir"] = h.BackupDir, ["workflow"] = h.Workflow, ["revision"] = h.Revision, ["config_hash"] = h.ConfigHash,
+            ["request"] = h.Request,
+            ["run_id"] = h.RunId,
+            ["instance"] = h.Instance,
+            ["cycle_id"] = h.CycleId,
+            ["backup_dir"] = h.BackupDir,
+            ["workflow"] = h.Workflow,
+            ["revision"] = h.Revision,
+            ["config_hash"] = h.ConfigHash,
         };
         if (h.Rule.Length > 0) json["rule"] = h.Rule;
         byte[] header = JsonSerializer.SerializeToUtf8Bytes(json);

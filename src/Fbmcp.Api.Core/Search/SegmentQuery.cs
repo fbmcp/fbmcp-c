@@ -85,7 +85,8 @@ internal sealed class CompiledFilter
         {
             From = fromNs is { } a ? DateTimeOffset.FromUnixTimeMilliseconds(a / 1_000_000L) : null,
             To = toNs is { } b ? DateTimeOffset.FromUnixTimeMilliseconds(b / 1_000_000L) : null,
-        }, SourceKeys) { Nothing = Nothing };
+        }, SourceKeys)
+    { Nothing = Nothing };
 
     /// <summary>The WHERE clause over row_segments (alias s) and its parameters.</summary>
     public string Where(NpgsqlCommand cmd)

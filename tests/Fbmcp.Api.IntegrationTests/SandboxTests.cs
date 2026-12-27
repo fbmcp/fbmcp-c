@@ -25,7 +25,7 @@ public sealed class SandboxApiFactory : ApiFactory
     /// <summary>Every log message the host wrote, at every level, to check that none holds input.</summary>
     public ConcurrentQueue<string> Logs { get; } = new();
 
-    public static string FakeFbmcpW => Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "fbmcp.exe" : "fbmcp");
+    public static string FakeFbmcpW => Path.Combine(AppContext.BaseDirectory, "fbmcp");
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -344,10 +344,7 @@ public sealed class SandboxServiceTests : IDisposable
         using SandboxService s = Service();
         Assert.False(Directory.Exists(_root));
         Assert.Equal("0.0.0-fake", await s.VersionAsync(default));
-        if (!OperatingSystem.IsWindows())
-        {
-            Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_root));
-        }
+        Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute, File.GetUnixFileMode(_root));
     }
 
     [Fact]

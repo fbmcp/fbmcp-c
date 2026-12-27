@@ -18,7 +18,7 @@ public sealed class SandboxOptions
     /// <summary>Off until an fbmcp-w binary and its licenses are installed next to fbmcp-c.</summary>
     public bool Enabled { get; set; }
 
-    /// <summary>The fbmcp-w executable (<c>fbmcp</c> / <c>fbmcp.exe</c>). Relative paths start at the content root.</summary>
+    /// <summary>The fbmcp-w executable (<c>fbmcp</c>). Relative paths start at the content root.</summary>
     public string? FbmcpWPath { get; set; }
 
     /// <summary>The fbmcp-w instance config it reads its license and native library paths from.</summary>
@@ -116,18 +116,7 @@ public sealed partial class SandboxService : IDisposable
         ? Path.Combine(Path.GetTempPath(), "fbmcp-c-sandbox")
         : Path.Combine(_contentRoot, _o.TempDir));
 
-    private string? Executable => string.IsNullOrWhiteSpace(_o.FbmcpWPath) ? null : ExecutablePath(Path.GetFullPath(Path.Combine(_contentRoot, _o.FbmcpWPath)));
-
-    /// <summary>
-    /// The binary at <paramref name="path"/>; on Linux and macOS a path ending in <c>.exe</c> (the default,
-    /// <c>fbmcp-w/fbmcp.exe</c>) also finds the binary without it, so one setting serves every platform.
-    /// </summary>
-    public static string ExecutablePath(string path)
-    {
-        if (OperatingSystem.IsWindows() || File.Exists(path) || !path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) return path;
-        string bare = path[..^4];
-        return File.Exists(bare) ? bare : path;
-    }
+    private string? Executable => string.IsNullOrWhiteSpace(_o.FbmcpWPath) ? null : Path.GetFullPath(Path.Combine(_contentRoot, _o.FbmcpWPath));
 
     /// <summary>Why the sandbox cannot run, or null when it can.</summary>
     public string? Unavailable()
@@ -384,7 +373,7 @@ public sealed partial class SandboxService : IDisposable
     /// </summary>
     internal static string SafeName(string? name, bool paste)
     {
-        // The part after the last '/' or '\'. Not Path.GetFileName: on Windows it reads "a:" as a drive and drops it.
+        // The part after the last '/' or '\'.
         string n = (name ?? "").Replace('\\', '/').Split('/').LastOrDefault() ?? "";
         var sb = new StringBuilder();
         foreach (char c in n)
@@ -434,7 +423,7 @@ public sealed partial class SandboxService : IDisposable
             {
                 try
                 {
-                    total += OpenFileLength(f);
+                    total += f.Length;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -449,37 +438,6 @@ public sealed partial class SandboxService : IDisposable
         return total;
     }
 
-    /// <summary>
-    /// A file's size now. On Windows the size a folder listing gives is the directory entry's, which NTFS updates
-    /// only when the writer closes the file, so a file fbmcp-w is still writing looks empty. A fresh FileInfo asks
-    /// the file's own attributes, which needs no read access; an open handle is exact but fails when the writer
-    /// shares nothing. The largest answer wins.
-    /// </summary>
-    private static long OpenFileLength(FileInfo f)
-    {
-        if (!OperatingSystem.IsWindows()) return f.Length;
-        long size = f.Length;
-        try
-        {
-            size = Math.Max(size, new FileInfo(f.FullName).Length);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Gone meanwhile; the handle below says so too.
-        }
-        try
-        {
-            using Microsoft.Win32.SafeHandles.SafeFileHandle h = File.OpenHandle(
-                f.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            size = Math.Max(size, RandomAccess.GetLength(h));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // The writer shares nothing: the attributes above are the best answer.
-        }
-        return size;
-    }
-
     private static void Kill(Process p)
     {
         try
@@ -492,18 +450,8 @@ public sealed partial class SandboxService : IDisposable
         }
     }
 
-    private static void CreatePrivate(string dir)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            // The service account's temp folder is private to it already.
-            Directory.CreateDirectory(dir);
-        }
-        else
-        {
-            Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
-        }
-    }
+    private static void CreatePrivate(string dir) =>
+        Directory.CreateDirectory(dir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
 
     private void TryDelete(string dir)
     {

@@ -217,13 +217,23 @@ public class SourceTests(ApiFactory api) : IClassFixture<ApiFactory>
         string run = NewRun();
         var body = new JsonObject
         {
-            ["run_id"] = run, ["instance"] = "src-rep", ["workflow"] = wf, ["status"] = "succeeded",
-            ["started_at"] = DateTimeOffset.UtcNow.AddSeconds(-2).ToString("O"), ["finished_at"] = DateTimeOffset.UtcNow.ToString("O"),
+            ["run_id"] = run,
+            ["instance"] = "src-rep",
+            ["workflow"] = wf,
+            ["status"] = "succeeded",
+            ["started_at"] = DateTimeOffset.UtcNow.AddSeconds(-2).ToString("O"),
+            ["finished_at"] = DateTimeOffset.UtcNow.ToString("O"),
             ["stats"] = new JsonObject { ["rows"] = 0 },
             ["source"] = new JsonObject
             {
-                ["kind"] = "api", ["name"] = "https://api.test/v1/x", ["status"] = "Ok", ["pages"] = 3, ["recordsSeen"] = 10,
-                ["resumed"] = true, ["cursorSaved"] = true, ["secret"] = "dropped",
+                ["kind"] = "api",
+                ["name"] = "https://api.test/v1/x",
+                ["status"] = "Ok",
+                ["pages"] = 3,
+                ["recordsSeen"] = 10,
+                ["resumed"] = true,
+                ["cursorSaved"] = true,
+                ["secret"] = "dropped",
             },
         };
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/runs", body)).StatusCode);

@@ -1,8 +1,7 @@
 # Copyright (c) 2026 Ioannis Brant-Ioannidis
 # SPDX-License-Identifier: MIT
 
-# Builds fbmcp-c and runs every test against PostgreSQL 17, on macOS, Linux and Windows.
-# The Windows job also installs fbmcp-c as a real Windows service and checks /health/ready.
+# Builds fbmcp-c and runs every test against PostgreSQL 17, on macOS and Linux.
 # The package job then publishes the self-contained builds and the API documents
 # (uploaded as dist-* artifacts).
 #
@@ -35,6 +34,19 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@v6
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: scripts/lint.sh
+
   macos:
     runs-on: macos-15
     steps:
@@ -54,7 +66,7 @@ jobs:
         run: |
           brew install postgresql@17
           brew services start postgresql@17
-          for i in $(seq 1 30); do "$(brew --prefix postgresql@17)/bin/pg_isready" && break; sleep 1; done
+          for _ in $(seq 1 30); do "$(brew --prefix postgresql@17)/bin/pg_isready" && break; sleep 1; done
       - name: fbmcp-w for the sandbox tests
         shell: bash
         run: echo "FBMCPC_TEST_FBMCPW=$(scripts/fetch-fbmcp-w.sh macos-arm64 "$RUNNER_TEMP/fbmcp-w")" >> "$GITHUB_ENV"
@@ -113,74 +125,10 @@ jobs:
         env:
           FBMCPC_TEST_POSTGRES: Host=localhost;Username=postgres;Password=postgres
 
-  windows:
-    runs-on: windows-2022
-    env:
-      PGPASSWORD: postgres
-      PGROOT: C:\Program Files\PostgreSQL\17
-    steps:
-      - uses: actions/checkout@v5
-      - name: Read the pinned sibling tags
-        run: |
-          grep -E '^[A-Z_]+=' .github/dependencies.env >> "$GITHUB_ENV"
-          echo "FbmcpARoot=$GITHUB_WORKSPACE/fbmcp-a" >> "$GITHUB_ENV"
-      # Auth/ is fbmcp-a's client library: its source must be next to this repository.
-      - uses: actions/checkout@v5
-        with:
-          repository: fbmcp/fbmcp-a
-          ref: ${{ env.FBMCP_A_REF }}
-          path: fbmcp-a
-          token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
-      - name: PostgreSQL 17
-        shell: pwsh
-        run: |
-          # The runner's own PostgreSQL service is stopped; this one gets port 5432.
-          choco install postgresql17 --no-progress -y --params '/Password:postgres'
-          & "$env:PGROOT\bin\pg_isready.exe" -h localhost -t 60
-      - name: fbmcp-w for the sandbox tests
-        shell: bash
-        run: echo "FBMCPC_TEST_FBMCPW=$(scripts/fetch-fbmcp-w.sh windows-x64 "$RUNNER_TEMP/fbmcp-w")" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
-        with:
-          global-json-file: global.json
-      - run: dotnet build -c Release
-      - run: dotnet test -c Release --no-build --logger "console;verbosity=normal"
-        env:
-          FBMCPC_TEST_POSTGRES: Host=localhost;Username=postgres;Password=postgres
-
-      - name: Run as a Windows service
-        shell: pwsh
-        run: |
-          dotnet publish src/Fbmcp.Api -c Release -r win-x64 --self-contained -o C:\fbmcp-c
-          & "$env:PGROOT\bin\createdb.exe" -h localhost -U postgres fbmcpc_service
-          @{
-            ConnectionStrings = @{ Database = "Host=localhost;Database=fbmcpc_service;Username=postgres;Password=postgres" }
-            Database = @{ MigrateOnStartup = $true }
-            Kestrel = @{ Endpoints = @{ Http = @{ Url = "http://127.0.0.1:5199" } } }
-          } | ConvertTo-Json -Depth 5 | Set-Content C:\fbmcp-c\appsettings.Local.json
-          # A service does not inherit the job's environment: it reads its licenses from C:\fbmcp-c\licenses.
-          New-Item -ItemType Directory -Force C:\fbmcp-c\licenses | Out-Null
-          # WriteAllText, not Set-Content: Set-Content bound the license text as a second path.
-          [IO.File]::WriteAllText('C:\fbmcp-c\licenses\fbmcp-c.lic', $env:FBMCP_C_LICENSE)
-          [IO.File]::WriteAllText('C:\fbmcp-c\licenses\daph.lic', $env:DAPH_LICENSE)
-          sc.exe create fbmcp-c binPath= "C:\fbmcp-c\Fbmcp.Api.exe" start= demand
-          sc.exe start fbmcp-c
-          $ok = $false
-          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
-            Start-Sleep -Seconds 2
-            try { $ok = (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:5199/health/ready).StatusCode -eq 200 } catch { }
-          }
-          sc.exe query fbmcp-c
-          Get-WinEvent -LogName Application -MaxEvents 50 -ErrorAction SilentlyContinue |
-            Where-Object ProviderName -like '*fbmcp*' | Format-List TimeCreated, Message
-          sc.exe stop fbmcp-c
-          if (-not $ok) { throw "the service did not become ready" }
-
-  # Self-contained builds (no .NET needed): fbmcp-c-X.Y.Z-windows-x64.zip (the Windows service
-  # build) and fbmcp-c-X.Y.Z-linux-{x64,arm64}.tar.gz, plus the API documents this build serves
-  # (the portal generates its client from the operator one).
+  # Self-contained builds (no .NET needed): fbmcp-c-X.Y.Z-linux-{x64,arm64}.tar.gz, plus the API
+  # documents this build serves (the portal generates its client from the operator one).
   package:
-    needs: [macos, linux, windows]
+    needs: [macos, linux]
     runs-on: ubuntu-24.04
     env:
       VERSION: ${{ inputs.version }}
@@ -216,10 +164,9 @@ jobs:
           KEY_JSON="$(node scripts/harden.mjs --print-pubkey)"
           INT_KID="$(node -e "console.log(JSON.parse(process.argv[1]).kid)" "$KEY_JSON")"
           INT_PUB="$(node -e "console.log(JSON.parse(process.argv[1]).publicKeyHex)" "$KEY_JSON")"
-          for platform in windows-x64 linux-x64 linux-arm64; do
-            rid="${platform/windows/win}"
+          for platform in linux-x64 linux-arm64; do
             name="fbmcp-c-$VERSION-$platform"
-            dotnet publish src/Fbmcp.Api -c Release -r "$rid" --self-contained \
+            dotnet publish src/Fbmcp.Api -c Release -r "$platform" --self-contained \
               -p:Version="$VERSION" \
               -p:FbmcpBuildEpoch="$EPOCH" \
               -p:FbmcpIntegrityKeyId="$INT_KID" \
@@ -235,11 +182,7 @@ jobs:
             # reads its licenses (fbmcp-w.lic, fbme.lic, fbmp.lic, fbmdr.lic) from fbmcp-c's licenses folder.
             scripts/fetch-fbmcp-w.sh "$platform" "out/$name/fbmcp-w" >/dev/null
             printf '{"instanceId":"fbmcp-c-sandbox","license":{"dir":"../licenses"}}\n' > "out/$name/fbmcp-w/fbmcp.json"
-            if [ "$platform" = windows-x64 ]; then
-              (cd out && zip -qr "../dist/$name.zip" "$name")
-            else
-              tar -C out -czf "dist/$name.tar.gz" "$name"
-            fi
+            tar -C out -czf "dist/$name.tar.gz" "$name"
           done
       - name: API documents
         run: |

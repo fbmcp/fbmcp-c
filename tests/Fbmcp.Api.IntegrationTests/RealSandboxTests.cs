@@ -33,14 +33,13 @@ public class RealSandboxApiFactory : ApiFactory
         {
             return File.Exists(path) ? Path.GetFullPath(path) : throw new FileNotFoundException("FBMCPC_TEST_FBMCPW", path);
         }
-        string exe = OperatingSystem.IsWindows() ? "fbmcp.exe" : "fbmcp";
         for (string? d = AppContext.BaseDirectory; !string.IsNullOrEmpty(d); d = Path.GetDirectoryName(d))
         {
             string stage = Path.Combine(d, "fbmcp-w", "artifacts", "stage");
             if (Directory.Exists(stage))
             {
                 return Directory.EnumerateDirectories(stage, "fbmcp-w-*").Order(StringComparer.Ordinal)
-                    .Select(p => Path.Combine(p, exe)).LastOrDefault(File.Exists);
+                    .Select(p => Path.Combine(p, "fbmcp")).LastOrDefault(File.Exists);
             }
         }
         return null;

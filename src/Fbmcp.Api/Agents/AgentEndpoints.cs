@@ -66,7 +66,10 @@ internal static class AgentEndpoints
                 ExpiresAt = r.State.LeaseUntil!.Value,
                 Cursor = r.State is { Fingerprint: { } f, Cursor: { } c } ? new SourceCursorDocument
                 {
-                    Fingerprint = f, Cursor = c, RunId = r.State.CursorRunId, SavedAt = r.State.SavedAt,
+                    Fingerprint = f,
+                    Cursor = c,
+                    RunId = r.State.CursorRunId,
+                    SavedAt = r.State.SavedAt,
                 } : null,
             }),
             SourceOutcome.Conflict => TypedResults.Conflict(new ProblemDetails { Title = "busy", Detail = r.Error, Status = 409 }),

@@ -48,6 +48,14 @@ Run the query benchmark harness against a throwaway `fbmcpc_bench` database:
 dotnet run -c Release --project bench/Fbmcp.Api.Bench -- --rows 10000000 --days 90
 ```
 
+## Format and Lint
+
+```bash
+scripts/lint.sh                        # check every source file (needs uv)
+scripts/lint.sh --fix                  # fix what the tools can fix
+git config core.hooksPath .githooks    # once per clone: run the check before every commit
+```
+
 ## Documentation
 
 See [index.md](./index.md) for the complete map of architecture, system topology, and feature documentation.

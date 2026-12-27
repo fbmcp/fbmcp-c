@@ -74,7 +74,11 @@ internal sealed class RuleResults(FbmcpDbContext db, SegmentQuery segments, Cond
         var cases = new List<RuleCase>();
         CompiledFilter cf = await segments.CompileAsync(new RowFilter
         {
-            Workflow = rule.Workflow, Rule = rule.Name, Terminal = f.Terminal, From = f.From - Reach, To = f.To,
+            Workflow = rule.Workflow,
+            Rule = rule.Name,
+            Terminal = f.Terminal,
+            From = f.From - Reach,
+            To = f.To,
         }, ct);
         await segments.ScanProjectedAsync(cf, null, _ => true, s => PostgresFc2QueryEngine.NeededIndices(s.Attrs, needed),
             needTime: true, needMeta: false, needRaw: true, decodeTextForNumeric: true, (s, d) =>

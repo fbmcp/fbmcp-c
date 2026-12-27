@@ -41,7 +41,10 @@ public class DatasetTests(ApiFactory api) : IClassFixture<ApiFactory>
         string runId = NewRun();
         JsonObject row = Rows.Detail(agent, runId, "STU-1,GP,\"Ana \"\"Bo\"\", Jr\",ana@example.org", ts: null, attrs: new JsonObject
         {
-            ["student_id"] = "STU-1", ["school"] = "GP", ["name"] = "Ana \"Bo\", Jr", ["email"] = "ana@example.org",
+            ["student_id"] = "STU-1",
+            ["school"] = "GP",
+            ["name"] = "Ana \"Bo\", Jr",
+            ["email"] = "ana@example.org",
         });
         row["workflow"] = workflow;
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(0, row))).StatusCode);

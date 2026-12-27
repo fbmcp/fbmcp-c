@@ -91,7 +91,11 @@ internal sealed class MeasureQueries(FbmcpDbContext db, Datasets datasets)
         MeasureSketch s = (await SketchesAsync(f, [value], ct)).GetValueOrDefault(value) ?? new MeasureSketch();
         var quantiles = new Dictionary<string, double?>
         {
-            ["p10"] = s.Quantile(0.1), ["p25"] = s.Quantile(0.25), ["p50"] = s.Quantile(0.5), ["p75"] = s.Quantile(0.75), ["p90"] = s.Quantile(0.9),
+            ["p10"] = s.Quantile(0.1),
+            ["p25"] = s.Quantile(0.25),
+            ["p50"] = s.Quantile(0.5),
+            ["p75"] = s.Quantile(0.75),
+            ["p90"] = s.Quantile(0.9),
         };
         return new MeasureDistribution(t.N, t.Invalid, t.Sum, t.Mean, t.Min, t.Max, s.IsExact, quantiles, [.. s.Points()]);
     }

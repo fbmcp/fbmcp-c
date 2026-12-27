@@ -1,6 +1,6 @@
 # `fbmcp-c` Internal Architecture
 
-`fbmcp-c` is an ASP.NET Core (.NET 10) web service backed by PostgreSQL 17. It runs as a standard Linux/macOS process or as a Windows Service (`UseWindowsService(o => o.ServiceName = "fbmcp-c")`).
+`fbmcp-c` is an ASP.NET Core (.NET 10) web service backed by PostgreSQL 17. It runs as a standard Linux or macOS process.
 
 ## Project Boundaries
 

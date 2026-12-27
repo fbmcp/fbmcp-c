@@ -83,7 +83,8 @@ public class AutoReportTests
         {
             ["errors"] = With(new JsonObject { ["title"] = " ATM fleet ", ["preset"] = "monitoring", ["role"] = "errors" }),
             ["crashes"] = With(new JsonObject { ["title"] = "ATM fleet", ["preset"] = "monitoring" }),
-            ["plain"] = With(new JsonObject { ["title"] = "", ["preset"] = "monitoring" }), ["bare"] = null,
+            ["plain"] = With(new JsonObject { ["title"] = "", ["preset"] = "monitoring" }),
+            ["bare"] = null,
             ["unnamed"] = With(new JsonObject { ["title"] = "ATM fleet" }), // No vertical: its title does not count.
         });
         Assert.Equal([("ATM fleet", "monitoring"), ("bare", "monitoring"), ("plain", "monitoring"), ("unnamed", "monitoring")], all.Select(w => (w.Title, w.Preset)));
@@ -94,14 +95,17 @@ public class AutoReportTests
     {
         static JsonObject Dataset(string role, string? title) => new()
         {
-            ["shape"] = "events", ["source"] = new JsonObject { ["label"] = "Terminal" },
+            ["shape"] = "events",
+            ["source"] = new JsonObject { ["label"] = "Terminal" },
             ["fields"] = new JsonObject { ["guest"] = "personal", ["fault"] = new JsonObject { ["role"] = "dimension", ["label"] = "Fault" } },
             ["dashboard"] = new JsonObject { ["preset"] = "monitoring", ["role"] = role, ["title"] = title, ["slots"] = new JsonObject { ["symptom"] = "fault", ["many"] = new JsonArray("fault", "guest") } },
         };
         IReadOnlyList<ReportWorkspace> all = ReportWorkspace.Of(new Dictionary<string, JsonObject?>
         {
-            ["errors"] = Dataset("errors", "Terminals"), ["flows"] = Dataset("rules", "Terminals"),
-            ["lonely-rules"] = Dataset("rules", "Alone"), ["plain"] = null,
+            ["errors"] = Dataset("errors", "Terminals"),
+            ["flows"] = Dataset("rules", "Terminals"),
+            ["lonely-rules"] = Dataset("rules", "Alone"),
+            ["plain"] = null,
         });
         Assert.Equal(["Terminals", "plain"], all.Select(w => w.Title));
         ReportWorkspace w = all[0];

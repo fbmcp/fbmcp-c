@@ -32,9 +32,15 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         static string S(long v) => v.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return Rows.Detail(agent, runId, "PAY START " + line, terminal: "T1", line: line, ts: ts, attrs: new JsonObject
         {
-            ["outcome"] = outcome, ["duration_ms"] = S(durationMs), ["end_ts"] = S(ts / 1_000_000 + durationMs),
-            ["start_ms"] = "0", ["start_file"] = "atm.log", ["start_line"] = S(line),
-            ["end_ms"] = S(durationMs), ["end_file"] = "atm.log", ["end_line"] = S(line + 5),
+            ["outcome"] = outcome,
+            ["duration_ms"] = S(durationMs),
+            ["end_ts"] = S(ts / 1_000_000 + durationMs),
+            ["start_ms"] = "0",
+            ["start_file"] = "atm.log",
+            ["start_line"] = S(line),
+            ["end_ms"] = S(durationMs),
+            ["end_file"] = "atm.log",
+            ["end_line"] = S(line + 5),
             ["start_amount"] = S(40 + line),
         });
     }
@@ -50,9 +56,21 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         SegmentMeta m = Assert.Single(segments);
         var withStats = new SegmentMeta
         {
-            Terminal = m.Terminal, Archive = m.Archive, InnerArchive = m.InnerArchive, File = m.File, Rows = m.Rows,
-            TimedRows = m.TimedRows, TsMin = m.TsMin, TsMax = m.TsMax, Attrs = m.Attrs, ValueSets = m.ValueSets,
-            Minutes = m.Minutes, Numbers = m.Numbers, RuleStats = stats, RawLength = m.RawLength, Data = m.Data,
+            Terminal = m.Terminal,
+            Archive = m.Archive,
+            InnerArchive = m.InnerArchive,
+            File = m.File,
+            Rows = m.Rows,
+            TimedRows = m.TimedRows,
+            TsMin = m.TsMin,
+            TsMax = m.TsMax,
+            Attrs = m.Attrs,
+            ValueSets = m.ValueSets,
+            Minutes = m.Minutes,
+            Numbers = m.Numbers,
+            RuleStats = stats,
+            RawLength = m.RawLength,
+            Data = m.Data,
         };
         var header = new SegmentRequestHeader(request, runId, agent, "", "/backup", "wf-rows", 1, "cfg123", rule);
         return SegmentRequest.Write(header, [withStats]);
@@ -184,13 +202,25 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         foreach (long d in durations) sketch.Add(d);
         return new JsonObject
         {
-            ["instance"] = agent, ["cycle_id"] = "", ["backup_dir"] = "/backup", ["workflow"] = "wf-rows",
-            ["workflow_revision"] = 1, ["config_hash"] = "cfg123", ["run_id"] = runId,
-            ["rule"] = "pay", ["outcome"] = outcome, ["terminal"] = terminal, ["day"] = "2026-11-30", ["count"] = count,
-            ["dur_count"] = durations.Length, ["dur_sum_ms"] = durations.Sum(),
-            ["dur_min_ms"] = durations.Length > 0 ? durations.Min() : null, ["dur_max_ms"] = durations.Length > 0 ? durations.Max() : null,
+            ["instance"] = agent,
+            ["cycle_id"] = "",
+            ["backup_dir"] = "/backup",
+            ["workflow"] = "wf-rows",
+            ["workflow_revision"] = 1,
+            ["config_hash"] = "cfg123",
+            ["run_id"] = runId,
+            ["rule"] = "pay",
+            ["outcome"] = outcome,
+            ["terminal"] = terminal,
+            ["day"] = "2026-11-30",
+            ["count"] = count,
+            ["dur_count"] = durations.Length,
+            ["dur_sum_ms"] = durations.Sum(),
+            ["dur_min_ms"] = durations.Length > 0 ? durations.Min() : null,
+            ["dur_max_ms"] = durations.Length > 0 ? durations.Max() : null,
             ["dur_sketch"] = durations.Length > 0 ? sketch.ToJson() : null,
-            ["first_ts"] = At10, ["last_ts"] = At10 + 600 * Second,
+            ["first_ts"] = At10,
+            ["last_ts"] = At10 + 600 * Second,
         };
     }
 
@@ -269,23 +299,36 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         string runId = NewRun();
         var result = new JsonObject
         {
-            ["runId"] = runId, ["status"] = "succeeded", ["revision"] = 1, ["configHash"] = "h1", ["instanceId"] = agent,
+            ["runId"] = runId,
+            ["status"] = "succeeded",
+            ["revision"] = 1,
+            ["configHash"] = "h1",
+            ["instanceId"] = agent,
             ["rules"] = new JsonObject
             {
                 ["summary"] = new JsonArray(
                     new JsonObject
                     {
-                        ["rule"] = "pay", ["outcome"] = "completed", ["terminal"] = "T1", ["day"] = "2026-11-30", ["count"] = 1,
-                        ["durCount"] = 1, ["durSumMs"] = 5000, ["durMinMs"] = 5000, ["durMaxMs"] = 5000,
+                        ["rule"] = "pay",
+                        ["outcome"] = "completed",
+                        ["terminal"] = "T1",
+                        ["day"] = "2026-11-30",
+                        ["count"] = 1,
+                        ["durCount"] = 1,
+                        ["durSumMs"] = 5000,
+                        ["durMinMs"] = 5000,
+                        ["durMaxMs"] = 5000,
                         ["durSketch"] = new JsonObject { ["b"] = new JsonArray(430), ["n"] = new JsonArray(1) },
-                        ["firstTs"] = At10, ["lastTs"] = At10,
+                        ["firstTs"] = At10,
+                        ["lastTs"] = At10,
                     },
                     new JsonObject { ["rule"] = "pay", ["outcome"] = "lost", ["count"] = 1 }), // Skipped.
             },
         };
         object events = new
         {
-            agentId = agent, workId,
+            agentId = agent,
+            workId,
             events = new[] { new { seq = 1L, type = "run.result", time = DateTimeOffset.UtcNow, data = result } },
         };
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync($"/runs/{runId}/events", events)).StatusCode);

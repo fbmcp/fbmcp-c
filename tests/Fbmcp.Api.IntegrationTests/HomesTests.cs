@@ -39,8 +39,13 @@ public sealed class FakeMatching : HttpMessageHandler
                 bool same = x["price"]!.ToString() == y["price"]!.ToString();
                 pairs.Add(new JsonObject
                 {
-                    ["a"] = records[i]["id"].S(), ["b"] = records[j]["id"].S(), ["decision"] = same ? "same" : "possible",
-                    ["probability"] = same ? 0.99 : 0.9, ["bits"] = same ? 12.0 : 6.0, ["caution"] = same ? null : "differs", ["reasons"] = new JsonArray(),
+                    ["a"] = records[i]["id"].S(),
+                    ["b"] = records[j]["id"].S(),
+                    ["decision"] = same ? "same" : "possible",
+                    ["probability"] = same ? 0.99 : 0.9,
+                    ["bits"] = same ? 12.0 : 6.0,
+                    ["caution"] = same ? null : "differs",
+                    ["reasons"] = new JsonArray(),
                 });
             }
         }
@@ -80,9 +85,18 @@ public abstract class HomesBase(HomesApi api) : IClassFixture<HomesApi>
             ["key"] = new JsonArray("listing_id", "@time"),
             ["fields"] = new JsonObject
             {
-                ["listing_id"] = "id", ["purpose"] = "dimension", ["region"] = "dimension", ["area"] = "dimension",
-                ["neighbourhood"] = "dimension", ["bedrooms"] = "dimension", ["rental_period"] = "dimension", ["size_sqm"] = "measure", ["price_eur"] = "measure",
-                ["year_built"] = "measure", ["property_type"] = "dimension", ["agent_name"] = "personal",
+                ["listing_id"] = "id",
+                ["purpose"] = "dimension",
+                ["region"] = "dimension",
+                ["area"] = "dimension",
+                ["neighbourhood"] = "dimension",
+                ["bedrooms"] = "dimension",
+                ["rental_period"] = "dimension",
+                ["size_sqm"] = "measure",
+                ["price_eur"] = "measure",
+                ["year_built"] = "measure",
+                ["property_type"] = "dimension",
+                ["agent_name"] = "personal",
             },
             ["subject"] = new JsonObject { ["field"] = "listing_id", ["label"] = "Listing" },
             ["dashboard"] = new JsonObject { ["preset"] = "real-estate", ["role"] = "listings", ["currency"] = currency },
@@ -116,8 +130,12 @@ public abstract class HomesBase(HomesApi api) : IClassFixture<HomesApi>
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/rows", Rows.Batch(1, rows))).StatusCode);
         Assert.Equal(HttpStatusCode.NoContent, (await a.PostAsJsonAsync("/ingest/runs", new JsonObject
         {
-            ["run_id"] = run, ["instance"] = "agent-" + workflow, ["workflow"] = workflow, ["status"] = status,
-            ["started_at"] = DateTimeOffset.UtcNow.AddSeconds(-1), ["finished_at"] = DateTimeOffset.UtcNow,
+            ["run_id"] = run,
+            ["instance"] = "agent-" + workflow,
+            ["workflow"] = workflow,
+            ["status"] = status,
+            ["started_at"] = DateTimeOffset.UtcNow.AddSeconds(-1),
+            ["finished_at"] = DateTimeOffset.UtcNow,
         })).StatusCode);
         await Api.WithScope(sp => sp.GetRequiredService<DedupeService>().ProcessWorkflowAsync(workflow, default));
     }

@@ -266,7 +266,8 @@ internal sealed class ReportBuilder(
         if (times) columns.AddRange(["Hours in all", "Longest"]);
         return new ReportBlock
         {
-            Type = "table", Columns = columns,
+            Type = "table",
+            Columns = columns,
             Title = groups.Length > MaxGroups ? $"The {MaxGroups} worst of {groups.Length}" : null,
             Rows = [.. groups.Take(MaxGroups).Select(g =>
             {
@@ -468,8 +469,13 @@ internal sealed class ReportBuilder(
             {
                 spec = new TileSpec
                 {
-                    Kind = TileKind.Terminals, Title = Title(Named(s.Heading ?? "{entities}", c.R.Workspace)), From = c.R.Days.Start, To = c.R.Days.End, Limit = 10,
-                    Workflow = workflows.Count == 1 ? workflows[0].Id : null, Workflows = workflows.Count > 1 ? [.. workflows.Select(x => x.Id)] : null,
+                    Kind = TileKind.Terminals,
+                    Title = Title(Named(s.Heading ?? "{entities}", c.R.Workspace)),
+                    From = c.R.Days.Start,
+                    To = c.R.Days.End,
+                    Limit = 10,
+                    Workflow = workflows.Count == 1 ? workflows[0].Id : null,
+                    Workflows = workflows.Count > 1 ? [.. workflows.Select(x => x.Id)] : null,
                 };
             }
         }
@@ -495,7 +501,8 @@ internal sealed class ReportBuilder(
         var shown = rows.Take(10).ToList();
         var table = new ReportBlock
         {
-            Type = "table", Columns = [label, what, Capital(c.R.BeforeWords), "Change"],
+            Type = "table",
+            Columns = [label, what, Capital(c.R.BeforeWords), "Change"],
             Rows = [.. shown.Select(r => (IReadOnlyList<string>)
             [
                 Plain(r.Name), Show(r.Now), r.Before is { } b && c.DataDaysBefore.Count > 0 ? Show(b) : "–",
@@ -623,7 +630,9 @@ internal sealed class ReportBuilder(
 
     private static ReportBlock Chart(string title, TileSpec? spec, string shape, IReadOnlyList<string> labels, IReadOnlyList<ChartNumbersSeries> series, DateTimeOffset at) => new()
     {
-        Type = "chart", Title = Title(title), Spec = spec,
+        Type = "chart",
+        Title = Title(title),
+        Spec = spec,
         Snapshot = JsonSerializer.SerializeToElement(new ChartNumbers(shape, labels, series, at), Json),
     };
 

@@ -36,8 +36,14 @@ public class AreaPriceTests(ApiFactory api) : IClassFixture<ApiFactory>
             ["shape"] = "events",
             ["fields"] = new JsonObject
             {
-                ["area_name"] = "dimension", ["price"] = "measure", ["size"] = "measure", ["rate"] = "measure", ["rooms"] = "dimension",
-                ["type"] = "dimension", ["usage"] = "dimension", ["state"] = "dimension",
+                ["area_name"] = "dimension",
+                ["price"] = "measure",
+                ["size"] = "measure",
+                ["rate"] = "measure",
+                ["rooms"] = "dimension",
+                ["type"] = "dimension",
+                ["usage"] = "dimension",
+                ["state"] = "dimension",
             },
             ["dashboard"] = new JsonObject { ["preset"] = "real-estate", ["role"] = role, ["currency"] = "AED", ["slots"] = new JsonObject { ["homes"] = slot } },
         };

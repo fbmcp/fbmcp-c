@@ -216,12 +216,21 @@ public class SeparateUsersTests(SeparateUsersApi api) : IClassFixture<SeparateUs
             revision.Config = config.ToJsonString();
             db.WorkItems.Add(new WorkItem
             {
-                WorkId = "w-names", WorkflowId = "sales", RequestedBy = "olga", Archives = ["/data/input/a.zip"],
-                CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow,
+                WorkId = "w-names",
+                WorkflowId = "sales",
+                RequestedBy = "olga",
+                Archives = ["/data/input/a.zip"],
+                CreatedAt = DateTimeOffset.UtcNow,
+                UpdatedAt = DateTimeOffset.UtcNow,
             });
             db.Runs.Add(new Run
             {
-                RunId = "r-names", WorkflowId = "sales", AgentId = "a-names", Origin = "local", Status = "failed", CreatedAt = DateTimeOffset.UtcNow,
+                RunId = "r-names",
+                WorkflowId = "sales",
+                AgentId = "a-names",
+                Origin = "local",
+                Status = "failed",
+                CreatedAt = DateTimeOffset.UtcNow,
                 Result = """{"error":"cannot read /data/input/a.zip"}""",
             });
             return await db.SaveChangesAsync();

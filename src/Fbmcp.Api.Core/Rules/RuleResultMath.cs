@@ -147,7 +147,11 @@ internal static class RuleResultMath
 
     private static DateTimeOffset Next(DateTimeOffset t, string bucket) => bucket switch
     {
-        "hour" => t.AddHours(1), "week" => t.AddDays(7), "month" => t.AddMonths(1), "year" => t.AddYears(1), _ => t.AddDays(1),
+        "hour" => t.AddHours(1),
+        "week" => t.AddDays(7),
+        "month" => t.AddMonths(1),
+        "year" => t.AddYears(1),
+        _ => t.AddDays(1),
     };
 
     private static Dictionary<string, long> CountOutcomes(IEnumerable<RuleCase> cases) =>

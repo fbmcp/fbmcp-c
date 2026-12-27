@@ -63,11 +63,17 @@ function verifyDir(rootDir, dir, pubKeyHex, checkBinaryLiterals = true) {
 
   const all = walkFiles(dir);
   const pdbs = all.filter((f) => f.relPosix.endsWith('.pdb'));
-  assert.equal(pdbs.length, 0, `Found unstripped PDB files: ${pdbs.map((p) => p.relPosix).join(', ')}`);
+  assert.equal(
+    pdbs.length,
+    0,
+    `Found unstripped PDB files: ${pdbs.map((p) => p.relPosix).join(', ')}`,
+  );
 
   if (checkBinaryLiterals) {
     const forbiddenKeys = [
-      ...extractKeysFromFile(path.join(rootDir, 'src/Fbmcp.Api.Core/Licensing/PubKeys.Generated.cs')),
+      ...extractKeysFromFile(
+        path.join(rootDir, 'src/Fbmcp.Api.Core/Licensing/PubKeys.Generated.cs'),
+      ),
       ...extractKeysFromFile(path.join(rootDir, 'src/Fbmcp.Api.Core/Licensing/DaphPubKeys.cs')),
     ];
     const forbidden = [...forbiddenKeys, 'Ed25519 signature verification failed'];
@@ -75,8 +81,16 @@ function verifyDir(rootDir, dir, pubKeyHex, checkBinaryLiterals = true) {
     for (const dllName of ['Fbmcp.Api.Core.dll', 'Fbmcp.Api.dll']) {
       const buf = fs.readFileSync(path.join(dir, dllName));
       for (const lit of forbidden) {
-        assert.equal(buf.indexOf(Buffer.from(lit, 'utf8')), -1, `Plaintext UTF-8 '${lit}' found in ${dllName}`);
-        assert.equal(buf.indexOf(Buffer.from(lit, 'utf16le')), -1, `Plaintext UTF-16LE '${lit}' found in ${dllName}`);
+        assert.equal(
+          buf.indexOf(Buffer.from(lit, 'utf8')),
+          -1,
+          `Plaintext UTF-8 '${lit}' found in ${dllName}`,
+        );
+        assert.equal(
+          buf.indexOf(Buffer.from(lit, 'utf16le')),
+          -1,
+          `Plaintext UTF-16LE '${lit}' found in ${dllName}`,
+        );
       }
     }
   }
@@ -88,7 +102,11 @@ function verifyDir(rootDir, dir, pubKeyHex, checkBinaryLiterals = true) {
   assert.equal(manifest.v, 1);
   assert.equal(manifest.component, 'fbmcp-c');
   assert.ok(manifest.buildEpochUnix > 0);
-  assert.equal(Object.keys(manifest.ilHashes ?? {}).length, 5, 'Expected 5 critical method IL hashes');
+  assert.equal(
+    Object.keys(manifest.ilHashes ?? {}).length,
+    5,
+    'Expected 5 critical method IL hashes',
+  );
 
   const onDisk = all.filter((f) => !isExcludedRelPath(f.relPosix));
   assert.equal(Object.keys(manifest.files).length, onDisk.length, 'Manifest file count mismatch');
@@ -97,7 +115,11 @@ function verifyDir(rootDir, dir, pubKeyHex, checkBinaryLiterals = true) {
     assert.ok(entry, `Missing from manifest: ${relPosix}`);
     const buf = fs.readFileSync(full);
     assert.equal(buf.byteLength, entry.size, `Size mismatch for ${relPosix}`);
-    assert.equal(createHash('sha512').update(buf).digest('hex'), entry.sha512, `SHA-512 mismatch for ${relPosix}`);
+    assert.equal(
+      createHash('sha512').update(buf).digest('hex'),
+      entry.sha512,
+      `SHA-512 mismatch for ${relPosix}`,
+    );
   }
 }
 
@@ -132,4 +154,6 @@ try {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 
-console.log(`Verified fbmcp-c publish (${publishDir}): PDB-free, string/key-hardened, signed manifest & IL hashes OK.`);
+console.log(
+  `Verified fbmcp-c publish (${publishDir}): PDB-free, string/key-hardened, signed manifest & IL hashes OK.`,
+);

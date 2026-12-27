@@ -20,7 +20,7 @@ internal static unsafe partial class Zstd
     {
         if (name != Library) return IntPtr.Zero;
         // Runtime packages ship only the versioned name; Homebrew keeps it outside the default search path.
-        foreach (string candidate in new[] { "libzstd.so.1", "libzstd.so", "libzstd.1.dylib", "/opt/homebrew/lib/libzstd.1.dylib", "/usr/local/lib/libzstd.1.dylib", "libzstd.dll", "zstd.dll" })
+        foreach (string candidate in new[] { "libzstd.so.1", "libzstd.so", "libzstd.1.dylib", "/opt/homebrew/lib/libzstd.1.dylib", "/usr/local/lib/libzstd.1.dylib" })
         {
             if (NativeLibrary.TryLoad(candidate, assembly, path, out IntPtr handle)) return handle;
         }

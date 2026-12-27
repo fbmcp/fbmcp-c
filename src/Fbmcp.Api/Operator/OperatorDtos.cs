@@ -207,8 +207,17 @@ internal record RowQuery : PageQuery
 
     public RowFilter ToFilter() => new()
     {
-        RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = ValidObject(Attrs), Rule = Rule ?? "", Filters = RowFilters.Read(Filters),
+        RunId = RunId,
+        Workflow = Workflow,
+        Terminal = Terminal,
+        Archive = Archive,
+        File = File,
+        From = From,
+        To = To,
+        Text = Text,
+        Attrs = ValidObject(Attrs),
+        Rule = Rule ?? "",
+        Filters = RowFilters.Read(Filters),
     };
 
     /// <summary>Null for text that is not a JSON object, so a bad filter matches nothing rather than failing.</summary>
@@ -321,8 +330,17 @@ internal sealed record RowHistogramQuery
 
     public RowFilter ToFilter() => new()
     {
-        RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Rule = Rule ?? "", Filters = RowFilters.Read(Filters),
+        RunId = RunId,
+        Workflow = Workflow,
+        Terminal = Terminal,
+        Archive = Archive,
+        File = File,
+        From = From,
+        To = To,
+        Text = Text,
+        Attrs = RowQuery.ValidObject(Attrs),
+        Rule = Rule ?? "",
+        Filters = RowFilters.Read(Filters),
     };
 }
 
@@ -364,8 +382,17 @@ internal sealed record RowSeriesQuery
 
     public RowFilter ToFilter() => new()
     {
-        RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
-        Text = Text, Attrs = RowQuery.ValidObject(Attrs), Rule = Rule ?? "", Filters = RowFilters.Read(Filters),
+        RunId = RunId,
+        Workflow = Workflow,
+        Terminal = Terminal,
+        Archive = Archive,
+        File = File,
+        From = From,
+        To = To,
+        Text = Text,
+        Attrs = RowQuery.ValidObject(Attrs),
+        Rule = Rule ?? "",
+        Filters = RowFilters.Read(Filters),
     };
 }
 
@@ -405,7 +432,13 @@ internal sealed record RowAttrsQuery
 
     public RowFilter ToFilter() => new()
     {
-        RunId = RunId, Workflow = Workflow, Terminal = Terminal, Archive = Archive, File = File, From = From, To = To,
+        RunId = RunId,
+        Workflow = Workflow,
+        Terminal = Terminal,
+        Archive = Archive,
+        File = File,
+        From = From,
+        To = To,
         Rule = Rule ?? "",
     };
 }

@@ -27,7 +27,10 @@ function parsePrivateKey(raw) {
 }
 
 function derivePublicKeyHex(privateKey) {
-  return createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).subarray(-32).toString('hex');
+  return createPublicKey(privateKey)
+    .export({ type: 'spki', format: 'der' })
+    .subarray(-32)
+    .toString('hex');
 }
 
 export function loadIntegritySigningKey(_rootDir) {
@@ -90,9 +93,8 @@ export function hardenPublishDir({ rootDir, publishDir, buildEpoch }) {
   if (!fs.existsSync(dir)) {
     throw new Error(`Publish directory not found: ${dir}`);
   }
-  const epoch = Number.isSafeInteger(buildEpoch) && buildEpoch > 0
-    ? buildEpoch
-    : Math.floor(Date.now() / 1000);
+  const epoch =
+    Number.isSafeInteger(buildEpoch) && buildEpoch > 0 ? buildEpoch : Math.floor(Date.now() / 1000);
 
   // Strip debug symbols from publish output.
   let removedPdbs = 0;
@@ -132,10 +134,16 @@ export function hardenPublishDir({ rootDir, publishDir, buildEpoch }) {
     ilHashes,
   };
   const payload = Buffer.from(JSON.stringify(manifestPayload), 'utf8').toString('base64url');
-  const sig = sign(null, Buffer.from(`FBMINT1.${payload}`, 'utf8'), signing.privateKey).toString('base64url');
+  const sig = sign(null, Buffer.from(`FBMINT1.${payload}`, 'utf8'), signing.privateKey).toString(
+    'base64url',
+  );
   const envelope = { v: 1, kid: signing.kid, payload, sig };
 
-  fs.writeFileSync(path.join(dir, 'integrity.json'), JSON.stringify(envelope, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(
+    path.join(dir, 'integrity.json'),
+    JSON.stringify(envelope, null, 2) + '\n',
+    'utf8',
+  );
   console.log(
     `Hardened fbmcp-c (${dir}): removedPdbs=${removedPdbs}; ilHashes=${Object.keys(ilHashes).length}; manifest entries=${Object.keys(files).length} (kid=${signing.kid})`,
   );

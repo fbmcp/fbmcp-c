@@ -24,12 +24,32 @@ internal static partial class HomeFacts
     /// <summary>The words of the agencies for one type. An empty word says nothing about the type.</summary>
     private static readonly Dictionary<string, string> Types = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["studio apartment"] = "studio", ["detached house"] = "house", ["villa"] = "house", ["building plot"] = "plot", ["land parcel"] = "plot",
-        ["agricultural"] = "plot", ["agricultural land"] = "plot", ["land"] = "plot", ["retail store"] = "shop", ["storage space"] = "storage",
-        ["warehouse"] = "storage", ["residential complex"] = "building", ["apartment complex"] = "building", ["residential building"] = "building",
-        ["commercial building"] = "building", ["hotel / hospitality"] = "hotel", ["residential villa"] = "house", ["residential land"] = "plot",
-        ["office space"] = "office", ["retail"] = "shop", ["property"] = "",
-        ["residential"] = "", ["commercial"] = "", ["business"] = "", ["άλλο"] = "", ["other"] = "",
+        ["studio apartment"] = "studio",
+        ["detached house"] = "house",
+        ["villa"] = "house",
+        ["building plot"] = "plot",
+        ["land parcel"] = "plot",
+        ["agricultural"] = "plot",
+        ["agricultural land"] = "plot",
+        ["land"] = "plot",
+        ["retail store"] = "shop",
+        ["storage space"] = "storage",
+        ["warehouse"] = "storage",
+        ["residential complex"] = "building",
+        ["apartment complex"] = "building",
+        ["residential building"] = "building",
+        ["commercial building"] = "building",
+        ["hotel / hospitality"] = "hotel",
+        ["residential villa"] = "house",
+        ["residential land"] = "plot",
+        ["office space"] = "office",
+        ["retail"] = "shop",
+        ["property"] = "",
+        ["residential"] = "",
+        ["commercial"] = "",
+        ["business"] = "",
+        ["άλλο"] = "",
+        ["other"] = "",
     };
 
     private static readonly HashSet<string> Dwellings =

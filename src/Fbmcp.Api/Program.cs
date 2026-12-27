@@ -28,16 +28,9 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.Extensions.Hosting.WindowsServices;
 
-// A Windows service starts in System32: settings files and the portal path are read next to the program instead.
-WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions
-{
-    Args = args,
-    ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null,
-});
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: true);
-builder.Host.UseWindowsService(o => o.ServiceName = "fbmcp-c");
 
 // Kestrel: long-polls wait up to 60 s, SSE streams stay open; batches of events, audit entries and rows are large.
 // Segment requests are compressed columns: 16 segments of 1,000 rows are well under a megabyte.

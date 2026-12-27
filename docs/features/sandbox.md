@@ -4,7 +4,7 @@ The workflow sandbox executes a candidate workflow configuration against uploade
 
 ## Execution Model and Isolation
 
-- Disabled by default (`Sandbox:Enabled = false`) until a `fbmcp-w` binary (`Sandbox:FbmcpWPath`, default `fbmcp-w/fbmcp.exe`; on Linux/macOS a `.exe` path automatically falls back to the extensionless binary) and its instance config (`Sandbox:InstanceConfig`, default `fbmcp-w/fbmcp.json`) are installed.
+- Disabled by default (`Sandbox:Enabled = false`) until a `fbmcp-w` binary (`Sandbox:FbmcpWPath`, default `fbmcp-w/fbmcp`) and its instance config (`Sandbox:InstanceConfig`, default `fbmcp-w/fbmcp.json`) are installed.
 - Each run executes `fbmcp sandbox` inside a dedicated temporary directory under `Sandbox:TempDir` (or `<system temp>/fbmcp-c-sandbox`), which is deleted immediately after the process exits.
 - On API startup, `SandboxService.Sweep()` removes any leftover run directories from a prior crash.
 - No database rows, audit records, or log lines containing input text are persisted. Native crashes, hangs, or memory spikes terminate only the child process.

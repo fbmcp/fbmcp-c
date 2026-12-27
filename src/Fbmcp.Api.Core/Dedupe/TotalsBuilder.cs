@@ -130,10 +130,20 @@ internal sealed class TotalsBuilder(DedupeSpec spec, DateTimeOffset now)
             _totals.Categories.Remove((name, value, day));
             rows.Add(new RunCategory
             {
-                RunId = runId, Name = name, Value = value, Day = day, Workflow = workflow,
-                WorkflowRevision = _totals.Header?.Revision, ConfigHash = _totals.Header?.ConfigHash ?? "",
-                Instance = _totals.Header?.Instance ?? "", CycleId = _totals.Header?.CycleId ?? "",
-                Matched = c.N, FirstTs = c.First, LastTs = c.Last, Source = CategorySources.Result, ReceivedAt = now,
+                RunId = runId,
+                Name = name,
+                Value = value,
+                Day = day,
+                Workflow = workflow,
+                WorkflowRevision = _totals.Header?.Revision,
+                ConfigHash = _totals.Header?.ConfigHash ?? "",
+                Instance = _totals.Header?.Instance ?? "",
+                CycleId = _totals.Header?.CycleId ?? "",
+                Matched = c.N,
+                FirstTs = c.First,
+                LastTs = c.Last,
+                Source = CategorySources.Result,
+                ReceivedAt = now,
             });
         }
         return rows;
@@ -149,17 +159,33 @@ internal sealed class TotalsBuilder(DedupeSpec spec, DateTimeOffset now)
             _totals.Measures.Remove((day, dimension, value));
             rows.Add(new RunMeasure
             {
-                RunId = runId, Day = day, Dimension = dimension, Value = value, Measure = "", Workflow = workflow,
-                N = g.Rows, ReceivedAt = now,
+                RunId = runId,
+                Day = day,
+                Dimension = dimension,
+                Value = value,
+                Measure = "",
+                Workflow = workflow,
+                N = g.Rows,
+                ReceivedAt = now,
             });
             for (int m = 0; m < spec.Measures.Count; m++)
             {
                 if (g.Stats[m] is not { } st) continue;
                 rows.Add(new RunMeasure
                 {
-                    RunId = runId, Day = day, Dimension = dimension, Value = value, Measure = spec.Measures[m], Workflow = workflow,
-                    N = st.N, Invalid = st.Invalid, Sum = st.Sum, Min = st.N > 0 ? st.Min : null, Max = st.N > 0 ? st.Max : null,
-                    Sketch = st.N > 0 ? st.Sketch.ToJson() : null, ReceivedAt = now,
+                    RunId = runId,
+                    Day = day,
+                    Dimension = dimension,
+                    Value = value,
+                    Measure = spec.Measures[m],
+                    Workflow = workflow,
+                    N = st.N,
+                    Invalid = st.Invalid,
+                    Sum = st.Sum,
+                    Min = st.N > 0 ? st.Min : null,
+                    Max = st.N > 0 ? st.Max : null,
+                    Sketch = st.N > 0 ? st.Sketch.ToJson() : null,
+                    ReceivedAt = now,
                 });
             }
         }

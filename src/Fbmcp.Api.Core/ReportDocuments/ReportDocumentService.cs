@@ -245,8 +245,23 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
             .OrderBy(r => r.OwnerId != userId).ThenByDescending(r => r.UpdatedAt)
             .Select(r => new
             {
-                r.Id, r.Title, r.Preset, r.From, r.To, r.Status, r.Visibility, r.OwnerId, r.OwnerName, r.UpdatedAt,
-                r.Workspace, r.Cadence, r.ProducedAt, r.NoData, r.NewerData, r.AiState, r.AiNote,
+                r.Id,
+                r.Title,
+                r.Preset,
+                r.From,
+                r.To,
+                r.Status,
+                r.Visibility,
+                r.OwnerId,
+                r.OwnerName,
+                r.UpdatedAt,
+                r.Workspace,
+                r.Cadence,
+                r.ProducedAt,
+                r.NoData,
+                r.NewerData,
+                r.AiState,
+                r.AiNote,
             })
             .ToListAsync(ct);
         // The blocks hold every chart's numbers: the list counts them in the database and leaves them there.
