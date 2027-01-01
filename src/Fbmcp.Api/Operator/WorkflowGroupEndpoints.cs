@@ -14,7 +14,7 @@ internal static class WorkflowGroupEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        RouteGroupBuilder g = api.MapGroup("/workflow-groups").WithTags("Workflow groups").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder g = api.MapGroup("/workflow-groups").WithTags("Workflow groups");
         g.MapGet("", Get).WithName("getWorkflowGroups");
         g.MapPut("", Save).WithName("storeWorkflowGroups").Produces(StatusCodes.Status412PreconditionFailed);
     }

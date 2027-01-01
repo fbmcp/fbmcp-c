@@ -20,6 +20,7 @@ These rules are mandatory for all coding and documentation agents working in thi
 - `src/Fbmcp.Api` — ASP.NET Core host, endpoints, middleware, auth handlers, licensing middleware, OpenAPI setup, and background `HostedService` jobs
 - `src/Fbmcp.Api.Core` — Domain services, segment codec, query engine, alerting state machine, auto-reports, dedupe, homes matching, redaction, tracing, topology/RCA, sandbox, and licensing/integrity verification
 - `src/Fbmcp.Api.Data` — EF Core `FbmcpDbContext`, entity definitions, and PostgreSQL migrations (including raw SQL for partitioned tables, rollups, and append-only triggers)
+  - Every table needs a rule in `src/Fbmcp.Api.Core/DatabaseRules.cs`: `Owned` when its rows belong to users, otherwise `Common` with only the rights each account uses. `DatabaseRulesTests` lists the files that may ask for the workers' account.
 - `src/Fbmcp.Api.Integrity.Generators` — Roslyn incremental source generator and analyzer for build-time key vault masking and integrity enforcement
 - `tests/Fbmcp.Api.Tests` — Unit tests
 - `tests/Fbmcp.Api.IntegrationTests` — End-to-end API and PostgreSQL integration tests (including OpenAPI snapshot verification)
@@ -34,6 +35,7 @@ These rules are mandatory for all coding and documentation agents working in thi
 
 - Run `scripts/lint.sh --fix` after every change; `scripts/lint.sh` must pass. The release pipeline runs it as the `lint` job, and `.githooks/pre-commit` runs it before a commit in clones where `git config core.hooksPath .githooks` is set.
 - The same `scripts/lint.sh` is used in every repository of the suite, with fixed tool versions. It skips vendored and generated files.
+- Run `scripts/scan.sh` before a release and after changing packages; it needs Docker and `uv`. It looks for secrets, packages with known weaknesses, and dangerous code. `.github/workflows/security.yml` runs it on pull requests, on `main`, every week and in the release pipeline. An exception (`.gitleaks.toml`, or a `nosemgrep` comment on the line) says why.
 
 ## Build and Verification Commands
 

@@ -28,7 +28,7 @@ The workflow sandbox executes a candidate workflow configuration against uploade
 
 Gated by the `sandbox` entitlement flag:
 
-| Method | Path | Policy | Description |
+| Method | Path | Permission | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/sandbox/status` | `Operator` | Reports whether the sandbox is enabled, its unavailability reason (if any), limits, and the installed `fbmcp-w` version. |
-| `POST` | `/api/v1/sandbox/run` | `Operator` | Runs `fbmcp sandbox` against a workflow JSON config plus either pasted text or an uploaded file and returns the structured outcome and parsed preview result. |
+| `GET` | `/api/v1/sandbox/status` | `workflows.manage` | Reports whether the sandbox is enabled, its unavailability reason (if any), limits, and the installed `fbmcp-w` version. |
+| `POST` | `/api/v1/sandbox/run` | `workflows.manage` | Runs `fbmcp sandbox` against a workflow JSON config plus either pasted text or an uploaded file and returns the structured outcome and parsed preview result. |

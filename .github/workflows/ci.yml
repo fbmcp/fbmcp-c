@@ -15,6 +15,25 @@ on:
         description: The release version (X.Y.Z), used in the package names.
         required: true
         type: string
+    secrets:
+      DAPH_LICENSE:
+        required: true
+      FBMCP_C_LICENSE:
+        required: true
+      FBMCP_REPOS_TOKEN:
+        required: false
+      FBMCP_W_LICENSE:
+        required: true
+      FBMDR_LICENSE:
+        required: true
+      FBME_LICENSE:
+        required: true
+      FBMP_LICENSE:
+        required: true
+      INTEGRITY_KEY_ID:
+        required: false
+      INTEGRITY_SIGNING_KEY:
+        required: true
 
 permissions:
   contents: read
@@ -22,14 +41,8 @@ permissions:
 # Real licenses for the tests that need a usable one (customer "fbmcp CI", issued by fbmcp-l). No build trusts
 # fbmcp-l's test keys. The integration tests read these once and clear them, so the test host does not.
 env:
-  FBMCP_C_LICENSE: ${{ secrets.FBMCP_C_LICENSE }}
-  DAPH_LICENSE: ${{ secrets.DAPH_LICENSE }}
   # The workflow sandbox's tests run the real fbmcp-w (RealSandboxTests): its release from .github/dependencies.env,
   # with its own licenses. FBMCPC_REQUIRE_FBMCPW makes a missing binary a failure, not a skip.
-  FBMCP_W_LICENSE: ${{ secrets.FBMCP_W_LICENSE }}
-  FBME_LICENSE: ${{ secrets.FBME_LICENSE }}
-  FBMP_LICENSE: ${{ secrets.FBMP_LICENSE }}
-  FBMDR_LICENSE: ${{ secrets.FBMDR_LICENSE }}
   FBMCPC_REQUIRE_FBMCPW: "1"
   GH_TOKEN: ${{ github.token }}
 
@@ -37,15 +50,20 @@ jobs:
   lint:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - run: scripts/lint.sh
+
+  security:
+    uses: ./.github/workflows/security.yml
+    secrets:
+      FBMCP_REPOS_TOKEN: ${{ secrets.FBMCP_REPOS_TOKEN }}
 
   linux:
     runs-on: ${{ matrix.os }}
@@ -70,14 +88,21 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    env:
+      FBMCP_C_LICENSE: ${{ secrets.FBMCP_C_LICENSE }}
+      DAPH_LICENSE: ${{ secrets.DAPH_LICENSE }}
+      FBMCP_W_LICENSE: ${{ secrets.FBMCP_W_LICENSE }}
+      FBME_LICENSE: ${{ secrets.FBME_LICENSE }}
+      FBMP_LICENSE: ${{ secrets.FBMP_LICENSE }}
+      FBMDR_LICENSE: ${{ secrets.FBMDR_LICENSE }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Read the pinned sibling tags
         run: |
           grep -E '^[A-Z_]+=' .github/dependencies.env >> "$GITHUB_ENV"
           echo "FbmcpARoot=$GITHUB_WORKSPACE/fbmcp-a" >> "$GITHUB_ENV"
       # Auth/ is fbmcp-a's client library: its source must be next to this repository.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: fbmcp/fbmcp-a
           ref: ${{ env.FBMCP_A_REF }}
@@ -86,7 +111,7 @@ jobs:
       - name: fbmcp-w for the sandbox tests
         shell: bash
         run: echo "FBMCPC_TEST_FBMCPW=$(scripts/fetch-fbmcp-w.sh ${{ matrix.platform }} "$RUNNER_TEMP/fbmcp-w")" >> "$GITHUB_ENV"
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           global-json-file: global.json
       - run: dotnet build -c Release
@@ -100,24 +125,30 @@ jobs:
     needs: linux
     runs-on: ubuntu-24.04
     env:
+      FBMCP_C_LICENSE: ${{ secrets.FBMCP_C_LICENSE }}
+      DAPH_LICENSE: ${{ secrets.DAPH_LICENSE }}
+      FBMCP_W_LICENSE: ${{ secrets.FBMCP_W_LICENSE }}
+      FBME_LICENSE: ${{ secrets.FBME_LICENSE }}
+      FBMP_LICENSE: ${{ secrets.FBMP_LICENSE }}
+      FBMDR_LICENSE: ${{ secrets.FBMDR_LICENSE }}
       VERSION: ${{ inputs.version }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - name: Read the pinned sibling tags
         run: |
           grep -E '^[A-Z_]+=' .github/dependencies.env >> "$GITHUB_ENV"
           echo "FbmcpARoot=$GITHUB_WORKSPACE/fbmcp-a" >> "$GITHUB_ENV"
       # Auth/ is fbmcp-a's client library: its source must be next to this repository.
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           repository: fbmcp/fbmcp-a
           ref: ${{ env.FBMCP_A_REF }}
           path: fbmcp-a
           token: ${{ secrets.FBMCP_REPOS_TOKEN || github.token }}
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
           global-json-file: global.json
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
       - name: Build IlHardenTool
@@ -158,7 +189,7 @@ jobs:
           for api in operator agent ingest; do
             cp "docs/api/$api.openapi.json" "dist/fbmcp-c-$VERSION-$api.openapi.json"
           done
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5
         with:
           name: dist-all
           path: dist/*

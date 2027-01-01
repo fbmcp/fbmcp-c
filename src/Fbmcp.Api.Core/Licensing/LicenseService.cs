@@ -10,6 +10,7 @@
 
 using System.Reflection;
 using Fbmcp.Api.Data;
+using Fbmcp.Auth.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -92,7 +93,7 @@ internal sealed partial class LicenseService(
             long? highWater = null;
             try
             {
-                await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+                await using AsyncServiceScope scope = scopes.CreateWorkerScope();
                 FbmcpDbContext db = scope.ServiceProvider.GetRequiredService<FbmcpDbContext>();
                 stored = await db.Licenses.AsNoTracking().ToDictionaryAsync(l => l.Product, l => l.Token, ct);
                 highWater = await AdvanceHighWaterAsync(db, now, ct);
@@ -191,7 +192,7 @@ internal sealed partial class LicenseService(
     {
         try
         {
-            await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+            await using AsyncServiceScope scope = scopes.CreateWorkerScope();
             FbmcpDbContext db = scope.ServiceProvider.GetRequiredService<FbmcpDbContext>();
             LicenseClock? clock = await db.LicenseClock.AsNoTracking().FirstOrDefaultAsync(c => c.Key == LicenseClock.ClockKey, ct);
             return clock?.HighWater.ToUnixTimeSeconds();

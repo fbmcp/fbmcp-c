@@ -23,14 +23,14 @@ Implemented in `src/Fbmcp.Api.Core/Topology/TopologyAndRcaService.cs` (`Topology
 
 ## Endpoints
 
-| Method | Path | Policy | Description |
+| Method | Path | Permission | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/v1/traces/spans` | `Operator` | Ingests a batch of native `IngestSpanInput` spans for a workspace. |
-| `POST` | `/api/v1/traces/otlp` | `Operator` | Ingests OpenTelemetry OTLP/HTTP JSON trace payloads (`OtlpTraceParser`). |
-| `GET` | `/api/v1/traces/services` | `Viewer` | Returns per-service RED metrics (request count, error rate, P50/P95/P99 latency, top operations). |
-| `GET` | `/api/v1/traces` | `Viewer` | Lists trace summaries filtered by workspace, service, error state, or time window. |
-| `GET` | `/api/v1/traces/{traceId}` | `Viewer` | Returns trace waterfall spans and `criticalPathSpanIds`. |
-| `GET` | `/api/v1/topology` | `Viewer` | Returns the service/entity topology graph with node health and edge stats. |
-| `POST` | `/api/v1/topology/edges` | `Operator` | Manually creates or updates a topology edge. |
-| `DELETE` | `/api/v1/topology/edges/{id}` | `Operator` | Deletes a topology edge. |
-| `GET` | `/api/v1/topology/rca` | `Viewer` | Runs causal root-cause analysis over topology, firing alerts, RED metrics, and recent change events. |
+| `POST` | `/api/v1/traces/spans` | `operations.manage` | Ingests a batch of native `IngestSpanInput` spans for a workspace. |
+| `POST` | `/api/v1/traces/otlp` | `operations.manage` | Ingests OpenTelemetry OTLP/HTTP JSON trace payloads (`OtlpTraceParser`). |
+| `GET` | `/api/v1/traces/services` | `operations.read` | Returns per-service RED metrics (request count, error rate, P50/P95/P99 latency, top operations). |
+| `GET` | `/api/v1/traces` | `operations.read` | Lists trace summaries filtered by workspace, service, error state, or time window. |
+| `GET` | `/api/v1/traces/{traceId}` | `operations.read` | Returns trace waterfall spans and `criticalPathSpanIds`. |
+| `GET` | `/api/v1/topology` | `operations.read` | Returns the service/entity topology graph with node health and edge stats. |
+| `POST` | `/api/v1/topology/edges` | `operations.manage` | Manually creates or updates a topology edge. |
+| `DELETE` | `/api/v1/topology/edges/{id}` | `operations.manage` | Deletes a topology edge. |
+| `GET` | `/api/v1/topology/rca` | `operations.read` | Runs causal root-cause analysis over topology, firing alerts, RED metrics, and recent change events. |

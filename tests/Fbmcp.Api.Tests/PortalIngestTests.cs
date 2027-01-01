@@ -36,7 +36,9 @@ public class PortalIngestTests
                   { "type": "http", "url": "https://old.example/ingest/rows", "auth": { "type": "bearer", "token": "old-secret" } },
                   { "type": "file", "path": "./out.ndjson" }
                 ]
-              }
+              },
+              "summary": { "reporters": [ { "type": "http", "url": "https://old.example/ingest/summaries", "body": { "mode": "batch" } } ] },
+              "rules": [ { "name": "r", "reporters": [ { "type": "http", "url": "https://elsewhere.test/hook" } ] } ]
             }
             """)!.AsObject();
 
@@ -45,6 +47,10 @@ public class PortalIngestTests
 
         Assert.DoesNotContain("old-secret", serialized, StringComparison.Ordinal);
         Assert.DoesNotContain("old.example", serialized, StringComparison.Ordinal);
+        JsonNode summaries = rewritten["summary"]!["reporters"]![0]!;
+        Assert.Equal(("http://127.0.0.1:5000/ingest/summaries", "${env:FBMCP_PORTAL_TOKEN}", "batch"),
+            ((string?)summaries["url"], (string?)summaries["auth"]!["token"], (string?)summaries["body"]!["mode"]));
+        Assert.Null(rewritten["rules"]![0]!["reporters"]![0]!["auth"]); // The token goes to nobody else.
         Assert.Contains("http://127.0.0.1:5000/ingest/rows", serialized, StringComparison.Ordinal);
         Assert.Contains("${env:FBMCP_PORTAL_TOKEN}", serialized, StringComparison.Ordinal);
         Assert.Contains("\"path\":\"./out.ndjson\"", serialized, StringComparison.Ordinal);

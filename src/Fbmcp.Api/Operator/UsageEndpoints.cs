@@ -4,6 +4,7 @@
 using System.Security.Claims;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Portal;
+using Fbmcp.Auth.Database;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
@@ -24,8 +25,8 @@ internal static class UsageEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder g = api.MapGroup("/usage").WithTags("Usage");
-        g.MapPost("", Record).WithName("recordUsage").RequireAuthorization(Policies.Viewer);
-        g.MapGet("", Report).WithName("getUsage").RequireAuthorization(Policies.Admin);
+        g.MapPost("", Record).WithName("recordUsage");
+        g.MapGet("", Report).WithName("getUsage").WorksAcrossUsers();
     }
 
     private static async Task<Results<NoContent, ValidationProblem>> Record(

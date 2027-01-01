@@ -1090,6 +1090,42 @@
         }
       }
     },
+    "/api/v1/activity/check": {
+      "get": {
+        "tags": [
+          "Activity"
+        ],
+        "operationId": "checkActivity",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityCheckDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tiles/check": {
       "post": {
         "tags": [
@@ -1222,6 +1258,45 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LogPatternsResponseDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/keeping-periods": {
+      "get": {
+        "tags": [
+          "Own data"
+        ],
+        "operationId": "listKeepingPeriods",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/KeepingPeriod"
+                  }
                 }
               }
             }
@@ -5737,6 +5812,96 @@
         }
       }
     },
+    "/api/v1/assistant/budget": {
+      "get": {
+        "tags": [
+          "Assistant"
+        ],
+        "operationId": "getAssistantBudget",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantBudgetDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Assistant"
+        ],
+        "operationId": "storeAssistantBudget",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveAssistantBudgetRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssistantBudgetDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized"
+          },
+          "403": {
+            "description": "Forbidden"
+          },
+          "402": {
+            "description": "Payment Required",
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assistant/feedback": {
       "post": {
         "tags": [
@@ -7546,144 +7711,6 @@
           },
           "404": {
             "description": "Not Found"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "402": {
-            "description": "Payment Required",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/hygiene": {
-      "get": {
-        "tags": [
-          "Settings"
-        ],
-        "operationId": "getHygieneSettings",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HygieneSettingsDto"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "402": {
-            "description": "Payment Required",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Settings"
-        ],
-        "operationId": "storeHygieneSettings",
-        "parameters": [
-          {
-            "name": "If-Match",
-            "in": "header",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SaveHygieneSettingsRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HygieneSettingsDto"
-                }
-              }
-            }
-          },
-          "412": {
-            "description": "Precondition Failed"
-          },
-          "401": {
-            "description": "Unauthorized"
-          },
-          "403": {
-            "description": "Forbidden"
-          },
-          "402": {
-            "description": "Payment Required",
-            "content": {
-              "application/problem\u002Bjson": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/settings/hygiene/test": {
-      "post": {
-        "tags": [
-          "Settings"
-        ],
-        "operationId": "testHygieneRedaction",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TestHygieneRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TestHygieneResponseDto"
-                }
-              }
-            }
           },
           "401": {
             "description": "Unauthorized"
@@ -9517,6 +9544,56 @@
   },
   "components": {
     "schemas": {
+      "ActivityCheckDto": {
+        "required": [
+          "ok",
+          "entries",
+          "last",
+          "seal",
+          "problemAt",
+          "problem"
+        ],
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "entries": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "last": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "seal": {
+            "type": "string"
+          },
+          "problemAt": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "problem": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "AgentDto": {
         "required": [
           "id",
@@ -10111,6 +10188,52 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "AssistantBudgetDto": {
+        "required": [
+          "monthlyTokens",
+          "usedTokens",
+          "reservedTokens",
+          "updatedBy",
+          "updatedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "monthlyTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "usedTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "reservedTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          },
+          "updatedBy": {
+            "type": "string"
+          },
+          "updatedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
           }
         }
       },
@@ -10996,36 +11119,6 @@
               "string"
             ],
             "format": "date-time"
-          }
-        }
-      },
-      "CustomRedactionRuleDto": {
-        "required": [
-          "id",
-          "name",
-          "pattern",
-          "replacement",
-          "enabled"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "pattern": {
-            "type": "string"
-          },
-          "replacement": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "enabled": {
-            "type": "boolean"
           }
         }
       },
@@ -12185,46 +12278,6 @@
           }
         }
       },
-      "HygieneSettingsDto": {
-        "required": [
-          "enabled",
-          "mode",
-          "detectors",
-          "builtInDetectors",
-          "customRules",
-          "eTag"
-        ],
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "detectors": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "boolean"
-            }
-          },
-          "builtInDetectors": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "customRules": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CustomRedactionRuleDto"
-            }
-          },
-          "eTag": {
-            "type": "string"
-          }
-        }
-      },
       "IFormFile": {
         "type": "string",
         "format": "binary"
@@ -12855,6 +12908,26 @@
       "JsonNode": {},
       "JsonObject": {
         "type": "object"
+      },
+      "KeepingPeriod": {
+        "required": [
+          "what",
+          "days"
+        ],
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string"
+          },
+          "days": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "integer",
+              "string"
+            ],
+            "format": "int32"
+          }
+        }
       },
       "LicensesDto": {
         "required": [
@@ -15476,26 +15549,6 @@
             "format": "double"
           },
           "blastCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          }
-        }
-      },
-      "RedactionMatchDto": {
-        "required": [
-          "rule",
-          "count"
-        ],
-        "type": "object",
-        "properties": {
-          "rule": {
-            "type": "string"
-          },
-          "count": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
               "integer",
@@ -19310,6 +19363,23 @@
           }
         }
       },
+      "SaveAssistantBudgetRequest": {
+        "required": [
+          "monthlyTokens"
+        ],
+        "type": "object",
+        "properties": {
+          "monthlyTokens": {
+            "pattern": "^-?(?:0|[1-9]\\d*)$",
+            "type": [
+              "null",
+              "integer",
+              "string"
+            ],
+            "format": "int64"
+          }
+        }
+      },
       "SaveAssistantPromptRequest": {
         "required": [
           "instructions",
@@ -19520,41 +19590,6 @@
           }
         }
       },
-      "SaveHygieneSettingsRequest": {
-        "required": [
-          "enabled",
-          "mode",
-          "detectors",
-          "customRules"
-        ],
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "detectors": {
-            "type": [
-              "null",
-              "object"
-            ],
-            "additionalProperties": {
-              "type": "boolean"
-            }
-          },
-          "customRules": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CustomRedactionRuleDto"
-            }
-          }
-        }
-      },
       "SaveNotificationChannelRequest": {
         "required": [
           "name",
@@ -19746,28 +19781,10 @@
       },
       "SaveWorkflowRetentionRequest": {
         "required": [
-          "hotRowsDays",
-          "warmSummariesDays",
           "runResultsDays"
         ],
         "type": "object",
         "properties": {
-          "hotRowsDays": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "warmSummariesDays": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
           "runResultsDays": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
             "type": [
@@ -20281,72 +20298,6 @@
               "string"
             ],
             "format": "date-time"
-          }
-        }
-      },
-      "TestHygieneRequest": {
-        "required": [
-          "sample",
-          "enabled",
-          "mode",
-          "detectors",
-          "customRules"
-        ],
-        "type": "object",
-        "properties": {
-          "sample": {
-            "type": "string"
-          },
-          "enabled": {
-            "type": "boolean"
-          },
-          "mode": {
-            "type": "string"
-          },
-          "detectors": {
-            "type": [
-              "null",
-              "object"
-            ],
-            "additionalProperties": {
-              "type": "boolean"
-            }
-          },
-          "customRules": {
-            "type": [
-              "null",
-              "array"
-            ],
-            "items": {
-              "$ref": "#/components/schemas/CustomRedactionRuleDto"
-            }
-          }
-        }
-      },
-      "TestHygieneResponseDto": {
-        "required": [
-          "redacted",
-          "matchCount",
-          "matches"
-        ],
-        "type": "object",
-        "properties": {
-          "redacted": {
-            "type": "string"
-          },
-          "matchCount": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "matches": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/RedactionMatchDto"
-            }
           }
         }
       },
@@ -21561,8 +21512,6 @@
       "WorkflowRetentionDto": {
         "required": [
           "workflowId",
-          "hotRowsDays",
-          "warmSummariesDays",
           "runResultsDays",
           "updatedBy",
           "updatedAt"
@@ -21571,22 +21520,6 @@
         "properties": {
           "workflowId": {
             "type": "string"
-          },
-          "hotRowsDays": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
-          },
-          "warmSummariesDays": {
-            "pattern": "^-?(?:0|[1-9]\\d*)$",
-            "type": [
-              "integer",
-              "string"
-            ],
-            "format": "int32"
           },
           "runResultsDays": {
             "pattern": "^-?(?:0|[1-9]\\d*)$",
@@ -21791,6 +21724,9 @@
     },
     {
       "name": "Rows"
+    },
+    {
+      "name": "Own data"
     },
     {
       "name": "Work"

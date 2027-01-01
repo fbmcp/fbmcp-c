@@ -126,7 +126,7 @@ public class RealSandboxTests(RealSandboxApiFactory api) : IClassFixture<RealSan
     private HttpClient Operator()
     {
         HttpClient c = api.CreateClient();
-        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.PortalToken(["operator"], "real"));
+        c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.PortalToken(["admin"], "real"));
         c.Timeout = TimeSpan.FromSeconds(60);
         return c;
     }
@@ -241,7 +241,7 @@ public class RealSandboxLimitTests(RealSandboxLimitFactory api) : IClassFixture<
             return;
         }
         using HttpClient op = api.CreateClient();
-        op.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.PortalToken(["operator"], "limit"));
+        op.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", ApiFactory.PortalToken(["admin"], "limit"));
         using var form = new MultipartFormDataContent
         {
             { new StringContent("""{ "id": "lim", "extract": { "kind": "zip" }, "parse": { "parser": "lines" } }"""), "config" },

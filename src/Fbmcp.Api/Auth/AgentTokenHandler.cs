@@ -56,11 +56,8 @@ internal static class AgentClaims
     public static string AgentOf(ClaimsPrincipal user) => user.FindFirstValue(AgentId) ?? "";
 }
 
-/// <summary>The policies of the API. The portal's three come from fbmcp-a's client (Fbmcp.Auth); the agent one is local.</summary>
+/// <summary>The policy of the agents' calls. What the portal's users may do is a permission of fbmcp-a's client (Fbmcp.Auth).</summary>
 internal static class Policies
 {
     public const string Agent = "agent";
-    public const string Viewer = Fbmcp.Auth.AuthPolicies.Viewer;
-    public const string Operator = Fbmcp.Auth.AuthPolicies.Operator;
-    public const string Admin = Fbmcp.Auth.AuthPolicies.Admin;
 }

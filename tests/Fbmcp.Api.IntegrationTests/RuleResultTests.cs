@@ -40,11 +40,11 @@ public class RuleResultTests(ApiFactory api) : IClassFixture<ApiFactory>
             ["shape"] = "events",
             ["fields"] = new JsonObject { ["property"] = "dimension", ["occupancy"] = "measure", ["revenue"] = "measure", ["guest"] = "personal" },
         };
-        using HttpClient op = api.PortalClient("operator");
+        using HttpClient admin = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) };
         if (etag is null) req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         else req.Headers.IfMatch.Add(EntityTagHeaderValue.Parse(etag));
-        using HttpResponseMessage r = await op.SendAsync(req);
+        using HttpResponseMessage r = await admin.SendAsync(req);
         Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
         return r.Headers.ETag!.Tag;
     }
@@ -126,25 +126,25 @@ public class RuleResultTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task A_condition_rule_can_be_tried_before_it_is_saved_by_operators_only()
+    public async Task A_condition_rule_can_be_tried_before_it_is_saved_by_admins_only()
     {
         const string wf = "wf-preview";
         await Put(wf, "{}");
         await Ingest("rr-preview", wf);
         JsonObject Body(string condition) => new() { ["workflow"] = wf, ["condition"] = JsonNode.Parse(condition) };
 
-        using HttpClient op = api.PortalClient("operator");
-        using HttpResponseMessage ok = await op.PostAsJsonAsync("/api/v1/rules/preview", Body(Quiet));
+        using HttpClient admin = api.PortalClient("admin");
+        using HttpResponseMessage ok = await admin.PostAsJsonAsync("/api/v1/rules/preview", Body(Quiet));
         Assert.True(ok.StatusCode == HttpStatusCode.OK, await ok.Content.ReadAsStringAsync());
         JsonObject preview = (await ok.Content.ReadFromJsonAsync<JsonObject>())!;
         Assert.Equal((2, "quiet periods"), (preview["result"]!["total"]!["cases"]!.GetValue<int>(), preview["rule"]!["display"]!["caseMany"].S()));
-        Assert.Empty((await op.GetFromJsonAsync<JsonArray>($"/api/v1/rules?workflow={wf}"))!);
+        Assert.Empty((await admin.GetFromJsonAsync<JsonArray>($"/api/v1/rules?workflow={wf}"))!);
 
-        Assert.Equal(HttpStatusCode.BadRequest, (await op.PostAsJsonAsync("/api/v1/rules/preview", Body("""{ "name": "x" }"""))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/rules/preview", Body("""{ "name": "x" }"""))).StatusCode);
         string personal = Quiet.Replace("\"by\": \"property\"", "\"by\": \"guest\"", StringComparison.Ordinal);
-        Assert.Equal(HttpStatusCode.BadRequest, (await op.PostAsJsonAsync("/api/v1/rules/preview", Body(personal))).StatusCode);
-        using HttpClient viewer = api.PortalClient("viewer");
-        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PostAsJsonAsync("/api/v1/rules/preview", Body(Quiet))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync("/api/v1/rules/preview", Body(personal))).StatusCode);
+        using HttpClient op = api.PortalClient("operator");
+        Assert.Equal(HttpStatusCode.Forbidden, (await op.PostAsJsonAsync("/api/v1/rules/preview", Body(Quiet))).StatusCode);
     }
 
     /// <summary>An outage as fbmcp-w sends it. An open one has no end and no duration, only its length so far.</summary>

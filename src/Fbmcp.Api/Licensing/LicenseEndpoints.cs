@@ -45,9 +45,9 @@ internal static class LicenseEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder g = api.MapGroup("/licenses").WithTags("Licenses").WithMetadata(new AllowUnlicensed());
-        g.MapGet("", List).WithName("listLicenses").RequireAuthorization(Policies.Viewer);
-        g.MapGet("/daph/token", DaphToken).WithName("getDaphLicenseToken").RequireAuthorization(Policies.Viewer);
-        g.MapPut("/{product}", Put).WithName("putLicense").RequireAuthorization(Policies.Admin);
+        g.MapGet("", List).WithName("listLicenses");
+        g.MapGet("/daph/token", DaphToken).WithName("getDaphLicenseToken");
+        g.MapPut("/{product}", Put).WithName("putLicense");
     }
 
     private static async Task<Ok<LicensesDto>> List(

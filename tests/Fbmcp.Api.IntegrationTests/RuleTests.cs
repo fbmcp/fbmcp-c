@@ -287,8 +287,8 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         using (var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) })
         {
             req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-            using HttpClient op = api.PortalClient("operator");
-            using HttpResponseMessage put = await op.SendAsync(req);
+            using HttpClient admin = api.PortalClient("admin");
+            using HttpResponseMessage put = await admin.SendAsync(req);
             Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         }
         await Helpers.Register(a, agent, "s", workflow);
@@ -372,8 +372,8 @@ public class RuleTests(ApiFactory api) : IClassFixture<ApiFactory>
         using (var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) })
         {
             req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-            using HttpClient op = api.PortalClient("operator");
-            using HttpResponseMessage put = await op.SendAsync(req);
+            using HttpClient admin = api.PortalClient("admin");
+            using HttpResponseMessage put = await admin.SendAsync(req);
             Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         }
         await Helpers.Register(a, agent, "s", workflow);

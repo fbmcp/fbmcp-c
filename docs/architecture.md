@@ -9,7 +9,7 @@ The solution (`fbmcp-c.slnx`) separates runtime responsibilities across four pro
 | Project | Role | Key Dependencies |
 | --- | --- | --- |
 | `Fbmcp.Api.Data` | EF Core `FbmcpDbContext`, entity models, PostgreSQL migrations, and raw SQL helpers (`InitialSql`, `SegmentsSql`, `MonthPartitionsSql`, `DedupeSql`, `RulesSql`). | `Npgsql.EntityFrameworkCore.PostgreSQL` |
-| `Fbmcp.Api.Core` | Domain logic: ingest pipeline, FBS1/FC2 binary segment codec (`libzstd` via `AllowUnsafeBlocks`), analytical query engine, search/aggregations, dedupe, homes matching, alerting/notifications, auto-reports, tracing/topology/RCA, redaction, sandbox, portal file upload, licensing, and runtime integrity. | `Fbmcp.Api.Data`, `System.IO.Hashing`, `Fbmcp.Api.Integrity.Generators` (analyzer) |
+| `Fbmcp.Api.Core` | Domain logic: ingest pipeline, FBS1/FC2 binary segment codec (`libzstd` via `AllowUnsafeBlocks`), analytical query engine, search/aggregations, dedupe, homes matching, alerting/notifications, auto-reports, tracing/topology/RCA, sandbox, portal file upload, licensing, and runtime integrity. | `Fbmcp.Api.Data`, `System.IO.Hashing`, `Fbmcp.Api.Integrity.Generators` (analyzer) |
 | `Fbmcp.Api` | HTTP host (`Program.cs`), Minimal API endpoint groups (Agent, Ingest, Operator, Licenses, Health, OpenAPI), auth handlers, rate limiting, license enforcement middleware, and `BackgroundService` jobs. | `Fbmcp.Api.Core`, `Fbmcp.Auth.Client` (from `$(FbmcpARoot)`), `Microsoft.AspNetCore.OpenApi`, `Fbmcp.Api.Integrity.Generators` (analyzer) |
 | `Fbmcp.Api.Integrity.Generators` | Roslyn incremental source generator (`IntegritySourceGenerator`) and analyzer (`LicenseIntegrityAnalyzer`) emitting masked public key vaults and build-epoch integrity checks into `Fbmcp.Api.Core` and `Fbmcp.Api`. | `Microsoft.CodeAnalysis.CSharp` |
 
@@ -17,24 +17,22 @@ The solution (`fbmcp-c.slnx`) separates runtime responsibilities across four pro
 
 `src/Fbmcp.Api/Program.cs` configures Kestrel with `MaxRequestBodySize = 32 MB` and `KeepAliveTimeout = 3 minutes` (to support 60-second agent long-polls, SSE streams, and compressed segment uploads).
 
-When `Database:MigrateOnStartup` is `true`, EF Core runs `Database.MigrateAsync()` with an unlimited command timeout before accepting traffic.
+Started with the only argument `migrate`, the program applies the EF Core migrations without a time limit, sets the row rules, and ends. It uses the account that owns the tables (`ConnectionStrings:Migrations`). A normal start uses two other accounts and stops when the rules in the database are not those of its own version ([features/database-accounts.md](./features/database-accounts.md)).
 
 Middleware executes in this exact order:
 
-1. **Proxy headers (`ProxyHeaders.UseProxyHeaders`)** — Applies `X-Forwarded-For` and `X-Forwarded-Proto` (1 hop) only when `ForwardedHeaders:KnownProxies` is non-empty.
+1. **Callers (`UseServiceCallers`)** — Refuses every service that is not on the list of the path (`Program.cs`), by the name in its certificate. Only the proxy and the gateway may say from which address a user comes.
 2. **Exception handler (`UseExceptionHandler`)** — Returns RFC 7807 `ProblemDetails`.
 3. **Security event logger (`SecurityEvents.UseSecurityEvents`)** — Logs every `401`, `403`, and `429` response to the `Fbmcp.Security` category with method, path (without query string), user/agent ID, and client IP.
 4. **Status code pages (`UseStatusCodePages`)**.
-5. **Static portal files (optional)** — When `Portal:Path` is configured, serves built `daph` static files and maps SPA fallback to `index.html`.
-6. **CORS (`UseCors`)** — Policy `portal` applies only to `/api/v1` using `Cors:Origins` and exposes `ETag`, `Location`, and `Content-Disposition`. Agent and ingest routes never enable CORS.
-7. **Request decompression (`UseRequestDecompression`)**.
-8. **Authentication & Authorization (`UseAuthentication`, `UseAuthorization`)**:
-   - Portal callers authenticate via `AddFbmcpAuth` (`Fbmcp.Auth.Client`, validating JWTs through `fbmcp-a` for audience `fbmcp-c`) with policies `Viewer`, `Operator`, and `Admin`.
+5. **Request decompression (`UseRequestDecompression`)**.
+6. **Authentication & Authorization (`UseAuthWithDatabase`)** — also names the signed-in user to the database:
+   - Portal callers authenticate via `AddFbmcpAuth` (`Fbmcp.Auth.Client`, asking `fbmcp-a` about each token for audience `fbmcp-c`). Each call needs the permission that `Hosting/RoutePermissions.cs` names for it; a call that is not listed is refused.
    - Agents authenticate via `AgentTokenHandler` (`Bearer` or `X-Api-Key`) with policy `agent` (requires `agent_id` claim and `agent_disabled != true`).
-9. **Rate limiting (`UseRateLimiter`)** — Fixed-window per-user limiter on `/api/v1` (`RateLimit:ApiPerMinute`, default `600`, returns `429` with `Retry-After: 60`). Agent and ingest paths have no rate limit.
-10. **License and runtime integrity enforcement (`UseLicenseEnforcement`)** — Checks `RuntimeSeal.IsHealthy` (`503` on failure), `EntitlementPolicy.RequireTier(Standard)` (`402` on failure), and `RequiresLicense` endpoint metadata (`403` for agent/ingest needing `fbmcp-c`; `402` for `/api/v1` needing `fbmcp-c` and `daph`, or `fbmcp-c` alone in headless mode). Endpoints marked `AllowUnlicensed` (`/api/v1/licenses/*`) bypass license checks.
+7. **Rate limiting (`UseRateLimiter`)** — Fixed-window per-user limiter on `/api/v1` (`RateLimit:ApiPerMinute`, default `600`, returns `429` with `Retry-After: 60`). Agent and ingest paths have no rate limit.
+8. **License and runtime integrity enforcement (`UseLicenseEnforcement`)** — Checks `RuntimeSeal.IsHealthy` (`503` on failure), `EntitlementPolicy.RequireTier(Standard)` (`402` on failure), and `RequiresLicense` endpoint metadata (`403` for agent/ingest needing `fbmcp-c`; `402` for `/api/v1` needing `fbmcp-c` and `daph`, or `fbmcp-c` alone in headless mode). Endpoints marked `AllowUnlicensed` (`/api/v1/licenses/*`) bypass license checks.
 
-Three OpenAPI documents are served at `/openapi/{documentName}.json` (requiring `Viewer`): `agent`, `ingest`, and `operator`. Health probes are mapped at `/health/live` (liveness) and `/health/ready` (checks `DatabaseHealthCheck` and `LicenseHealthCheck`).
+Three OpenAPI documents are served at `/openapi/{documentName}.json` (requiring `data.read`): `agent`, `ingest`, and `operator`. Health probes are mapped at `/health/live` (liveness) and `/health/ready` (checks `DatabaseHealthCheck` and `LicenseHealthCheck`).
 
 ## Database Architecture (PostgreSQL 17)
 
@@ -44,11 +42,11 @@ Three OpenAPI documents are served at `/openapi/{documentName}.json` (requiring 
 
 - **Control plane & agents**: `workflows`, `workflow_revisions`, `agents`, `agent_credentials`, `work_items`, `source_cursors`
 - **Runs & summaries**: `runs`, `run_events`, `run_summaries`, `run_categories`, `run_measures`, `run_subject_dims`, `run_rule_summaries`, `ingest_requests`
-- **Audit & usage**: `audit_entries`, `audit_chains`, `portal_actions`, `usage_events`
+- **Audit & usage**: `audit_entries`, `audit_chains`, `portal_actions`, `portal_action_chain`, `usage_events`
 - **Licensing**: `licenses`, `license_state`
-- **Portal state**: `dashboards`, `dashboard_shares`, `workflow_groups`, `saved_filters`, `detection_settings`, `assistant_prompts`, `assistant_feedback`, `report_documents`, `report_schedules`
+- **Portal state**: `dashboards`, `dashboard_shares`, `workflow_groups`, `saved_filters`, `detection_settings`, `assistant_prompts`, `assistant_feedback`, `assistant_usage`, `assistant_reservations`, `assistant_budget`, `report_documents`, `report_schedules`
 - **Homes matching**: `home_listings`, `home_pairs`, `home_markets`
-- **Alerting, changes & hygiene**: `alert_instances`, `alert_transitions`, `alert_silences`, `notification_channels`, `notification_routes`, `notification_deliveries`, `change_events`, `hygiene_settings`, `workflow_retention_policies`
+- **Alerting, changes & retention**: `alert_instances`, `alert_transitions`, `alert_silences`, `notification_channels`, `notification_routes`, `notification_deliveries`, `change_events`, `workflow_retention_policies`
 - **Tracing & topology**: `trace_spans`, `topology_edges`
 
 ### Segment Store, Partitioning, and Rollups
@@ -62,7 +60,7 @@ Raw log and rule rows are stored in compressed binary segments rather than one S
 
 ### Append-Only Audit Triggers
 
-`InitialSql.AppendOnly` installs `fbmcpc_append_only()` triggers on `audit_entries` and `portal_actions`. `UPDATE` is always rejected; `DELETE` is rejected unless the PostgreSQL transaction sets `fbmcpc.retention = 'on'` (used exclusively by `RetentionService`).
+`InitialSql.AppendOnly` installs `fbmcpc_append_only()` triggers on `audit_entries` and `portal_actions`. An `UPDATE` is rejected; `DELETE` is rejected unless the PostgreSQL transaction sets `fbmcpc.retention = 'on'` (used exclusively by `RetentionService`). One exception exists for `portal_actions`: the database function that removes a deleted user takes their id and name out of the rows, together with the salts that the seals of these rows were made with, and nothing else ([features/own-data-and-deletion.md](./features/own-data-and-deletion.md)).
 
 ## Ingest Pipeline and Writer Pool
 

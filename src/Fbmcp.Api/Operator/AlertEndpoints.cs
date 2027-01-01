@@ -183,26 +183,26 @@ internal static class AlertEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder alerts = api.MapGroup("/alerts").WithTags("Alerts");
-        alerts.MapGet("", ListAlerts).WithName("listAlerts").RequireAuthorization(Policies.Viewer);
-        alerts.MapGet("/summary", GetSummary).WithName("getAlertSummary").RequireAuthorization(Policies.Viewer);
-        alerts.MapGet("/{id}", GetAlert).WithName("getAlert").RequireAuthorization(Policies.Viewer);
-        alerts.MapPost("/{id}/acknowledge", Acknowledge).WithName("acknowledgeAlert").RequireAuthorization(Policies.Operator);
-        alerts.MapPost("/{id}/resolve", Resolve).WithName("resolveAlert").RequireAuthorization(Policies.Operator);
+        alerts.MapGet("", ListAlerts).WithName("listAlerts");
+        alerts.MapGet("/summary", GetSummary).WithName("getAlertSummary");
+        alerts.MapGet("/{id}", GetAlert).WithName("getAlert");
+        alerts.MapPost("/{id}/acknowledge", Acknowledge).WithName("acknowledgeAlert");
+        alerts.MapPost("/{id}/resolve", Resolve).WithName("resolveAlert");
 
         RouteGroupBuilder silences = api.MapGroup("/silences").WithTags("Alerts");
-        silences.MapGet("", ListSilences).WithName("listSilences").RequireAuthorization(Policies.Viewer);
-        silences.MapPost("", CreateSilence).WithName("createSilence").RequireAuthorization(Policies.Operator);
-        silences.MapDelete("/{id}", DeleteSilence).WithName("deleteSilence").RequireAuthorization(Policies.Operator);
+        silences.MapGet("", ListSilences).WithName("listSilences");
+        silences.MapPost("", CreateSilence).WithName("createSilence");
+        silences.MapDelete("/{id}", DeleteSilence).WithName("deleteSilence");
 
         RouteGroupBuilder notif = api.MapGroup("/notifications").WithTags("Notifications");
-        notif.MapGet("/channels", ListChannels).WithName("listNotificationChannels").RequireAuthorization(Policies.Operator);
-        notif.MapPost("/channels", CreateChannel).WithName("createNotificationChannel").RequireAuthorization(Policies.Admin);
-        notif.MapPut("/channels/{id}", UpdateChannel).WithName("updateNotificationChannel").RequireAuthorization(Policies.Admin);
-        notif.MapDelete("/channels/{id}", DeleteChannel).WithName("deleteNotificationChannel").RequireAuthorization(Policies.Admin);
-        notif.MapPost("/channels/{id}/test", TestChannel).WithName("testNotificationChannel").RequireAuthorization(Policies.Admin);
-        notif.MapGet("/routes", ListRoutes).WithName("listNotificationRoutes").RequireAuthorization(Policies.Operator);
+        notif.MapGet("/channels", ListChannels).WithName("listNotificationChannels");
+        notif.MapPost("/channels", CreateChannel).WithName("createNotificationChannel");
+        notif.MapPut("/channels/{id}", UpdateChannel).WithName("updateNotificationChannel");
+        notif.MapDelete("/channels/{id}", DeleteChannel).WithName("deleteNotificationChannel");
+        notif.MapPost("/channels/{id}/test", TestChannel).WithName("testNotificationChannel");
+        notif.MapGet("/routes", ListRoutes).WithName("listNotificationRoutes");
         notif.MapPut("/routes", ReplaceRoutes).WithName("replaceNotificationRoutes")
-            .Produces(StatusCodes.Status412PreconditionFailed).RequireAuthorization(Policies.Admin);
+            .Produces(StatusCodes.Status412PreconditionFailed);
     }
 
     private static async Task<Ok<IReadOnlyList<AlertInstanceDto>>> ListAlerts(

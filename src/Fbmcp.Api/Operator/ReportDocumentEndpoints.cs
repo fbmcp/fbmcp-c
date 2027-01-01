@@ -10,6 +10,8 @@ using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.ReportDocuments;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Data;
+using Fbmcp.Api.Hosting;
+using Fbmcp.Auth;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -25,12 +27,12 @@ internal static class ReportDocumentEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        RouteGroupBuilder r = api.MapGroup("/report-documents").WithTags("Report documents").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder r = api.MapGroup("/report-documents").WithTags("Report documents");
         r.MapGet("", List).WithName("listReportDocuments");
         r.MapPost("", Create).WithName("createReportDocument");
         r.MapGet("/{reportId:guid}", Get).WithName("getReportDocument");
         r.MapGet("/{reportId:guid}/export", Export).WithName("exportReportDocument");
-        r.MapPost("/{reportId:guid}/deliver", Deliver).WithName("deliverReportDocument").RequireAuthorization(Policies.Operator);
+        r.MapPost("/{reportId:guid}/deliver", Deliver).WithName("deliverReportDocument");
         r.MapPut("/{reportId:guid}", Update).WithName("updateReportDocument")
             .Produces(StatusCodes.Status412PreconditionFailed).Produces(StatusCodes.Status403Forbidden);
         r.MapDelete("/{reportId:guid}", Delete).WithName("deleteReportDocument").Produces(StatusCodes.Status403Forbidden);
@@ -92,8 +94,8 @@ internal static class ReportDocumentEndpoints
 
     /// <summary>Deletes the user's own report. Operators and admins may also delete an automatic one; it is not made again by itself.</summary>
     private static async Task<Results<NoContent, NotFound, StatusCodeHttpResult>> Delete(
-        Guid reportId, ClaimsPrincipal p, ReportDocumentService reports, CancellationToken ct) =>
-        await reports.DeleteAsync(reportId, PortalUserClaims.Of(p).Id, p.IsInRole(Fbmcp.Auth.AuthRoles.Operator) || p.IsInRole(Fbmcp.Auth.AuthRoles.Admin), ct) switch
+        Guid reportId, ClaimsPrincipal p, IOptions<AccessOptions> access, ReportDocumentService reports, CancellationToken ct) =>
+        await reports.DeleteAsync(reportId, PortalUserClaims.Of(p).Id, access.Value.May(p, Permissions.OperationsManage), ct) switch
         {
             SaveOutcome.Saved => TypedResults.NoContent(),
             SaveOutcome.Forbidden => TypedResults.StatusCode(StatusCodes.Status403Forbidden),

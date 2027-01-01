@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -10,7 +11,7 @@ namespace Fbmcp.Api.Core.Maintenance;
 internal sealed record RetentionReport(long RunEvents, long Runs, long AuditEntries, long Summaries, IReadOnlyList<string> Partitions, long Usage = 0);
 
 /// <summary>Deletes what is older than the configured periods. 0 keeps forever.</summary>
-internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, PartitionService partitions, IOptions<RetentionOptions> options)
+internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, PartitionService partitions, PortalActionLog actions, IOptions<RetentionOptions> options)
 {
     private const int Batch = 5000;
 
@@ -89,36 +90,31 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
                 DELETE FROM usage_events WHERE ctid IN (SELECT ctid FROM usage_events WHERE time < {before} LIMIT {Batch})
                 """, ct));
         }
+        if (o.AssistantDays > 0)
+        {
+            DateTimeOffset before = now.AddDays(-o.AssistantDays);
+            DateOnly day = DateOnly.FromDateTime(before.UtcDateTime);
+            await db.AssistantUsage.Where(u => u.Day < day).ExecuteDeleteAsync(ct);
+            await db.AssistantReservations.Where(r => r.Day < day).ExecuteDeleteAsync(ct);
+            await db.AssistantFeedback.Where(f => f.CreatedAt < before).ExecuteDeleteAsync(ct);
+        }
+        if (o.PortalActionsDays > 0)
+        {
+            DateTimeOffset before = now.AddDays(-o.PortalActionsDays);
+            await InBatches(() => actions.DeleteBeforeAsync(before, Batch, ct));
+        }
         if (o.AuditDays > 0)
         {
             DateTimeOffset before = now.AddDays(-o.AuditDays);
-            audit = await InBatches(async () =>
-            {
-                // The append-only trigger lets only this session setting delete.
-                await using var tx = await db.Database.BeginTransactionAsync(ct);
-                await db.Database.ExecuteSqlAsync($"SELECT set_config('fbmcpc.retention', 'on', true)", ct);
-                int n = await db.Database.ExecuteSqlAsync($"""
-                    DELETE FROM audit_entries WHERE ctid IN (SELECT ctid FROM audit_entries WHERE received_at < {before} LIMIT {Batch})
-                    """, ct);
-                await tx.CommitAsync(ct);
-                return n;
-            });
+            audit = await InBatches(() => AppendOnly($"""
+                DELETE FROM audit_entries WHERE ctid IN (SELECT ctid FROM audit_entries WHERE received_at < {before} LIMIT {Batch})
+                """, ct));
         }
 
         // Per-workflow retention overrides (shorter windows than global defaults).
         List<WorkflowRetentionPolicy> overrides = await db.WorkflowRetentionPolicies.AsNoTracking().ToListAsync(ct);
         foreach (WorkflowRetentionPolicy p in overrides)
         {
-            if (p.WarmSummariesDays > 0)
-            {
-                DateTimeOffset before = now.AddDays(-p.WarmSummariesDays);
-                summaries += await InBatches(() => db.Database.ExecuteSqlAsync($"""
-                    DELETE FROM run_summaries WHERE ctid IN (SELECT ctid FROM run_summaries WHERE workflow = {p.WorkflowId} AND received_at < {before} LIMIT {Batch})
-                    """, ct));
-                await InBatches(() => db.Database.ExecuteSqlAsync($"""
-                    DELETE FROM run_categories WHERE ctid IN (SELECT ctid FROM run_categories WHERE workflow = {p.WorkflowId} AND received_at < {before} LIMIT {Batch})
-                    """, ct));
-            }
             if (p.RunResultsDays > 0)
             {
                 DateTimeOffset before = now.AddDays(-p.RunResultsDays);
@@ -140,6 +136,16 @@ internal sealed class RetentionService(FbmcpDbContext db, TimeProvider time, Par
         }
 
         return new RetentionReport(events, runs, audit, summaries, dropped, usage);
+    }
+
+    /// <summary>The trigger of an append-only table lets only this session setting delete.</summary>
+    private async Task<int> AppendOnly(FormattableString delete, CancellationToken ct)
+    {
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        await db.Database.ExecuteSqlAsync($"SELECT set_config('fbmcpc.retention', 'on', true)", ct);
+        int n = await db.Database.ExecuteSqlAsync(delete, ct);
+        await tx.CommitAsync(ct);
+        return n;
     }
 
     private static async Task<long> InBatches(Func<Task<int>> step)

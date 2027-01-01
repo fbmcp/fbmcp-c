@@ -20,10 +20,10 @@ internal static class Helpers
         ["report"] = new JsonObject { ["reporters"] = new JsonArray() },
     };
 
-    /// <summary>Stores the first revision of a workflow as an operator would in daph (If-None-Match: *).</summary>
+    /// <summary>Stores the first revision of a workflow as an admin would in daph (If-None-Match: *).</summary>
     public static async Task<string> CreateWorkflow(ApiFactory api, string id)
     {
-        using HttpClient portal = api.PortalClient("operator");
+        using HttpClient portal = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config = Workflow(id) }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         using HttpResponseMessage r = await portal.SendAsync(req);

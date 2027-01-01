@@ -88,7 +88,7 @@ paths:
       operationId: getAgentWorkflows
       responses:
         '200':
-          description: The ids of the workflows this agent runs.
+          description: The ids of the workflows this agent runs, with the latest revision of each.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/AgentWorkflowList' }
@@ -102,13 +102,17 @@ paths:
       operationId: pollWork
       parameters:
         - { name: wait, in: query, schema: { type: integer, minimum: 0, maximum: 60, default: 30 }, description: Seconds to wait for work before answering 204. }
+        - { name: configs, in: query, schema: { type: string }, description: 'The state of the workflows and configs that the agent has, from getAgentWorkflows. When it no longer holds, the answer is 204 at once, and the agent reads what changed.' }
       responses:
         '200':
           description: A work item offered to this agent. It must be claimed before it runs.
+          headers: { X-Fbmcp-Configs: { $ref: '#/components/headers/Configs' } }
           content:
             application/json:
               schema: { $ref: '#/components/schemas/WorkItem' }
-        '204': { description: No work. }
+        '204':
+          description: No work, or the configs changed.
+          headers: { X-Fbmcp-Configs: { $ref: '#/components/headers/Configs' } }
 
   /work/{workId}/claim:
     parameters:
@@ -251,6 +255,8 @@ paths:
         '412': { description: The run lost its lease to another read; the cursor stays as it was. }
 
 components:
+  headers:
+    Configs: { description: The state of the agent's workflows and configs now., schema: { type: string } }
   securitySchemes:
     bearer: { type: http, scheme: bearer }
     apiKey: { type: apiKey, in: header, name: X-Api-Key }
@@ -288,9 +294,11 @@ components:
         licenses: { $ref: '#/components/schemas/AgentLicenses' }
     AgentWorkflowList:
       type: object
-      required: [workflows]
+      required: [workflows, revisions, state]
       properties:
         workflows: { type: array, items: { type: string } }
+        revisions: { type: object, additionalProperties: { type: integer, format: int64 }, description: The latest config revision of each workflow; 0 when it has none. }
+        state: { type: string, description: Stands for the workflows and their revisions. The agent sends it with its polls. }
     ModuleLicense:
       type: object
       required: [product, state, usable, inGrace, expiringSoon]

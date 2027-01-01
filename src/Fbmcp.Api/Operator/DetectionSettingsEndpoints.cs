@@ -11,14 +11,14 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Fbmcp.Api.Operator;
 
-/// <summary>The portal-wide detection settings: read by all, changed by operators and admins.</summary>
+/// <summary>The portal-wide detection settings: read by all, changed by admins.</summary>
 internal static class DetectionSettingsEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder g = api.MapGroup("/settings/detection").WithTags("Settings");
-        g.MapGet("", Get).WithName("getDetectionSettings").RequireAuthorization(Policies.Viewer);
-        g.MapPut("", Save).WithName("storeDetectionSettings").Produces(StatusCodes.Status412PreconditionFailed).RequireAuthorization(Policies.Operator);
+        g.MapGet("", Get).WithName("getDetectionSettings");
+        g.MapPut("", Save).WithName("storeDetectionSettings").Produces(StatusCodes.Status412PreconditionFailed);
     }
 
     private static async Task<Ok<DetectionSettingsDto>> Get(DetectionSettingsService settings, HttpContext http, CancellationToken ct)

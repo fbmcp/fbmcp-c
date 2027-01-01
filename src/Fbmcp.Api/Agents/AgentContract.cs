@@ -79,6 +79,12 @@ internal sealed record AgentRegistration
 internal sealed record AgentWorkflowList
 {
     public required IReadOnlyList<string> Workflows { get; init; }
+
+    /// <summary>The latest config revision of each workflow; 0: it has none.</summary>
+    public required IReadOnlyDictionary<string, long> Revisions { get; init; }
+
+    /// <summary>Stands for all of the above. The agent sends it with its polls and is told when it no longer holds.</summary>
+    public required string State { get; init; }
 }
 
 internal sealed record WorkItemDocument

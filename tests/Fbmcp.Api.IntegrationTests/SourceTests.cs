@@ -38,7 +38,7 @@ public class SourceTests(ApiFactory api) : IClassFixture<ApiFactory>
         {
             config["source"] = (reads ?? Db).DeepClone();
         }
-        using HttpClient portal = api.PortalClient("operator");
+        using HttpClient portal = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         HttpResponseMessage r = await portal.SendAsync(req);
@@ -172,7 +172,7 @@ public class SourceTests(ApiFactory api) : IClassFixture<ApiFactory>
     }
 
     [Fact]
-    public async Task Operators_see_and_reset_the_cursor()
+    public async Task Admins_see_and_reset_the_cursor()
     {
         const string wf = "wf-src-reset";
         await Store(wf);
@@ -181,17 +181,17 @@ public class SourceTests(ApiFactory api) : IClassFixture<ApiFactory>
         await Lease(a, wf, run);
         Assert.Equal(HttpStatusCode.NoContent, (await Save(a, wf, run, "i:7")).StatusCode);
 
-        using HttpClient viewer = api.PortalClient("viewer");
-        Assert.Equal(HttpStatusCode.Forbidden, (await viewer.GetAsync($"/api/v1/workflows/{wf}/source")).StatusCode);
         using HttpClient op = api.PortalClient("operator");
+        Assert.Equal(HttpStatusCode.Forbidden, (await op.GetAsync($"/api/v1/workflows/{wf}/source")).StatusCode);
+        using HttpClient admin = api.PortalClient("admin");
         string reading = NewRun();
         await Lease(a, wf, reading);
-        Assert.Equal(HttpStatusCode.Conflict, (await op.DeleteAsync($"/api/v1/workflows/{wf}/source/cursor")).StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await admin.DeleteAsync($"/api/v1/workflows/{wf}/source/cursor")).StatusCode);
         await a.DeleteAsync($"/workflows/{wf}/source/lease?runId={reading}");
-        JsonObject state = (await op.GetFromJsonAsync<JsonObject>($"/api/v1/workflows/{wf}/source"))!;
+        JsonObject state = (await admin.GetFromJsonAsync<JsonObject>($"/api/v1/workflows/{wf}/source"))!;
         Assert.Equal("i:7", state["cursor"]!.GetValue<string>());
-        Assert.Equal(HttpStatusCode.NoContent, (await op.DeleteAsync($"/api/v1/workflows/{wf}/source/cursor")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await op.DeleteAsync($"/api/v1/workflows/{wf}/source/cursor")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await admin.DeleteAsync($"/api/v1/workflows/{wf}/source/cursor")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.DeleteAsync($"/api/v1/workflows/{wf}/source/cursor")).StatusCode);
         JsonObject next = (await (await Lease(a, wf, NewRun())).Content.ReadFromJsonAsync<JsonObject>())!;
         Assert.Null(next["cursor"]);
     }

@@ -11,6 +11,7 @@ using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Runs;
 using Fbmcp.Api.Core.Work;
 using Fbmcp.Api.Data;
+using Fbmcp.Auth.Database;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -30,9 +31,12 @@ internal static class AgentEndpoints
 {
     public const string Group = "agent";
 
+    /// <summary>The state of the agent's workflows and configs, with every answer to a poll.</summary>
+    public const string ConfigsHeader = "X-Fbmcp-Configs";
+
     public static void Map(IEndpointRouteBuilder app)
     {
-        RouteGroupBuilder g = app.MapGroup("").WithGroupName(Group).RequireAuthorization(Policies.Agent).WithTags("Agent contract")
+        RouteGroupBuilder g = app.MapGroup("").WithGroupName(Group).RequireAuthorization(Policies.Agent).WorksAcrossUsers().WithTags("Agent contract")
             .WithMetadata(new RequiresLicense(StatusCodes.Status403Forbidden, LicenseProducts.FbmcpC))
             .WithMetadata(new ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized), new ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
 
@@ -175,20 +179,19 @@ internal static class AgentEndpoints
     }
 
     private static async Task<Results<Ok<AgentWorkflowList>, StatusCodeHttpResult>> GetAgentWorkflows(
-        string agentId, ClaimsPrincipal user, FbmcpDbContext db, CancellationToken ct)
+        string agentId, ClaimsPrincipal user, WorkService work, CancellationToken ct)
     {
         if (agentId != AgentClaims.AgentOf(user))
         {
             return Forbidden();
         }
-        Agent? agent = await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId && !a.Disabled, ct);
-        return agent is null
-            ? Forbidden()
-            : TypedResults.Ok(new AgentWorkflowList { Workflows = agent.Workflows });
+        return await work.ConfigsAsync(agentId, ct) is { } configs
+            ? TypedResults.Ok(new AgentWorkflowList { Workflows = [.. configs.Revisions.Keys], Revisions = configs.Revisions, State = configs.State })
+            : Forbidden();
     }
 
     private static async Task<Results<Ok<WorkItemDocument>, NoContent, BadRequest, StatusCodeHttpResult>> PollWork(
-        string agentId, int? wait, ClaimsPrincipal user, AgentRegistry agents, WorkService work, CancellationToken ct)
+        string agentId, int? wait, string? configs, ClaimsPrincipal user, AgentRegistry agents, WorkService work, HttpContext http, CancellationToken ct)
     {
         if (agentId != AgentClaims.AgentOf(user))
         {
@@ -200,16 +203,17 @@ internal static class AgentEndpoints
             return TypedResults.BadRequest();
         }
         await agents.TouchAsync(agentId, ct);
-        WorkItem? item;
+        WorkPoll poll;
         try
         {
-            item = await work.PollAsync(agentId, TimeSpan.FromSeconds(seconds), ct);
+            poll = await work.PollAsync(agentId, TimeSpan.FromSeconds(seconds), configs, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             return TypedResults.NoContent(); // The agent hung up.
         }
-        if (item is null)
+        http.Response.Headers[ConfigsHeader] = poll.Configs ?? "";
+        if (poll.Item is not { } item)
         {
             return TypedResults.NoContent();
         }

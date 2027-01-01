@@ -19,21 +19,21 @@ internal static class MlEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder g = api.MapGroup("/ml").WithTags("ML");
-        g.MapGet("/status", Status).WithName("getMlStatus").RequireAuthorization(Policies.Viewer);
+        g.MapGet("/status", Status).WithName("getMlStatus");
 
-        g.MapPost("/anomaly/detect", DetectAnomalies).WithName("mlDetectAnomalies").RequireAuthorization(Policies.Viewer);
-        g.MapPost("/attribution/explain", ExplainAttribution).WithName("mlExplainAttribution").RequireAuthorization(Policies.Viewer);
-        g.MapPost("/forecast/predict", PredictForecast).WithName("mlPredictForecast").RequireAuthorization(Policies.Viewer);
-        g.MapPost("/forecast/pace", PredictPace).WithName("mlPredictPace").RequireAuthorization(Policies.Viewer);
-        g.MapPost("/precursors/mine", MinePrecursors).WithName("mlMinePrecursors").RequireAuthorization(Policies.Viewer);
-        g.MapPost("/patterns/cluster", ClusterPatterns).WithName("mlClusterPatterns").RequireAuthorization(Policies.Viewer);
+        g.MapPost("/anomaly/detect", DetectAnomalies).WithName("mlDetectAnomalies");
+        g.MapPost("/attribution/explain", ExplainAttribution).WithName("mlExplainAttribution");
+        g.MapPost("/forecast/predict", PredictForecast).WithName("mlPredictForecast");
+        g.MapPost("/forecast/pace", PredictPace).WithName("mlPredictPace");
+        g.MapPost("/precursors/mine", MinePrecursors).WithName("mlMinePrecursors");
+        g.MapPost("/patterns/cluster", ClusterPatterns).WithName("mlClusterPatterns");
 
-        g.MapGet("/models", ListModels).WithName("mlListModels").RequireAuthorization(Policies.Viewer);
-        g.MapGet("/models/{modelId}", GetModel).WithName("mlGetModel").RequireAuthorization(Policies.Viewer);
-        g.MapPost("/models", TrainModel).WithName("mlTrainModel").RequireAuthorization(Policies.Operator);
-        g.MapPost("/models/{modelId}/score", ScoreModel).WithName("mlScoreModel").RequireAuthorization(Policies.Viewer);
-        g.MapPost("/models/{modelId}/drift", DriftModel).WithName("mlDriftModel").RequireAuthorization(Policies.Viewer);
-        g.MapDelete("/models/{modelId}", DeleteModel).WithName("mlDeleteModel").RequireAuthorization(Policies.Operator);
+        g.MapGet("/models", ListModels).WithName("mlListModels");
+        g.MapGet("/models/{modelId}", GetModel).WithName("mlGetModel");
+        g.MapPost("/models", TrainModel).WithName("mlTrainModel");
+        g.MapPost("/models/{modelId}/score", ScoreModel).WithName("mlScoreModel");
+        g.MapPost("/models/{modelId}/drift", DriftModel).WithName("mlDriftModel");
+        g.MapDelete("/models/{modelId}", DeleteModel).WithName("mlDeleteModel");
     }
 
     private static async Task<IResult> Status(MlClient ml, CancellationToken ct) =>

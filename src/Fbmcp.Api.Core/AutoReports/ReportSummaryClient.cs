@@ -18,7 +18,6 @@ internal sealed record ReportSummaryAnswer(string State, string? Text, string? N
 /// </summary>
 internal sealed class ReportSummaryClient(HttpClient http, IOptions<AssistOptions> options)
 {
-    public const string SecretHeader = "X-Fbmcp-Internal-Secret";
     public const int MaxText = 4000;
 
     private sealed record Request(string Preset, string Title, string Facts, string Notes);
@@ -27,7 +26,7 @@ internal sealed class ReportSummaryClient(HttpClient http, IOptions<AssistOption
 
     private sealed record Problem(string? Detail);
 
-    public bool IsConfigured => options.Value is { BaseUrl.Length: > 0, Secret.Length: > 0 };
+    public bool IsConfigured => options.Value.BaseUrl.Length > 0;
 
     public async Task<ReportSummaryAnswer> WriteAsync(string preset, string title, string facts, string notes, CancellationToken ct)
     {
@@ -41,7 +40,6 @@ internal sealed class ReportSummaryClient(HttpClient http, IOptions<AssistOption
             {
                 Content = JsonContent.Create(new Request(preset, title, facts, notes)),
             };
-            request.Headers.Add(SecretHeader, o.Secret);
             using HttpResponseMessage r = await http.SendAsync(request, timeout.Token);
             if (r.StatusCode == HttpStatusCode.Conflict) return new ReportSummaryAnswer(ReportAiStates.Off, null, "AI mode was off.");
             if (r.StatusCode == HttpStatusCode.UnprocessableEntity)

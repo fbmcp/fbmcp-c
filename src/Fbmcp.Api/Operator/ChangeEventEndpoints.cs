@@ -59,9 +59,9 @@ internal static class ChangeEventEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder g = api.MapGroup("/events/changes").WithTags("Change events");
-        g.MapGet("", List).WithName("listChangeEvents").RequireAuthorization(Policies.Viewer);
-        g.MapPost("", Create).WithName("createChangeEvent").RequireAuthorization(Policies.Operator);
-        g.MapDelete("/{id}", Delete).WithName("deleteChangeEvent").RequireAuthorization(Policies.Operator);
+        g.MapGet("", List).WithName("listChangeEvents");
+        g.MapPost("", Create).WithName("createChangeEvent");
+        g.MapDelete("/{id}", Delete).WithName("deleteChangeEvent");
     }
 
     private static async Task<Ok<IReadOnlyList<ChangeEventDto>>> List(

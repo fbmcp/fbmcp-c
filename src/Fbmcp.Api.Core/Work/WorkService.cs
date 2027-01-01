@@ -45,6 +45,10 @@ internal enum CancelOutcome
     NotFound,
 }
 
+/// <summary>What a poll found.</summary>
+/// <param name="Configs">Stands for the agent's workflows and their latest revisions; null: it has none.</param>
+internal sealed record WorkPoll(WorkItem? Item, string? Configs);
+
 /// <summary>Work items, long-poll, claims and leases.</summary>
 internal sealed class WorkService(
     FbmcpDbContext db, TimeProvider time, IOptions<WorkOptions> options, ExecutionContextGate? gate = null, EntitlementPolicy? entitlements = null)
@@ -106,27 +110,59 @@ internal sealed class WorkService(
     }
 
     /// <summary>
-    /// Long-poll: offers the oldest pending item this agent may run, waiting up to <paramref name="wait"/>.
-    /// Null when there is none.
+    /// Long-poll: offers the oldest pending item this agent may run, waiting up to <paramref name="wait"/>. It also ends
+    /// when the agent's workflows or their configs are not those of <paramref name="configs"/>, the state the agent has.
     /// </summary>
-    public async Task<WorkItem?> PollAsync(string agentId, TimeSpan wait, CancellationToken ct)
+    /// <param name="configs">Null: the agent does not ask for changes.</param>
+    public async Task<WorkPoll> PollAsync(string agentId, TimeSpan wait, string? configs, CancellationToken ct)
     {
         DateTimeOffset deadline = time.GetUtcNow() + wait;
         while (true)
         {
-            WorkItem? item = await TryOfferAsync(agentId, ct);
-            if (item is not null)
+            // One read, however long the wait: an offer writes, so it is made only when there is something to offer.
+            Look look = (await db.Database.SqlQuery<Look>($"""
+                SELECT (SELECT encode(sha256(convert_to(string_agg(x.id || ':' || COALESCE(w.latest_revision, 0), ',' ORDER BY x.id COLLATE "C"), 'UTF8')), 'hex')
+                        FROM (SELECT DISTINCT unnest(a.workflows) AS id) x LEFT JOIN workflows w ON w.id = x.id) AS configs,
+                       EXISTS (SELECT 1 FROM work_items c WHERE c.status = 'pending' AND c.workflow_id = ANY (a.workflows)
+                               AND (c.target_agent_id IS NULL OR c.target_agent_id = a.id)) AS pending
+                FROM agents a WHERE a.id = {agentId} AND NOT a.disabled
+                """).ToListAsync(ct)).FirstOrDefault() ?? new Look();
+            if (look.Pending && await TryOfferAsync(agentId, ct) is { } item)
             {
-                return item;
+                return new WorkPoll(item, look.Configs);
             }
             TimeSpan left = deadline - time.GetUtcNow();
-            if (left <= TimeSpan.Zero)
+            if (left <= TimeSpan.Zero || (configs is not null && configs != (look.Configs ?? "")))
             {
-                return null;
+                return new WorkPoll(null, look.Configs);
             }
             TimeSpan step = TimeSpan.FromMilliseconds(O.PollCheckMilliseconds);
             await Task.Delay(left < step ? left : step, time, ct);
         }
+    }
+
+    /// <summary>The agent's workflows with their latest revisions, and the state that <see cref="PollAsync"/> compares. Null: unknown or disabled.</summary>
+    public async Task<(IReadOnlyDictionary<string, long> Revisions, string State)?> ConfigsAsync(string agentId, CancellationToken ct)
+    {
+        string[]? ids = await db.Agents.AsNoTracking().Where(a => a.Id == agentId && !a.Disabled).Select(a => a.Workflows.ToArray()).FirstOrDefaultAsync(ct);
+        if (ids is null)
+        {
+            return null;
+        }
+        Dictionary<string, long> latest = await db.Workflows.AsNoTracking().Where(w => ids.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.LatestRevision, StringComparer.Ordinal, ct);
+        var revisions = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        foreach (string id in ids)
+        {
+            revisions[id] = latest.GetValueOrDefault(id);
+        }
+        return (revisions, revisions.Count == 0 ? "" : Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Encoding.UTF8.GetBytes(string.Join(',', revisions.Select(r => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{r.Key}:{r.Value}")))))));
+    }
+
+    private sealed class Look
+    {
+        public string? Configs { get; init; }
+        public bool Pending { get; init; }
     }
 
     /// <summary>One look for work. FOR UPDATE SKIP LOCKED keeps two pollers from getting the same item.</summary>

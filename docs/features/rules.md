@@ -16,11 +16,11 @@
 
 ## Endpoints
 
-| Method | Path | Policy | Description |
+| Method | Path | Permission | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/rules` | `Viewer` | Lists configured and observed rules across workflows. |
-| `GET` | `/api/v1/rules/totals` | `Viewer` | Returns aggregated instance counts by rule and outcome. |
-| `GET` | `/api/v1/rules/histogram` | `Viewer` | Returns time-bucketed rule instance counts from `rule_rollup_1m` / summaries. |
-| `GET` | `/api/v1/rules/durations` | `Viewer` | Returns duration percentiles and histograms from rule duration sketches. |
-| `GET` | `/api/v1/rules/results` | `Viewer` | Returns evaluated rule results and condition breakdowns. |
-| `POST` | `/api/v1/rules/preview` | `Operator` | Previews a candidate rule definition against stored segments without persisting it. |
+| `GET` | `/api/v1/rules` | `data.read` | Lists configured and observed rules across workflows. |
+| `GET` | `/api/v1/rules/totals` | `data.read` | Returns aggregated instance counts by rule and outcome. |
+| `GET` | `/api/v1/rules/histogram` | `data.read` | Returns time-bucketed rule instance counts from `rule_rollup_1m` / summaries. |
+| `GET` | `/api/v1/rules/durations` | `data.read` | Returns duration percentiles and histograms from rule duration sketches. |
+| `GET` | `/api/v1/rules/results` | `data.read` | Returns evaluated rule results and condition breakdowns. |
+| `POST` | `/api/v1/rules/preview` | `workflows.manage` | Previews a candidate rule definition against stored segments without persisting it. |

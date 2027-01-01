@@ -21,11 +21,7 @@ namespace Fbmcp.Api.IntegrationTests;
 /// <summary>An installation whose users are strangers to each other.</summary>
 public class SeparateUsersApi : ApiFactory
 {
-    protected override void ConfigureWebHost(IWebHostBuilder builder)
-    {
-        base.ConfigureWebHost(builder);
-        builder.UseSetting("Access:SeparateUsers", "true");
-    }
+    protected override bool SeparateUsers => true;
 
     public HttpClient User(string name, string role = "viewer")
     {
@@ -171,83 +167,20 @@ public class SeparateUsersTests(SeparateUsersApi api) : IClassFixture<SeparateUs
         Assert.Equal(HttpStatusCode.BadRequest, (await eva.PostAsJsonAsync("/api/v1/report-documents", Report("All", "everyone"))).StatusCode);
     }
 
-    /// <summary>A new call must say whose data it answers with, or this fails.</summary>
     [Fact]
-    public void Every_call_is_listed_with_its_audience()
-    {
-        List<(string? Id, string Method, string Path)> routes = Routes.Of(api);
-        Assert.True(routes.Count > 100, $"{routes.Count} calls");
-        Assert.Equal([], routes.Where(r => r.Id is null).Select(r => $"{r.Method} {r.Path}"));
-        Assert.Equal([], routes.Where(r => RouteAudiences.Of(r.Id!) is null).Select(r => $"{r.Method} {r.Path} {r.Id}"));
-    }
-
-    [Fact]
-    public async Task A_customer_is_refused_on_every_staff_call_and_on_no_other()
-    {
-        using HttpClient c = api.User("gina");
-        var wrong = new List<string>();
-        foreach ((string? id, string method, string path) in Routes.Of(api))
-        {
-            using var request = new HttpRequestMessage(new HttpMethod(method), path);
-            // A form call answers 415 to JSON before it looks at the role.
-            if (id is "uploadWorkflowFiles" or "runSandbox") request.Content = new MultipartFormDataContent { { new StringContent("x"), "x" } };
-            else if (method is "POST" or "PUT") request.Content = new StringContent("{}", Encoding.UTF8, "application/json");
-            bool staff = RouteAudiences.Of(id!) == RouteAudience.Staff;
-            // A live stream that is allowed answers only when something changes.
-            if (id == "streamWork") continue;
-            using HttpResponseMessage r = await c.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-            if (staff != (r.StatusCode == HttpStatusCode.Forbidden)) wrong.Add($"{id}: {(int)r.StatusCode}");
-        }
-        Assert.Equal([], wrong);
-    }
-
-    [Fact]
-    public async Task Customers_do_not_see_who_the_staff_are_and_what_the_agent_reads()
+    public async Task Customers_do_not_see_who_the_staff_are_and_where_the_data_comes_from()
     {
         using HttpClient staff = api.User("olga", "operator");
         using HttpClient c = api.User("hugo");
         await Helpers.CreateWorkflow(api, "sales");
-        using HttpClient agent = await api.IngestClient("a-names", "sales");
         await api.WithDb(async db =>
         {
             WorkflowRevision revision = await db.WorkflowRevisions.SingleAsync(r => r.WorkflowId == "sales");
             JsonObject config = JsonNode.Parse(revision.Config)!.AsObject();
             config["source"] = new JsonObject { ["kind"] = "api" };
             revision.Config = config.ToJsonString();
-            db.WorkItems.Add(new WorkItem
-            {
-                WorkId = "w-names",
-                WorkflowId = "sales",
-                RequestedBy = "olga",
-                Archives = ["/data/input/a.zip"],
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
-            });
-            db.Runs.Add(new Run
-            {
-                RunId = "r-names",
-                WorkflowId = "sales",
-                AgentId = "a-names",
-                Origin = "local",
-                Status = "failed",
-                CreatedAt = DateTimeOffset.UtcNow,
-                Result = """{"error":"cannot read /data/input/a.zip"}""",
-            });
             return await db.SaveChangesAsync();
         });
-
-        JsonObject seen = (await c.GetFromJsonAsync<JsonObject>("/api/v1/work/w-names"))!;
-        Assert.Equal("", seen["requestedBy"].S());
-        Assert.Empty(seen["archives"]!.AsArray());
-        string listed = await c.GetStringAsync("/api/v1/work");
-        Assert.DoesNotContain("olga", listed, StringComparison.Ordinal);
-        Assert.DoesNotContain("a.zip", listed, StringComparison.Ordinal);
-        Assert.Equal("olga", (await staff.GetFromJsonAsync<JsonObject>("/api/v1/work/w-names"))!["requestedBy"].S());
-
-        JsonObject run = (await c.GetFromJsonAsync<JsonObject>("/api/v1/runs/r-names"))!;
-        Assert.Equal("failed", run["run"]!["status"].S());
-        Assert.Null(run["result"]);
-        Assert.NotNull((await staff.GetFromJsonAsync<JsonObject>("/api/v1/runs/r-names"))!["result"]);
 
         // Where a workflow's data comes from.
         static string? Source(JsonObject page) => page["items"]!.AsArray().Single(w => w!["id"].S() == "sales")!["source"]?.GetValue<string>();
@@ -295,11 +228,11 @@ public class NoMonitoringTests(NoMonitoringApi api) : IClassFixture<NoMonitoring
 public class UsersWorkingTogetherTests(ApiFactory api) : IClassFixture<ApiFactory>
 {
     [Fact]
-    public async Task Activity_alerts_and_sharing_stay()
+    public async Task Alerts_and_sharing_stay()
     {
         Assert.Contains(api.Services.GetServices<IHostedService>(), j => j is AlertEvaluatorJob);
         using HttpClient c = api.PortalClient("viewer");
-        foreach (string path in new[] { "activity", "audit/chains", "alerts", "traces/services?workspace=atm" })
+        foreach (string path in new[] { "alerts", "workflows", "traces/services?workspace=atm" })
         {
             Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/api/v1/" + path)).StatusCode);
         }

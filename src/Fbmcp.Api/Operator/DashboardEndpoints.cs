@@ -20,7 +20,7 @@ internal static class DashboardEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        RouteGroupBuilder d = api.MapGroup("/dashboards").WithTags("Dashboards").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder d = api.MapGroup("/dashboards").WithTags("Dashboards");
         d.MapGet("", List).WithName("listDashboards");
         d.MapPost("", Create).WithName("createDashboard");
         d.MapGet("/{dashboardId:guid}", Get).WithName("getDashboard");
@@ -31,7 +31,7 @@ internal static class DashboardEndpoints
         d.MapGet("/{dashboardId:guid}/shares", GetShares).WithName("listDashboardShares").Produces(StatusCodes.Status403Forbidden);
         d.MapPut("/{dashboardId:guid}/shares", SetShares).WithName("storeDashboardShares").Produces(StatusCodes.Status403Forbidden);
 
-        api.MapPost("/tiles/check", CheckTile).WithName("checkTile").WithTags("Dashboards").RequireAuthorization(Policies.Viewer)
+        api.MapPost("/tiles/check", CheckTile).WithName("checkTile").WithTags("Dashboards")
             .Accepts<TileSpec>("application/json");
     }
 

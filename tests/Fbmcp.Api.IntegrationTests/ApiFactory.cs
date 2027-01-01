@@ -8,16 +8,21 @@ using System.Text.Json;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Agents;
 using Fbmcp.Auth;
+using Fbmcp.Auth.Identity;
+using Fbmcp.Auth.Tests;
+using Fbmcp.Auth.Database;
+using Fbmcp.Auth.Database.Tests;
+using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Licensing;
 using Fbmcp.Api.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using Npgsql;
 
 namespace Fbmcp.Api.IntegrationTests;
 
@@ -39,8 +44,8 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     public const string Issuer = "https://keycloak.test/realms/fbmcp";
     private static readonly SymmetricSecurityKey SigningKey = new(Encoding.UTF8.GetBytes("fbmcp-c-integration-tests-signing-key-0123456789"));
 
-    private readonly string _database = "fbmcpc_test_" + Guid.NewGuid().ToString("N")[..12];
-    private readonly string _server = Environment.GetEnvironmentVariable("FBMCPC_TEST_POSTGRES") ?? "Host=localhost";
+    /// <summary>With the accounts of an installation, so the row rules hold in the tests too.</summary>
+    public TestDatabase Database { get; } = new(Environment.GetEnvironmentVariable("FBMCPC_TEST_POSTGRES") ?? "Host=localhost", "fbmcpc_test_");
 
     public ShiftedTime Time { get; } = new();
 
@@ -49,15 +54,19 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     private readonly string _licenseDir = Path.Combine(Path.GetTempPath(), "fbmcpc_test_licenses_" + Guid.NewGuid().ToString("N")[..12]);
 
-    public string ConnectionString => new NpgsqlConnectionStringBuilder(_server) { Database = _database }.ConnectionString;
+    /// <summary>Nothing is shared between users. The setup step and the program need the same answer.</summary>
+    protected virtual bool SeparateUsers => false;
+
+    /// <summary>The tables' owner, whom no row rule stops.</summary>
+    public string ConnectionString => Database.As(TestDatabase.Owner);
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
-        builder.UseSetting("ConnectionStrings:Database", ConnectionString);
-        builder.UseSetting("Database:MigrateOnStartup", "true");
+        foreach ((string key, string? value) in Database.Settings) builder.UseSetting(key, value);
+        builder.UseSetting("Access:SeparateUsers", SeparateUsers ? "true" : "false");
+        builder.UseSetting("Activity:SealKey", new string('s', 32));
         builder.UseSetting("Auth:ServiceUrl", "http://fbmcp-a.test");
-        builder.UseSetting("Auth:ServiceSecret", TestAuthApiClient.Secret);
         builder.UseSetting("Auth:Audience", "fbmcp-c");
         builder.UseSetting("Work:ExpiryCheckSeconds", "3600");
         builder.UseSetting("Work:PollCheckMilliseconds", "100");
@@ -80,6 +89,7 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
         }
         builder.ConfigureServices(s =>
         {
+            s.AddTestCaller(ServiceNames.Gateway);
             s.RemoveAll<TimeProvider>();
             s.AddSingleton<TimeProvider>(Time);
             // fbmcp-a, in memory: the portal tokens the tests sign are the ones it would check.
@@ -90,41 +100,42 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 
     public async Task InitializeAsync()
     {
-        await using var conn = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_server) { Database = "postgres" }.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand($"CREATE DATABASE {_database}", conn);
-        await cmd.ExecuteNonQueryAsync();
-        _ = Server; // Starts the host: migrations run, partitions are made.
+        await Database.CreateAsync();
+        await DatabaseSetup.RunAsync<FbmcpDbContext>(
+            new ConfigurationBuilder().AddInMemoryCollection(Database.Settings).Build(), DatabaseRules.For(SeparateUsers), (o, c) => o.UseFbmcp(c), o => new FbmcpDbContext(o));
+        _ = Server; // Starts the host.
     }
 
     async Task IAsyncLifetime.DisposeAsync()
     {
         await DisposeAsync();
-        NpgsqlConnection.ClearAllPools();
-        await using var conn = new NpgsqlConnection(new NpgsqlConnectionStringBuilder(_server) { Database = "postgres" }.ConnectionString);
-        await conn.OpenAsync();
-        await using var cmd = new NpgsqlCommand($"DROP DATABASE IF EXISTS {_database} WITH (FORCE)", conn);
-        await cmd.ExecuteNonQueryAsync();
+        await Database.DropAsync();
         if (Directory.Exists(_licenseDir))
         {
             Directory.Delete(_licenseDir, recursive: true);
         }
     }
 
-    /// <summary>Runs <paramref name="work"/> with services from a fresh scope.</summary>
+    /// <summary>Runs <paramref name="work"/> with services from a fresh scope, as a job would.</summary>
     public async Task<T> WithScope<T>(Func<IServiceProvider, Task<T>> work)
     {
-        await using AsyncServiceScope scope = Services.CreateAsyncScope();
+        await using AsyncServiceScope scope = Services.GetRequiredService<IServiceScopeFactory>().CreateWorkerScope();
         return await work(scope.ServiceProvider);
     }
 
-    public Task<T> WithDb<T>(Func<FbmcpDbContext, Task<T>> work) => WithScope(sp => work(sp.GetRequiredService<FbmcpDbContext>()));
+    /// <summary>The whole database, as its owner sees it.</summary>
+    public async Task<T> WithDb<T>(Func<FbmcpDbContext, Task<T>> work)
+    {
+        await using var db = new FbmcpDbContext(new DbContextOptionsBuilder<FbmcpDbContext>().UseFbmcp(ConnectionString).Options);
+        return await work(db);
+    }
 
     /// <summary>Creates an agent and a token for it, and returns a client that sends the token.</summary>
     public async Task<HttpClient> AgentClient(string agentId, bool apiKeyHeader = false)
     {
         string token = await NewAgentToken(agentId);
         HttpClient c = CreateClient();
+        c.DefaultRequestHeaders.Add(TestCaller.Header, ServiceNames.Proxy);
         if (apiKeyHeader)
         {
             c.DefaultRequestHeaders.Add(AgentTokenHandler.ApiKeyHeader, token);
@@ -156,6 +167,22 @@ public class ApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     });
 
     /// <summary>A client with a Keycloak-style access token carrying these client roles.</summary>
+    /// <summary>Nobody yet, from outside.</summary>
+    public HttpClient Outside()
+    {
+        HttpClient c = CreateClient();
+        c.DefaultRequestHeaders.Add(TestCaller.Header, ServiceNames.Proxy);
+        return c;
+    }
+
+    /// <summary>A program in the container of fbmcp-c itself.</summary>
+    public HttpClient Local()
+    {
+        HttpClient c = CreateClient();
+        c.DefaultRequestHeaders.Add(TestCaller.Header, TestCaller.Local);
+        return c;
+    }
+
     public HttpClient PortalClient(params string[] roles)
     {
         HttpClient c = CreateClient();

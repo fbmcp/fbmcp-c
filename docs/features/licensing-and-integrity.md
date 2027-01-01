@@ -21,19 +21,19 @@ Implemented in `src/Fbmcp.Api/Licensing/LicenseEnforcement.cs` and `src/Fbmcp.Ap
 - **Agent and Ingest routes**: require a usable `fbmcp-c` license; return `403 Forbidden` (`application/problem+json`) otherwise.
 - **Operator routes (`/api/v1/*`)**:
   - Standard mode: require both `fbmcp-c` and `daph` licenses; return `402 Payment Required` otherwise.
-  - Headless monitoring mode (`Monitoring:Headless=true` and `Portal:Path` empty): require only the `fbmcp-c` license.
+  - Headless monitoring mode (`Monitoring:Headless=true`): require only the `fbmcp-c` license.
 - **Unlicensed endpoints**: `/api/v1/licenses/*` carry `AllowUnlicensed` metadata so operators can inspect status and upload new licenses while expired.
-- **Entitlements**: `EntitlementPolicy` evaluates active tier (`Standard`, etc.) and feature flags (`bulkExport`, `liveSse`, `sandbox`, `workflowDiff`, `ingest.pipeline.enabled`). `GET /api/v1/system/entitlements` (requires `Operator`, excluded from OpenAPI) returns the active tier, policy version, enabled domain count, daily quota, effective retention days, and feature flags.
+- **Entitlements**: `EntitlementPolicy` evaluates active tier (`Standard`, etc.) and feature flags (`bulkExport`, `liveSse`, `sandbox`, `workflowDiff`, `ingest.pipeline.enabled`). `GET /api/v1/system/entitlements` (requires `licenses.manage`, excluded from OpenAPI) returns the active tier, policy version, enabled domain count, daily quota, effective retention days, and feature flags.
 
 ## License API Endpoints
 
 Mapped in `src/Fbmcp.Api/Licensing/LicenseEndpoints.cs`:
 
-| Method | Path | Policy | Description |
+| Method | Path | Permission | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/licenses` | `Viewer` | Returns verified status for `fbmcp-c`, `daph`, and all registered agents' reported `fbmcp-w`/`fbme`/`fbmp`/`fbmdr` licenses. |
-| `GET` | `/api/v1/licenses/daph/token` | `Viewer` | Returns the raw `daph` license token for client-side verification in the browser (`null` if absent). |
-| `PUT` | `/api/v1/licenses/{product}` | `Admin` | Verifies and stores a new license token for `fbmcp-c` or `daph`. Refuses permanently invalid tokens (`400`), accepts `NotYetValid`/`ClockSkew` tokens, records a `license.updated` portal action (without logging the token), and triggers an immediate refresh. |
+| `GET` | `/api/v1/licenses` | `data.read` | Returns verified status for `fbmcp-c`, `daph`, and all registered agents' reported `fbmcp-w`/`fbme`/`fbmp`/`fbmdr` licenses. |
+| `GET` | `/api/v1/licenses/daph/token` | `data.read` | Returns the raw `daph` license token for client-side verification in the browser (`null` if absent). |
+| `PUT` | `/api/v1/licenses/{product}` | `licenses.manage` | Verifies and stores a new license token for `fbmcp-c` or `daph`. Refuses permanently invalid tokens (`400`), accepts `NotYetValid`/`ClockSkew` tokens, records a `license.updated` portal action (without logging the token), and triggers an immediate refresh. |
 
 ## Runtime Integrity and Release Hardening
 

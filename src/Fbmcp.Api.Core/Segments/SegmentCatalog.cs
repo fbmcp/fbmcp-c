@@ -137,11 +137,10 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
                 {
                     await lockCmd.ExecuteNonQueryAsync(ct);
                 }
-#pragma warning disable CA2100 // The name and bounds are built from dates only.
-                await using (var cmd = new NpgsqlCommand(
-                    $"CREATE TABLE IF NOT EXISTS {PartitionName(month)} PARTITION OF row_segments FOR VALUES FROM ('{Iso(month)}') TO ('{Iso(month.AddMonths(1))}')", conn, tx))
-#pragma warning restore CA2100
+                // Only the tables' owner may make tables, so a function of theirs does it.
+                await using (var cmd = new NpgsqlCommand("SELECT fbmcpc_add_month($1)", conn, tx))
                 {
+                    cmd.Parameters.Add(new NpgsqlParameter { Value = month });
                     await cmd.ExecuteNonQueryAsync(ct);
                 }
                 await tx.CommitAsync(ct);
@@ -195,6 +194,4 @@ internal sealed class SegmentCatalog(Microsoft.Extensions.Options.IOptions<Inges
         return name.StartsWith(PartitionPrefix, StringComparison.Ordinal)
             && DateOnly.TryParseExact(name[PartitionPrefix.Length..], "yyyyMM", CultureInfo.InvariantCulture, DateTimeStyles.None, out month);
     }
-
-    private static string Iso(DateOnly d) => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 }

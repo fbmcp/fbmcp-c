@@ -16,7 +16,8 @@ Complete map of every document in this repository.
 
 - [docs/features/agent-api.md](./docs/features/agent-api.md) — HTTP contract for `fbmcp-w` agents covering registration, config reads, work long-polling, leases, run events, audit batches, and source cursors.
 - [docs/features/ingest.md](./docs/features/ingest.md) — Binary FBS1/FC2 segment and JSON ingest endpoints, writer pool concurrency, idempotency, and portal file upload ingestion via embedded `fbmcp-w`.
-- [docs/features/auth-and-rbac.md](./docs/features/auth-and-rbac.md) — Portal JWT authentication via `fbmcp-a`, RBAC policies (`Viewer`, `Operator`, `Admin`), agent token authentication, rate limiting, proxy headers, CORS, and security event logging.
+- [docs/features/database-accounts.md](./docs/features/database-accounts.md) — The two PostgreSQL accounts, the setup step (`migrate`), and the row rules that keep each user's rows apart.
+- [docs/features/auth-and-rbac.md](./docs/features/auth-and-rbac.md) — User authentication via `fbmcp-a`, permissions, which services may call which paths, agent token authentication, rate limiting, and security event logging.
 - [docs/features/separate-users.md](./docs/features/separate-users.md) — `Access:SeparateUsers` and `Monitoring:Enabled`: whose data each call answers with, owner-only dashboards and reports, and what customers do not see.
 - [docs/features/licensing-and-integrity.md](./docs/features/licensing-and-integrity.md) — Offline Ed25519 license verification, headless monitoring mode, entitlement flags, compile-time key masking, runtime seal checks, and release hardening.
 - [docs/features/workflows-and-configs.md](./docs/features/workflows-and-configs.md) — Versioned workflow configurations, revision diffs, optimistic concurrency, per-workflow thresholds, source cursors, and per-user workflow groups.
@@ -33,7 +34,8 @@ Complete map of every document in this repository.
 - [docs/features/sandbox.md](./docs/features/sandbox.md) — Isolated child-process `fbmcp sandbox` execution with upload, timeout, memory, disk, and rate guardrails.
 - [docs/features/audit-and-usage.md](./docs/features/audit-and-usage.md) — Hash-chained agent audit trail storage, append-only PostgreSQL triggers, portal activity log, and portal usage analytics.
 - [docs/features/assistant.md](./docs/features/assistant.md) — Per-vertical AI assistant prompt storage and user feedback collection.
-- [docs/features/hygiene-and-retention.md](./docs/features/hygiene-and-retention.md) — Built-in and custom regex PII/secret redaction, portal-wide detection thresholds, global and per-workflow retention policies, and monthly partition maintenance.
+- [docs/features/hygiene-and-retention.md](./docs/features/hygiene-and-retention.md) — Portal-wide detection thresholds, global and per-workflow retention policies, and monthly partition maintenance.
+- [docs/features/own-data-and-deletion.md](./docs/features/own-data-and-deletion.md) — What `fbmcp-c` gives a user as a copy of their data, and what it removes when an account is deleted.
 
 ## Machine-Readable API Contracts (`docs/api/`)
 

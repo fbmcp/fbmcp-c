@@ -432,6 +432,40 @@ public sealed class PortalAction
 
     /// <summary>jsonb. Never token values or `sets` values.</summary>
     public string? Data { get; set; }
+
+    /// <summary>One more than the entry before. Null: from before entries were sealed.</summary>
+    public long? Seq { get; set; }
+
+    /// <summary>The seal of the entry before.</summary>
+    public string? Previous { get; set; }
+
+    /// <summary>What makes the fingerprint of the user impossible to guess. Gone when the user has left.</summary>
+    public string? WhoSalt { get; set; }
+
+    public string? WhoHash { get; set; }
+
+    /// <summary>The same for <see cref="Data"/>.</summary>
+    public string? DataSalt { get; set; }
+
+    public string? DataHash { get; set; }
+
+    public string? Seal { get; set; }
+}
+
+/// <summary>Where the sealed entries of <see cref="PortalAction"/> begin and end. One row.</summary>
+public sealed class PortalActionChain
+{
+    public int Id { get; set; } = 1;
+
+    /// <summary>The newest entry.</summary>
+    public long Seq { get; set; }
+
+    public string Seal { get; set; } = AuditGenesis.Hash;
+
+    /// <summary>The newest entry that was deleted because it was old, and the seal that says so.</summary>
+    public long DeletedThrough { get; set; }
+
+    public string? DeletedSeal { get; set; }
 }
 
 /// <summary>
@@ -561,6 +595,49 @@ public sealed class WorkflowGroupList
     /// <summary>Goes up by one on each save; the ETag is made from it.</summary>
     public int Version { get; set; }
 
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>One user's questions and tokens with one model of the AI assistant on one UTC day.</summary>
+public sealed class AssistantUsage
+{
+    public DateOnly Day { get; set; }
+    public string UserId { get; set; } = "";
+    public string Model { get; set; } = "";
+
+    /// <summary>The name the user had last.</summary>
+    public string UserName { get; set; } = "";
+
+    public int Questions { get; set; }
+    public long InputTokens { get; set; }
+    public long OutputTokens { get; set; }
+}
+
+/// <summary>
+/// Tokens set aside for an answer that is being written. The answer's real use replaces them. When it never arrives,
+/// they stay counted: an answer that nobody could count did cost something.
+/// </summary>
+public sealed class AssistantReservation
+{
+    public Guid Id { get; set; }
+
+    /// <summary>The UTC day the answer began on, and counts for.</summary>
+    public DateOnly Day { get; set; }
+
+    public string UserId { get; set; } = "";
+    public string UserName { get; set; } = "";
+    public string Model { get; set; } = "";
+    public long Tokens { get; set; }
+}
+
+/// <summary>The most tokens the whole installation may use in a UTC month, all users and models together.</summary>
+public sealed class AssistantBudgetRow
+{
+    /// <summary>Always 1: there is one row, and none until an admin changes the budget.</summary>
+    public int Id { get; set; } = 1;
+
+    public long MonthlyTokens { get; set; }
+    public string UpdatedBy { get; set; } = "";
     public DateTimeOffset UpdatedAt { get; set; }
 }
 
@@ -1040,30 +1117,10 @@ public sealed class ChangeEvent
     public DateTimeOffset CreatedAt { get; set; }
 }
 
-/// <summary>Singleton portal-wide PII / secret scrubbing configuration.</summary>
-public sealed class HygieneSettingsRow
-{
-    public int Id { get; set; } = 1;
-    public bool Enabled { get; set; }
-    public string Mode { get; set; } = "mask";
-
-    /// <summary>jsonb: map of built-in detector id to enabled boolean.</summary>
-    public string Detectors { get; set; } = "{}";
-
-    /// <summary>jsonb: array of custom regex redaction rules.</summary>
-    public string CustomRules { get; set; } = "[]";
-
-    public int Version { get; set; }
-    public string UpdatedBy { get; set; } = "";
-    public DateTimeOffset UpdatedAt { get; set; }
-}
-
 /// <summary>Per-workflow retention overrides; 0 inherits the global RetentionOptions default.</summary>
 public sealed class WorkflowRetentionPolicy
 {
     public string WorkflowId { get; set; } = "";
-    public int HotRowsDays { get; set; }
-    public int WarmSummariesDays { get; set; }
     public int RunResultsDays { get; set; }
     public string UpdatedBy { get; set; } = "";
     public DateTimeOffset UpdatedAt { get; set; }

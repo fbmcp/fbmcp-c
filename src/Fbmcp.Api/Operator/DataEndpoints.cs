@@ -25,44 +25,44 @@ internal static class DataEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        RouteGroupBuilder runs = api.MapGroup("/runs").WithTags("Runs").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder runs = api.MapGroup("/runs").WithTags("Runs");
         runs.MapGet("", ListRuns).WithName("listRuns");
         runs.MapGet("/{runId}", GetRun).WithName("getRun");
         runs.MapGet("/{runId}/events", RunEvents).WithName("listRunEvents");
 
-        RouteGroupBuilder rows = api.MapGroup("/rows").WithTags("Rows").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder rows = api.MapGroup("/rows").WithTags("Rows");
         rows.MapGet("", SearchRows).WithName("searchRows");
         rows.MapGet("/histogram", Histogram).WithName("getRowHistogram");
         rows.MapGet("/series", Series).WithName("getRowSeries");
         rows.MapGet("/attrs", Attrs).WithName("getRowAttrs");
         rows.MapGet("/{id:long}", GetRow).WithName("getRow");
 
-        api.MapGet("/overview", GetOverview).WithTags("Overview").WithName("getOverview").RequireAuthorization(Policies.Viewer);
-        api.MapGet("/reports", GetReport).WithTags("Reports").WithName("getReport").RequireAuthorization(Policies.Viewer);
-        api.MapPost("/query", RunAnalyticalQuery).WithTags("Query").WithName("queryAnalytics").RequireAuthorization(Policies.Viewer);
+        api.MapGet("/overview", GetOverview).WithTags("Overview").WithName("getOverview");
+        api.MapGet("/reports", GetReport).WithTags("Reports").WithName("getReport");
+        api.MapPost("/query", RunAnalyticalQuery).WithTags("Query").WithName("queryAnalytics");
 
-        RouteGroupBuilder summaries = api.MapGroup("/summaries").WithTags("Summaries").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder summaries = api.MapGroup("/summaries").WithTags("Summaries");
         summaries.MapGet("", ListSummaries).WithName("listSummaries");
         summaries.MapGet("/totals", Totals).WithName("getSummaryTotals");
 
-        RouteGroupBuilder categories = api.MapGroup("/categories").WithTags("Categories").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder categories = api.MapGroup("/categories").WithTags("Categories");
         categories.MapGet("", Categories).WithName("listCategoryTotals");
         categories.MapGet("/totals", CategoryTotals).WithName("getCategoryTotals");
 
-        RouteGroupBuilder measures = api.MapGroup("/measures").WithTags("Measures").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder measures = api.MapGroup("/measures").WithTags("Measures");
         measures.MapGet("", Measures).WithName("listMeasureTotals");
         measures.MapGet("/distribution", MeasureDistribution).WithName("getMeasureDistribution");
         measures.MapGet("/changes", MeasureChangesOf).WithName("listMeasureChanges");
         measures.MapGet("/asof", MeasuresAsOf).WithName("listMeasuresAsOf");
         measures.MapPost("/join", JoinMeasures).WithName("joinMeasures");
 
-        RouteGroupBuilder rules = api.MapGroup("/rules").WithTags("Rules").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder rules = api.MapGroup("/rules").WithTags("Rules");
         rules.MapGet("", ListRules).WithName("listRules");
         rules.MapGet("/totals", RuleTotals).WithName("getRuleTotals");
         rules.MapGet("/histogram", RuleHistogram).WithName("getRuleHistogram");
         rules.MapGet("/durations", RuleDurations).WithName("getRuleDurations");
         rules.MapGet("/results", RuleResultsOf).WithName("getRuleResults");
-        rules.MapPost("/preview", PreviewRule).WithName("previewRule").RequireAuthorization(Policies.Operator);
+        rules.MapPost("/preview", PreviewRule).WithName("previewRule");
     }
 
     /// <summary>All workflows' Overview numbers in one answer; <c>at</c> (default now) is the end of the last 24 hours; <c>workflow</c> limits it to one.</summary>
@@ -139,10 +139,9 @@ internal static class DataEndpoints
     }
 
     private static async Task<Results<Ok<RunDetailDto>, NotFound>> GetRun(
-        string runId, FbmcpDbContext db, IOptions<AccessOptions> access, HttpContext http, CancellationToken ct) =>
+        string runId, FbmcpDbContext db, CancellationToken ct) =>
         await db.Runs.AsNoTracking().FirstOrDefaultAsync(r => r.RunId == runId, ct) is { } r
-            // The result names the files that were read and the agent's errors.
-            ? TypedResults.Ok(new RunDetailDto(RunDto.From(r), r.Result is null || RouteAudiences.HidesStaff(access.Value, http.User) ? null : JsonNode.Parse(r.Result) as JsonObject))
+            ? TypedResults.Ok(new RunDetailDto(RunDto.From(r), r.Result is null ? null : JsonNode.Parse(r.Result) as JsonObject))
             : TypedResults.NotFound();
 
     private static async Task<Ok<IReadOnlyList<RunEventDto>>> RunEvents(
@@ -165,12 +164,14 @@ internal static class DataEndpoints
         return TypedResults.Ok(new PageOf<RowDto>([.. items.Select(r => RowDto.From(r, personal.GetValueOrDefault(r.Workflow)))], q.P, q.Size, total));
     }
 
+    private static AccessOptions Access(HttpContext http) => http.RequestServices.GetRequiredService<IOptions<AccessOptions>>().Value;
+
     /// <summary>
     /// The personal fields of the workflows a filter reads. Empty for admins: they see
     /// personal data; everyone else gets it masked, the AI tools included (they call with the user's own token).
     /// </summary>
     private static async Task<Dictionary<string, HashSet<string>>> PersonalFor(RowFilter f, Datasets datasets, HttpContext http, CancellationToken ct) =>
-        http.User.IsInRole(AuthRoles.Admin) ? [] : await datasets.PersonalAsync(f.WorkflowIds, ct);
+        Access(http).May(http.User, Permissions.PersonalRead) ? [] : await datasets.PersonalAsync(f.WorkflowIds, ct);
 
     /// <summary>
     /// Refuses a filter that would tell a personal value without showing it: an attribute filter on a personal
@@ -294,7 +295,7 @@ internal static class DataEndpoints
     private static async Task<Results<Ok<RowDto>, NotFound>> GetRow(long id, RowSearchService search, Datasets datasets, HttpContext http, CancellationToken ct)
     {
         if (await search.GetAsync(id, ct) is not { } r) return TypedResults.NotFound();
-        Dictionary<string, HashSet<string>> personal = http.User.IsInRole(AuthRoles.Admin) ? [] : await datasets.PersonalAsync([r.Workflow], ct);
+        Dictionary<string, HashSet<string>> personal = Access(http).May(http.User, Permissions.PersonalRead) ? [] : await datasets.PersonalAsync([r.Workflow], ct);
         return TypedResults.Ok(RowDto.From(r, personal.GetValueOrDefault(r.Workflow)));
     }
 

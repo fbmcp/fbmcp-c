@@ -24,6 +24,8 @@ public class AlertEvaluatorJobTests(ApiFactory api) : IClassFixture<ApiFactory>
     {
         // Without a monitoring workflow there is nothing to watch.
         await api.WithScope(sp => sp.GetRequiredService<AgentRegistry>().CreateAsync("silent-agent", null, "tests", default));
+        // The agent of the uploads runs only during one, so nobody misses it.
+        await api.WithScope(sp => sp.GetRequiredService<AgentRegistry>().CreateAsync("portal-upload", null, "tests", default));
         Assert.Equal(0, await JobOf(api).RunOnceAsync(CancellationToken.None));
 
         JsonObject config = Helpers.Workflow("alert-errors");
@@ -31,10 +33,10 @@ public class AlertEvaluatorJobTests(ApiFactory api) : IClassFixture<ApiFactory>
             { "shape": "events", "source": { "label": "Terminal" }, "fields": {},
               "dashboard": { "preset": "monitoring", "role": "errors", "title": "Machines", "slots": {} } }
             """);
-        using HttpClient op = api.PortalClient("operator");
+        using HttpClient admin = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, "/api/v1/workflows/alert-errors/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-        using HttpResponseMessage r = await op.SendAsync(req);
+        using HttpResponseMessage r = await admin.SendAsync(req);
         Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
 
         Assert.Equal(1, await JobOf(api).RunOnceAsync(CancellationToken.None));

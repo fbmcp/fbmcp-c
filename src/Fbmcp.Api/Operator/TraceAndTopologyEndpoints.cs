@@ -151,17 +151,17 @@ internal static class TraceAndTopologyEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder traces = api.MapGroup("/traces").WithTags("Traces");
-        traces.MapPost("/spans", IngestSpans).WithName("ingestTraceSpans").RequireAuthorization(Policies.Operator);
-        traces.MapPost("/otlp", IngestOtlpJson).WithName("ingestOtlpTraces").RequireAuthorization(Policies.Operator);
-        traces.MapGet("/services", ListServices).WithName("listTraceServices").RequireAuthorization(Policies.Viewer);
-        traces.MapGet("", ListTraces).WithName("listTraces").RequireAuthorization(Policies.Viewer);
-        traces.MapGet("/{traceId}", GetTrace).WithName("getTrace").RequireAuthorization(Policies.Viewer);
+        traces.MapPost("/spans", IngestSpans).WithName("ingestTraceSpans");
+        traces.MapPost("/otlp", IngestOtlpJson).WithName("ingestOtlpTraces");
+        traces.MapGet("/services", ListServices).WithName("listTraceServices");
+        traces.MapGet("", ListTraces).WithName("listTraces");
+        traces.MapGet("/{traceId}", GetTrace).WithName("getTrace");
 
         RouteGroupBuilder topo = api.MapGroup("/topology").WithTags("Topology");
-        topo.MapGet("", GetTopology).WithName("getTopology").RequireAuthorization(Policies.Viewer);
-        topo.MapPost("/edges", UpsertEdge).WithName("upsertTopologyEdge").RequireAuthorization(Policies.Operator);
-        topo.MapDelete("/edges/{id}", DeleteEdge).WithName("deleteTopologyEdge").RequireAuthorization(Policies.Operator);
-        topo.MapGet("/rca", AnalyzeRca).WithName("analyzeRootCause").RequireAuthorization(Policies.Viewer);
+        topo.MapGet("", GetTopology).WithName("getTopology");
+        topo.MapPost("/edges", UpsertEdge).WithName("upsertTopologyEdge");
+        topo.MapDelete("/edges/{id}", DeleteEdge).WithName("deleteTopologyEdge");
+        topo.MapGet("/rca", AnalyzeRca).WithName("analyzeRootCause");
     }
 
     private static async Task<Results<Ok<IngestTraceSpansResponseDto>, ValidationProblem>> IngestSpans(

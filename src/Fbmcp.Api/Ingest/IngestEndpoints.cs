@@ -8,6 +8,7 @@ using Fbmcp.Api.Agents;
 using Fbmcp.Api.Auth;
 using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Segments;
+using Fbmcp.Auth.Database;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 
@@ -26,7 +27,7 @@ internal static class IngestEndpoints
 
     public static void Map(IEndpointRouteBuilder app)
     {
-        RouteGroupBuilder g = app.MapGroup("/ingest").WithGroupName(Group).RequireAuthorization(Policies.Agent).WithTags("Ingest")
+        RouteGroupBuilder g = app.MapGroup("/ingest").WithGroupName(Group).RequireAuthorization(Policies.Agent).WorksAcrossUsers().WithTags("Ingest")
             .WithMetadata(new RequiresLicense(StatusCodes.Status403Forbidden, LicenseProducts.FbmcpC))
             .WithMetadata(new ProducesResponseTypeAttribute(StatusCodes.Status401Unauthorized), new ProducesResponseTypeAttribute(StatusCodes.Status403Forbidden));
         g.MapPost("/rows", Rows).WithName("ingestRows").Accepts<JsonObject>("application/json");

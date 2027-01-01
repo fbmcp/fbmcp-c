@@ -4,6 +4,7 @@
 using System.Security.Claims;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Auth;
+using Fbmcp.Auth.Database;
 using Fbmcp.Auth;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Core.Agents;
@@ -25,25 +26,26 @@ internal static class AdminEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder agents = api.MapGroup("/agents").WithTags("Agents");
-        agents.MapGet("", ListAgents).WithName("listAgents").RequireAuthorization(Policies.Viewer);
-        agents.MapGet("/{agentId}", GetAgent).WithName("getAgent").RequireAuthorization(Policies.Viewer);
-        agents.MapPost("", CreateAgent).WithName("createAgent").RequireAuthorization(Policies.Admin);
+        agents.MapGet("", ListAgents).WithName("listAgents");
+        agents.MapGet("/{agentId}", GetAgent).WithName("getAgent");
+        agents.MapPost("", CreateAgent).WithName("createAgent");
         agents.MapPost("/{agentId}/disable", (string agentId, ClaimsPrincipal p, AgentRegistry r, PortalActionLog l, CancellationToken ct) =>
-            SetDisabled(agentId, true, p, r, l, ct)).WithName("disableAgent").RequireAuthorization(Policies.Admin);
+            SetDisabled(agentId, true, p, r, l, ct)).WithName("disableAgent");
         agents.MapPost("/{agentId}/enable", (string agentId, ClaimsPrincipal p, AgentRegistry r, PortalActionLog l, CancellationToken ct) =>
-            SetDisabled(agentId, false, p, r, l, ct)).WithName("enableAgent").RequireAuthorization(Policies.Admin);
-        agents.MapPut("/{agentId}/workflows", SetAgentWorkflows).WithName("setAgentWorkflows").RequireAuthorization(Policies.Operator);
+            SetDisabled(agentId, false, p, r, l, ct)).WithName("enableAgent");
+        agents.MapPut("/{agentId}/workflows", SetAgentWorkflows).WithName("setAgentWorkflows");
 
-        agents.MapGet("/{agentId}/credentials", ListCredentials).WithName("listCredentials").WithTags("Credentials").RequireAuthorization(Policies.Admin);
-        agents.MapPost("/{agentId}/credentials", CreateCredential).WithName("createCredential").WithTags("Credentials").RequireAuthorization(Policies.Admin);
-        api.MapPost("/credentials/{credentialId:guid}/revoke", RevokeCredential).WithName("revokeCredential").WithTags("Credentials").RequireAuthorization(Policies.Admin);
+        agents.MapGet("/{agentId}/credentials", ListCredentials).WithName("listCredentials").WithTags("Credentials");
+        agents.MapPost("/{agentId}/credentials", CreateCredential).WithName("createCredential").WithTags("Credentials");
+        api.MapPost("/credentials/{credentialId:guid}/revoke", RevokeCredential).WithName("revokeCredential").WithTags("Credentials");
 
         RouteGroupBuilder audit = api.MapGroup("/audit").WithTags("Audit");
-        audit.MapGet("/chains", Chains).WithName("listAuditChains").RequireAuthorization(Policies.Viewer);
-        audit.MapGet("/{agentId}/entries", Entries).WithName("listAuditEntries").RequireAuthorization(Policies.Viewer);
-        audit.MapPost("/{agentId}/resolve", Resolve).WithName("resolveAuditChain").RequireAuthorization(Policies.Admin);
+        audit.MapGet("/chains", Chains).WithName("listAuditChains");
+        audit.MapGet("/{agentId}/entries", Entries).WithName("listAuditEntries");
+        audit.MapPost("/{agentId}/resolve", Resolve).WithName("resolveAuditChain");
 
-        api.MapGet("/activity", Activity).WithName("listActivity").WithTags("Activity").RequireAuthorization(Policies.Viewer);
+        api.MapGet("/activity", Activity).WithName("listActivity").WorksAcrossUsers().WithTags("Activity");
+        api.MapGet("/activity/check", CheckActivity).WithName("checkActivity").WorksAcrossUsers().WithTags("Activity");
     }
 
     private static AgentDto ToDto(Agent a, AgentRegistry registry) => new(
@@ -53,18 +55,14 @@ internal static class AdminEndpoints
         a.Licenses is null ? null : JsonNode.Parse(a.Licenses) as JsonObject);
 
     private static async Task<Ok<IReadOnlyList<AgentDto>>> ListAgents(
-        ClaimsPrincipal p, IOptions<AccessOptions> access, FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
+        FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
         TypedResults.Ok<IReadOnlyList<AgentDto>>((await db.Agents.AsNoTracking().OrderBy(a => a.Id).ToListAsync(ct))
-            .Select(a => Shown(ToDto(a, registry), access.Value.HidesStaff(p))).ToList());
-
-    /// <summary>With <paramref name="hideStaff"/>, without the machine it runs on.</summary>
-    private static AgentDto Shown(AgentDto a, bool hideStaff) =>
-        hideStaff ? a with { Host = null, FbmcpVersion = null, Native = null, Licenses = null } : a;
+            .Select(a => ToDto(a, registry)).ToList());
 
     private static async Task<Results<Ok<AgentDto>, NotFound>> GetAgent(
-        string agentId, ClaimsPrincipal p, IOptions<AccessOptions> access, FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
+        string agentId, FbmcpDbContext db, AgentRegistry registry, CancellationToken ct) =>
         await db.Agents.AsNoTracking().FirstOrDefaultAsync(a => a.Id == agentId, ct) is { } a
-            ? TypedResults.Ok(Shown(ToDto(a, registry), access.Value.HidesStaff(p))) : TypedResults.NotFound();
+            ? TypedResults.Ok(ToDto(a, registry)) : TypedResults.NotFound();
 
     private static async Task<Results<Created<AgentDto>, ValidationProblem, Conflict>> CreateAgent(
         [FromBody] CreateAgentRequest body, ClaimsPrincipal p, AgentRegistry registry, PortalActionLog log, CancellationToken ct)
@@ -194,6 +192,12 @@ internal static class AdminEndpoints
         await log.RecordAsync(PortalUserClaims.Of(p), "audit.chain.resolved", "agent", agentId,
             new JsonObject { ["brokenAtSeq"] = before.BrokenAtSeq, ["reason"] = before.BrokenReason }, ct);
         return TypedResults.NoContent();
+    }
+
+    private static async Task<Ok<ActivityCheckDto>> CheckActivity(PortalActionLog log, CancellationToken ct)
+    {
+        ActivityCheck c = await log.CheckAsync(ct);
+        return TypedResults.Ok(new ActivityCheckDto(c.Problem is null, c.Entries, c.Last, c.Seal, c.ProblemAt, c.Problem));
     }
 
     private static async Task<Ok<PageOf<PortalActionDto>>> Activity([AsParameters] ActivityQuery q, FbmcpDbContext db, CancellationToken ct)

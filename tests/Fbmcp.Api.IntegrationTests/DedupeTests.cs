@@ -39,7 +39,7 @@ public class DedupeTests(ApiFactory api) : IClassFixture<ApiFactory>
             ["subject"] = new JsonObject { ["field"] = "student_id", ["label"] = "Student" },
         };
         more?.Invoke(config);
-        using HttpClient portal = api.PortalClient("operator");
+        using HttpClient portal = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         Assert.Equal(HttpStatusCode.OK, (await portal.SendAsync(req)).StatusCode);

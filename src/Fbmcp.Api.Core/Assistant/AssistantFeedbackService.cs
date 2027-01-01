@@ -64,13 +64,13 @@ internal sealed class AssistantFeedbackService(FbmcpDbContext db, TimeProvider t
             CreatedAt = now,
         });
         await db.SaveChangesAsync(ct);
+    }
 
-        // Keep the newest ones only: this is a tool to improve prompts, not an archive.
-        if (await db.AssistantFeedback.CountAsync(ct) > Keep + 100)
-        {
-            DateTimeOffset cut = await db.AssistantFeedback.OrderByDescending(x => x.CreatedAt).Skip(Keep).Select(x => x.CreatedAt).FirstAsync(ct);
-            await db.AssistantFeedback.Where(x => x.CreatedAt <= cut).ExecuteDeleteAsync(ct);
-        }
+    /// <summary>Keeps the newest ratings only: this is a tool to improve prompts, not an archive. The maintenance job calls it.</summary>
+    public async Task TrimAsync(CancellationToken ct)
+    {
+        DateTimeOffset? cut = await db.AssistantFeedback.OrderByDescending(x => x.CreatedAt).Skip(Keep).Select(x => (DateTimeOffset?)x.CreatedAt).FirstOrDefaultAsync(ct);
+        if (cut is not null) await db.AssistantFeedback.Where(x => x.CreatedAt <= cut).ExecuteDeleteAsync(ct);
     }
 
     /// <summary>One page (from 1) of ratings, newest first, filtered by rating and vertical.</summary>

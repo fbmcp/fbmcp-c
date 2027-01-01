@@ -4,47 +4,25 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
-using Microsoft.AspNetCore.Builder;
+using Fbmcp.Auth.Identity;
+using Fbmcp.Auth.Tests;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
 namespace Fbmcp.Api.IntegrationTests;
 
 /// <summary>
-/// The API with a small rate limit, every log line captured, and the reverse proxy at 10.0.0.5. The test server has
-/// no network, so the header <c>X-Test-Peer</c> sets the address a request comes from.
+/// The API with a small rate limit and every log line captured.
 /// </summary>
 public sealed class LimitedApiFactory : ApiFactory
 {
-    public const string Proxy = "10.0.0.5";
-
     public ConcurrentQueue<string> Logs { get; } = new();
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("RateLimit:ApiPerMinute", "3");
-        builder.UseSetting("ForwardedHeaders:KnownProxies:0", Proxy);
         builder.ConfigureLogging(l => l.AddProvider(new CapturingLogs(Logs)));
-        builder.ConfigureServices(s => s.AddSingleton<IStartupFilter, PeerAddress>());
-    }
-
-    private sealed class PeerAddress : IStartupFilter
-    {
-        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
-        {
-            app.Use((http, n) =>
-            {
-                if (http.Request.Headers.TryGetValue("X-Test-Peer", out var peer))
-                {
-                    http.Connection.RemoteIpAddress = IPAddress.Parse(peer.ToString());
-                }
-                return n(http);
-            });
-            next(app);
-        };
     }
 }
 
@@ -95,17 +73,17 @@ public class SecurityTests(LimitedApiFactory api) : IClassFixture<LimitedApiFact
         using HttpClient c = api.CreateClient();
 
         using var viaProxy = new HttpRequestMessage(HttpMethod.Get, "/api/v1/agents");
-        viaProxy.Headers.Add("X-Test-Peer", LimitedApiFactory.Proxy);
+        viaProxy.Headers.Add(TestCaller.Header, ServiceNames.Proxy);
         viaProxy.Headers.Add("X-Forwarded-For", "203.0.113.9");
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(viaProxy)).StatusCode);
         Assert.Contains(api.Logs, l => l.Contains("GET /api/v1/agents user=- agent=- ip=203.0.113.9", StringComparison.Ordinal));
 
-        // Anyone else who sends the header is logged with their own address.
+        // From any other service the header means nothing.
         using var direct = new HttpRequestMessage(HttpMethod.Get, "/api/v1/dashboards");
-        direct.Headers.Add("X-Test-Peer", "192.0.2.77");
+        direct.Headers.Add(TestCaller.Header, ServiceNames.Query);
         direct.Headers.Add("X-Forwarded-For", "198.51.100.1");
         Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(direct)).StatusCode);
-        Assert.Contains(api.Logs, l => l.Contains("GET /api/v1/dashboards user=- agent=- ip=192.0.2.77", StringComparison.Ordinal));
+        Assert.Contains(api.Logs, l => l.Contains("GET /api/v1/dashboards user=- agent=- ip=", StringComparison.Ordinal));
         Assert.DoesNotContain(api.Logs, l => l.Contains("198.51.100.1", StringComparison.Ordinal));
     }
 }

@@ -138,7 +138,7 @@ public class LicensedApiTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task Ready_is_healthy_with_a_license()
     {
-        using HttpClient c = api.CreateClient();
+        using HttpClient c = api.Local();
         Assert.Equal(HttpStatusCode.OK, (await c.GetAsync("/health/ready")).StatusCode);
     }
 
@@ -187,7 +187,7 @@ public class UnlicensedApiTests
 
             using HttpClient agent = await api.AgentClient("unlicensed-agent");
             Assert.Equal(HttpStatusCode.Forbidden, (await agent.GetAsync("/agents/unlicensed-agent/work")).StatusCode);
-            using HttpClient anon = api.CreateClient();
+            using HttpClient anon = api.Local();
             Assert.Equal(HttpStatusCode.ServiceUnavailable, (await anon.GetAsync("/health/ready")).StatusCode);
         }
         finally

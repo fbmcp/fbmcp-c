@@ -27,7 +27,7 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
             ["shape"] = "measurements",
             ["fields"] = new JsonObject { ["grade"] = "measure", ["subject"] = "dimension", ["name"] = "personal" },
         };
-        using HttpClient portal = api.PortalClient("operator");
+        using HttpClient portal = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         Assert.Equal(HttpStatusCode.OK, (await portal.SendAsync(req)).StatusCode);
@@ -135,7 +135,7 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
             ["fields"] = new JsonObject { ["grade"] = "measure", ["subject"] = "dimension" },
             ["views"] = new JsonArray(new JsonObject { ["kind"] = "measures", ["title"] = "By subject", ["measure"] = "subject" }),
         };
-        using HttpClient portal = api.PortalClient("operator");
+        using HttpClient portal = api.PortalClient("admin");
         async Task<HttpResponseMessage> Put()
         {
             using var req = new HttpRequestMessage(HttpMethod.Put, "/api/v1/workflows/wf-views/config") { Content = JsonContent.Create(new { config }) };
@@ -179,7 +179,7 @@ public class MeasureTests(ApiFactory api) : IClassFixture<ApiFactory>
             ["fields"] = new JsonObject { [subjectField] = "id", ["grade"] = "measure", ["sex"] = "dimension", ["name"] = "personal" },
             ["subject"] = new JsonObject { ["field"] = subjectField, ["label"] = "Student" },
         };
-        using HttpClient portal = api.PortalClient("operator");
+        using HttpClient portal = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         Assert.Equal(HttpStatusCode.OK, (await portal.SendAsync(req)).StatusCode);

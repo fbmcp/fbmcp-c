@@ -68,6 +68,9 @@ internal sealed class CredentialService(FbmcpDbContext db, TimeProvider time)
         return revoked;
     }
 
+    /// <summary>Whether a token has the form of an agent token. It says nothing about whether the token is good.</summary>
+    public static bool IsAgentToken(string? token) => token is not null && token.StartsWith(TokenPrefix, StringComparison.Ordinal);
+
     /// <summary>The agent a live token belongs to, or null for an unknown, revoked or expired token.</summary>
     public async Task<AgentPrincipal?> AuthenticateAsync(string token, CancellationToken ct)
     {

@@ -30,18 +30,17 @@ internal static class WorkflowAndWorkEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder wf = api.MapGroup("/workflows").WithTags("Workflows");
-        wf.MapGet("", ListWorkflows).WithName("listWorkflows").RequireAuthorization(Policies.Viewer);
-        wf.MapGet("/{workflowId}", GetLatest).WithName("getWorkflow").RequireAuthorization(Policies.Viewer);
-        wf.MapGet("/{workflowId}/revisions", History).WithName("listWorkflowRevisions").RequireAuthorization(Policies.Viewer);
-        wf.MapGet("/{workflowId}/revisions/{revision:long}", GetRevision).WithName("getWorkflowRevision").RequireAuthorization(Policies.Viewer);
-        wf.MapGet("/{workflowId}/diff", Diff).WithName("diffWorkflowRevisions").RequireAuthorization(Policies.Viewer);
-        wf.MapPut("/{workflowId}/config", Store).WithName("storeWorkflowConfig").Produces(StatusCodes.Status412PreconditionFailed).RequireAuthorization(Policies.Operator);
-        wf.MapDelete("/{workflowId}", DeleteWorkflow).WithName("deleteWorkflow").RequireAuthorization(Policies.Operator);
+        wf.MapGet("", ListWorkflows).WithName("listWorkflows");
+        wf.MapGet("/{workflowId}", GetLatest).WithName("getWorkflow");
+        wf.MapGet("/{workflowId}/revisions", History).WithName("listWorkflowRevisions");
+        wf.MapGet("/{workflowId}/revisions/{revision:long}", GetRevision).WithName("getWorkflowRevision");
+        wf.MapGet("/{workflowId}/diff", Diff).WithName("diffWorkflowRevisions");
+        wf.MapPut("/{workflowId}/config", Store).WithName("storeWorkflowConfig").Produces(StatusCodes.Status412PreconditionFailed);
+        wf.MapDelete("/{workflowId}", DeleteWorkflow).WithName("deleteWorkflow");
 
-        // The cursor may hold record ids: operators only.
-        wf.MapGet("/{workflowId}/source", GetSource).WithName("getWorkflowSource").RequireAuthorization(Policies.Operator);
-        wf.MapDelete("/{workflowId}/source/cursor", ResetSourceCursor).WithName("resetWorkflowSourceCursor").RequireAuthorization(Policies.Operator);
-        wf.MapPut("/{workflowId}/thresholds", StoreThresholds).WithName("storeWorkflowThresholds").RequireAuthorization(Policies.Operator);
+        wf.MapGet("/{workflowId}/source", GetSource).WithName("getWorkflowSource");
+        wf.MapDelete("/{workflowId}/source/cursor", ResetSourceCursor).WithName("resetWorkflowSourceCursor");
+        wf.MapPut("/{workflowId}/thresholds", StoreThresholds).WithName("storeWorkflowThresholds");
         wf.MapPost("/{workflowId}/ingest", UploadWorkflowFiles)
             .WithName("uploadWorkflowFiles")
             .DisableAntiforgery()
@@ -51,20 +50,18 @@ internal static class WorkflowAndWorkEndpoints
             .Produces<ProblemDetails>(StatusCodes.Status400BadRequest)
             .Produces(StatusCodes.Status404NotFound)
             .Produces<ProblemDetails>(StatusCodes.Status413PayloadTooLarge)
-            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)
-            .RequireAuthorization(Policies.Operator);
+            .Produces<ProblemDetails>(StatusCodes.Status503ServiceUnavailable);
 
         api.MapGet("/ingest/upload-status", UploadStatus)
             .WithTags("Ingest")
-            .WithName("getPortalUploadStatus")
-            .RequireAuthorization(Policies.Viewer);
+            .WithName("getPortalUploadStatus");
 
         RouteGroupBuilder work = api.MapGroup("/work").WithTags("Work");
-        work.MapPost("", CreateWork).WithName("createWork").RequireAuthorization(Policies.Operator);
-        work.MapGet("", ListWork).WithName("listWork").RequireAuthorization(Policies.Viewer);
-        work.MapGet("/{workId}", GetWork).WithName("getWork").RequireAuthorization(Policies.Viewer);
-        work.MapPost("/{workId}/cancel", CancelWork).WithName("cancelWork").RequireAuthorization(Policies.Operator);
-        work.MapPost("/{workId}/retry", RetryWork).WithName("retryWork").RequireAuthorization(Policies.Operator);
+        work.MapPost("", CreateWork).WithName("createWork");
+        work.MapGet("", ListWork).WithName("listWork");
+        work.MapGet("/{workId}", GetWork).WithName("getWork");
+        work.MapPost("/{workId}/cancel", CancelWork).WithName("cancelWork");
+        work.MapPost("/{workId}/retry", RetryWork).WithName("retryWork");
     }
 
     /// <summary>The workflows, a page at a time; with <paramref name="preset"/> only those of that domain.</summary>
@@ -72,7 +69,7 @@ internal static class WorkflowAndWorkEndpoints
         [AsParameters] PageQuery q, [FromQuery] string? preset, ConfigService configs, Datasets datasets,
         IOptions<AccessOptions> access, HttpContext http, CancellationToken ct)
     {
-        bool hideStaff = RouteAudiences.HidesStaff(access.Value, http.User);
+        bool hideStaff = access.Value.HidesStaff(http.User);
         if (preset is null)
         {
             (IReadOnlyList<Workflow> items, int total) = await configs.ListAsync(q.P, q.Size, ct);
@@ -285,7 +282,7 @@ internal static class WorkflowAndWorkEndpoints
     }
 
     private static async Task<Ok<PageOf<WorkItemDto>>> ListWork(
-        [AsParameters] WorkQuery q, ClaimsPrincipal p, IOptions<AccessOptions> access, FbmcpDbContext db, CancellationToken ct)
+        [AsParameters] WorkQuery q, FbmcpDbContext db, CancellationToken ct)
     {
         IQueryable<WorkItem> query = db.WorkItems.AsNoTracking();
         if (q.Status is not null) query = query.Where(w => w.Status == q.Status);
@@ -293,14 +290,13 @@ internal static class WorkflowAndWorkEndpoints
         if (q.AgentId is not null) query = query.Where(w => w.ClaimedBy == q.AgentId || w.TargetAgentId == q.AgentId);
         int total = await query.CountAsync(ct);
         List<WorkItem> items = await query.OrderByDescending(w => w.CreatedAt).Skip((q.P - 1) * q.Size).Take(q.Size).ToListAsync(ct);
-        bool hideStaff = access.Value.HidesStaff(p);
-        return TypedResults.Ok(new PageOf<WorkItemDto>(items.Select(w => WorkItemDto.From(w, hideStaff)).ToList(), q.P, q.Size, total));
+        return TypedResults.Ok(new PageOf<WorkItemDto>(items.Select(WorkItemDto.From).ToList(), q.P, q.Size, total));
     }
 
     private static async Task<Results<Ok<WorkItemDto>, NotFound>> GetWork(
-        string workId, ClaimsPrincipal p, IOptions<AccessOptions> access, FbmcpDbContext db, CancellationToken ct) =>
+        string workId, FbmcpDbContext db, CancellationToken ct) =>
         await db.WorkItems.AsNoTracking().FirstOrDefaultAsync(w => w.WorkId == workId, ct) is { } w
-            ? TypedResults.Ok(WorkItemDto.From(w, access.Value.HidesStaff(p))) : TypedResults.NotFound();
+            ? TypedResults.Ok(WorkItemDto.From(w)) : TypedResults.NotFound();
 
     private static async Task<Results<Ok<WorkItemDto>, NotFound, Conflict>> CancelWork(
         string workId, ClaimsPrincipal principal, WorkService work, PortalActionLog log, FbmcpDbContext db, CancellationToken ct)
@@ -437,7 +433,7 @@ internal static class WorkflowAndWorkEndpoints
             throw;
         }
 
-        string baseUrl = ResolveSelfBaseUrl(options.Value.SelfBaseUrl, server, http.Request);
+        string baseUrl = ResolveSelfBaseUrl(options.Value.SelfBaseUrl, server.Features.Get<IServerAddressesFeature>()?.Addresses ?? []);
         PortalUser user = PortalUserClaims.Of(principal);
         PortalUploadOutcome outcome = await ingest.StartRunAsync(
             workflowId, runId, runDir, inputPaths, totalBytes, terminalOverride, baseUrl, user.Name, ct);
@@ -465,25 +461,15 @@ internal static class WorkflowAndWorkEndpoints
             new PortalUploadResponseDto(started.RunId, started.WorkflowId, started.FileCount, started.TotalBytes));
     }
 
-    private static string ResolveSelfBaseUrl(string? configured, IServer server, HttpRequest req)
+    /// <summary>
+    /// Where the program that reads an upload sends the rows: this service's port for its own container, the only one that asks
+    /// for no certificate.
+    /// </summary>
+    internal static string ResolveSelfBaseUrl(string? configured, IEnumerable<string> addresses)
     {
         if (!string.IsNullOrWhiteSpace(configured)) return configured.TrimEnd('/');
-        if (server.Features.Get<IServerAddressesFeature>()?.Addresses is { Count: > 0 } addrs)
-        {
-            foreach (string raw in addrs)
-            {
-                string candidate = raw
-                    .Replace("://0.0.0.0:", "://127.0.0.1:", StringComparison.Ordinal)
-                    .Replace("://[::]:", "://127.0.0.1:", StringComparison.Ordinal)
-                    .Replace("://+:", "://127.0.0.1:", StringComparison.Ordinal)
-                    .Replace("://*:", "://127.0.0.1:", StringComparison.Ordinal);
-                if (Uri.TryCreate(candidate, UriKind.Absolute, out Uri? u))
-                {
-                    return $"{u.Scheme}://{u.Authority}";
-                }
-            }
-        }
-        return $"{req.Scheme}://{req.Host}";
+        return addresses.FirstOrDefault(a => a.StartsWith("http://", StringComparison.Ordinal))?.TrimEnd('/')
+            ?? throw new InvalidOperationException("fbmcp-c listens at no address for its own container (Service:LocalPort).");
     }
 }
 

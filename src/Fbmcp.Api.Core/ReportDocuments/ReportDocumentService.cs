@@ -7,7 +7,9 @@ using System.Text.RegularExpressions;
 using Fbmcp.Api.Core.Assistant;
 using Fbmcp.Api.Core.Dashboards;
 using Fbmcp.Api.Data;
+using Fbmcp.Auth.Database;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 
 namespace Fbmcp.Api.Core.ReportDocuments;
@@ -97,7 +99,7 @@ internal sealed record ReportInput(
 /// Users' reports. Like dashboards, a report is its owner's; "everyone" lets every
 /// signed-in user read it. Export to DOCX and PDF happens in the portal; fbmcp-c only stores the blocks.
 /// </summary>
-internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvider time, IOptions<AccessOptions> accessOptions)
+internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvider time, IOptions<AccessOptions> accessOptions, IServiceScopeFactory scopes)
 {
     public const int MaxReports = 100;
     public const int MaxBlocks = 200;
@@ -324,7 +326,14 @@ internal sealed partial class ReportDocumentService(FbmcpDbContext db, TimeProvi
     /// <summary>Deletes the user's own report, or, for operators and admins, an automatic one.</summary>
     public async Task<SaveOutcome> DeleteAsync(Guid id, string userId, bool isOperator, CancellationToken ct)
     {
-        if (await db.ReportDocuments.Where(r => r.Id == id && (r.OwnerId == userId || (isOperator && r.Cadence != null))).ExecuteDeleteAsync(ct) > 0) return SaveOutcome.Saved;
+        if (await db.ReportDocuments.Where(r => r.Id == id && r.OwnerId == userId).ExecuteDeleteAsync(ct) > 0) return SaveOutcome.Saved;
+        if (isOperator)
+        {
+            // An automatic report belongs to no user, so the users' account cannot delete it.
+            await using AsyncServiceScope scope = scopes.CreateWorkerScope();
+            FbmcpDbContext all = scope.ServiceProvider.GetRequiredService<FbmcpDbContext>();
+            if (await all.ReportDocuments.Where(r => r.Id == id && r.Cadence != null).ExecuteDeleteAsync(ct) > 0) return SaveOutcome.Saved;
+        }
         return await Readable(userId).AnyAsync(r => r.Id == id, ct) ? SaveOutcome.Forbidden : SaveOutcome.NotFound;
     }
 

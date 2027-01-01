@@ -7,10 +7,12 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Agents;
+using Fbmcp.Api.Core.AutoReports;
 using Fbmcp.Api.Core.Configs;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.Sandbox;
 using Fbmcp.Api.Data;
+using Fbmcp.Auth.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -148,8 +150,12 @@ public sealed partial class PortalIngestService : IDisposable
             string? configHash;
             JsonObject workflowJson;
 
-            await using (AsyncServiceScope scope = _scopes.CreateAsyncScope())
+            await using (AsyncServiceScope scope = _scopes.CreateWorkerScope())
             {
+                if (!LicensedScope.TryOpen(scope.ServiceProvider))
+                {
+                    return new PortalUploadOutcome(false, 503, "the fbmcp-c or daph license is not usable");
+                }
                 ConfigService configs = scope.ServiceProvider.GetRequiredService<ConfigService>();
                 if (await configs.GetLatestAsync(workflowId, ct) is not { } rev)
                 {
@@ -178,6 +184,9 @@ public sealed partial class PortalIngestService : IDisposable
                     agent.Disabled = false;
                     await db.SaveChangesAsync(ct);
                 }
+                // Like every agent it may send rows of its own workflows only. One statement, as uploads run at the same time.
+                await db.Database.ExecuteSqlAsync(
+                    $"UPDATE agents SET workflows = array_append(workflows, {workflowId}) WHERE id = {SystemAgentId} AND NOT {workflowId} = ANY(workflows)", ct);
 
                 CredentialService creds = scope.ServiceProvider.GetRequiredService<CredentialService>();
                 TimeSpan lifetime = TimeSpan.FromSeconds(Math.Max(60, _o.TimeoutSeconds + 300));
@@ -207,6 +216,7 @@ public sealed partial class PortalIngestService : IDisposable
             string workflowsDir = Path.Combine(runDir, "workflows");
             string workDir = Path.Combine(runDir, "work");
             string workflowPath = Path.Combine(workflowsDir, workflowId + ".json");
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine -- a folder this service made; the name is a checked workflow id
             await File.WriteAllTextAsync(workflowPath, rewrittenWorkflow.ToJsonString(), Encoding.UTF8, ct);
 
             string? baseInstanceConfig = string.IsNullOrWhiteSpace(ConfiguredInstanceConfig)
@@ -214,6 +224,7 @@ public sealed partial class PortalIngestService : IDisposable
                 : Path.GetFullPath(Path.Combine(_contentRoot, ConfiguredInstanceConfig!));
             JsonObject instanceConfig = BuildInstanceConfig(baseInstanceConfig, workflowsDir, workDir, Path.Combine(runDir, "input"));
             string instancePath = Path.Combine(runDir, "fbmcp.json");
+            // nosemgrep: csharp.lang.security.filesystem.unsafe-path-combine.unsafe-path-combine -- a folder this service made; the name is a checked workflow id
             await File.WriteAllTextAsync(instancePath, instanceConfig.ToJsonString(), Encoding.UTF8, ct);
 
             var psi = new ProcessStartInfo(Executable!)
@@ -319,7 +330,7 @@ public sealed partial class PortalIngestService : IDisposable
     {
         try
         {
-            await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
+            await using AsyncServiceScope scope = _scopes.CreateWorkerScope();
             await scope.ServiceProvider.GetRequiredService<CredentialService>().RevokeAsync(credentialId, CancellationToken.None);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -332,7 +343,7 @@ public sealed partial class PortalIngestService : IDisposable
     {
         try
         {
-            await using AsyncServiceScope scope = _scopes.CreateAsyncScope();
+            await using AsyncServiceScope scope = _scopes.CreateWorkerScope();
             FbmcpDbContext db = scope.ServiceProvider.GetRequiredService<FbmcpDbContext>();
             DateTimeOffset now = _time.GetUtcNow();
             var resultJson = new JsonObject { ["status"] = "failed", ["error"] = error }.ToJsonString();
@@ -382,7 +393,10 @@ public sealed partial class PortalIngestService : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(ingestBaseUrl);
 
         var clone = (JsonObject)workflowConfig.DeepClone();
-        string rowsUrl = ingestBaseUrl.TrimEnd('/') + "/ingest/rows";
+        string baseUrl = ingestBaseUrl.TrimEnd('/');
+        string rowsUrl = baseUrl + "/ingest/rows";
+        // Summaries, categories, measures and rules go the same way as the rows, with the same short-lived token.
+        SendWithToken(clone, baseUrl);
 
         var report = clone["report"] as JsonObject ?? new JsonObject();
         clone["report"] = report;
@@ -406,11 +420,7 @@ public sealed partial class PortalIngestService : IDisposable
         {
             ["type"] = "http",
             ["url"] = rowsUrl,
-            ["auth"] = new JsonObject
-            {
-                ["type"] = "bearer",
-                ["token"] = $"${{env:{TokenEnvVar}}}",
-            },
+            ["auth"] = TokenAuth(),
         });
 
         if (!string.IsNullOrWhiteSpace(terminalOverride))
@@ -428,6 +438,28 @@ public sealed partial class PortalIngestService : IDisposable
         }
 
         return clone;
+    }
+
+    private static JsonObject TokenAuth() => new() { ["type"] = "bearer", ["token"] = $"${{env:{TokenEnvVar}}}" };
+
+    /// <summary>Points every reporter that sends to an /ingest address of fbmcp-c at this service, with the upload's token.</summary>
+    private static void SendWithToken(JsonNode? node, string baseUrl)
+    {
+        if (node is JsonArray items)
+        {
+            foreach (JsonNode? item in items) SendWithToken(item, baseUrl);
+        }
+        if (node is not JsonObject o) return;
+        if (o["type"] is JsonValue type && type.TryGetValue(out string? kind) && kind == "http"
+            && o["url"] is JsonValue address && address.TryGetValue(out string? url)
+            && Uri.TryCreate(url, UriKind.Absolute, out Uri? uri)
+            && uri.AbsolutePath.LastIndexOf("/ingest/", StringComparison.OrdinalIgnoreCase) is >= 0 and int at)
+        {
+            o["url"] = baseUrl + uri.AbsolutePath[at..];
+            o["auth"] = TokenAuth();
+            return;
+        }
+        foreach (KeyValuePair<string, JsonNode?> child in o) SendWithToken(child.Value, baseUrl);
     }
 
     /// <summary>Creates an isolated instance config pointing at the temporary workflows/work/input directories.</summary>
@@ -465,7 +497,7 @@ public sealed partial class PortalIngestService : IDisposable
 
         var cfg = new JsonObject
         {
-            ["schemaVersion"] = 10,
+            ["schemaVersion"] = 1,
             ["instanceId"] = SystemAgentId,
             ["workflowsDir"] = workflowsDir,
             ["runtime"] = runtime,

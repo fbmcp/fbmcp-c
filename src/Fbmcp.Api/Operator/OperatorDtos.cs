@@ -91,10 +91,6 @@ internal sealed record WorkItemDto(
     DateTimeOffset? LeaseExpiresAt, bool CancelRequested, int Attempts, int MaxAttempts, string? RunId, string? ResultStatus,
     DateTimeOffset CreatedAt, DateTimeOffset? ClaimedAt, DateTimeOffset? FinishedAt, DateTimeOffset UpdatedAt)
 {
-    /// <summary>With <paramref name="hideStaff"/>, without who asked for it and the files it read.</summary>
-    public static WorkItemDto From(WorkItem w, bool hideStaff) =>
-        hideStaff ? From(w) with { RequestedBy = "", Archives = [], SetNames = [] } : From(w);
-
     public static WorkItemDto From(WorkItem w) => new(
         w.WorkId, w.WorkflowId, w.Revision, w.Archives, w.Sets.Select(s => s.Split('=', 2)[0]).ToList(), w.TargetAgentId,
         w.RequestedBy, w.RequestId, w.Status, w.OfferedTo, w.ClaimedBy, w.LeaseExpiresAt, w.CancelRequested, w.Attempts,
@@ -906,6 +902,12 @@ internal sealed record PortalActionDto(long Id, DateTimeOffset Time, string User
         a.Id, a.Time, a.UserId, a.UserName, a.Action, a.TargetType, a.TargetId, a.Data is null ? null : JsonNode.Parse(a.Data) as JsonObject);
 }
 
+/// <summary>
+/// Whether the record of what users changed is as it was written. Keep the number and the seal of the newest entry elsewhere:
+/// they show when the newest entries go missing.
+/// </summary>
+internal sealed record ActivityCheckDto(bool Ok, long Entries, long Last, string Seal, long? ProblemAt, string? Problem);
+
 internal sealed record ActivityQuery : PageQuery
 {
     public string? TargetType { get; init; }
@@ -1107,6 +1109,17 @@ internal sealed record AssistantPromptDto(
 
 /// <summary>A vertical's instructions (at most 2,000 characters) and starter questions (null: the shipped ones).</summary>
 internal sealed record SaveAssistantPromptRequest(string? Instructions, IReadOnlyList<string?>? Starters);
+
+/// <summary>
+/// The tokens the assistant may use in a UTC month, all users together, and those used so far. ReservedTokens is the part
+/// of the used ones that is set aside for answers being written, or for answers whose use never arrived.
+/// </summary>
+internal sealed record AssistantBudgetDto(long MonthlyTokens, long UsedTokens, long ReservedTokens, string UpdatedBy, DateTimeOffset? UpdatedAt)
+{
+    public static AssistantBudgetDto From(Fbmcp.Api.Core.Assistant.AssistantBudget b) => new(b.MonthlyTokens, b.UsedTokens, b.ReservedTokens, b.UpdatedBy, b.UpdatedAt);
+}
+
+internal sealed record SaveAssistantBudgetRequest(long? MonthlyTokens);
 
 /// <summary>A report in the list, without its blocks. Mine is false for another user's report shared with everyone, which is read-only.</summary>
 internal sealed record ReportDocumentSummaryDto(

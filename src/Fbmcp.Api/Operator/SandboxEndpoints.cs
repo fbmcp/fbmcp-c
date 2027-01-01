@@ -27,7 +27,7 @@ internal static class SandboxEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder sb = api.MapGroup("/sandbox").WithTags("Sandbox");
-        sb.MapGet("/status", Status).WithName("getSandboxStatus").RequireAuthorization(Policies.Operator);
+        sb.MapGet("/status", Status).WithName("getSandboxStatus");
         sb.MapPost("/run", Run).WithName("runSandbox")
             .DisableAntiforgery()
             .Accepts<SandboxRunForm>("multipart/form-data")
@@ -35,8 +35,7 @@ internal static class SandboxEndpoints
             .WithMetadata(new RequestFormLimitsAttribute { MultipartBodyLengthLimit = MaxRequestBytes })
             .Produces(StatusCodes.Status413PayloadTooLarge)
             .Produces(StatusCodes.Status429TooManyRequests)
-            .Produces(StatusCodes.Status503ServiceUnavailable)
-            .RequireAuthorization(Policies.Operator);
+            .Produces(StatusCodes.Status503ServiceUnavailable);
     }
 
     private static async Task<Ok<SandboxStatusDto>> Status(SandboxService sandbox, FbmcpDbContext db, CancellationToken ct)

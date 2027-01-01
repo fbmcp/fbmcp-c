@@ -25,7 +25,7 @@ public class DatasetTests(ApiFactory api) : IClassFixture<ApiFactory>
             ["fields"] = new JsonObject { ["student_id"] = "id", ["school"] = "dimension", ["name"] = "personal", ["email"] = "personal" },
             ["source"] = new JsonObject { ["label"] = "School" },
         };
-        using HttpClient portal = api.PortalClient("operator");
+        using HttpClient portal = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         using HttpResponseMessage r = await portal.SendAsync(req);
@@ -97,6 +97,9 @@ public class DatasetTests(ApiFactory api) : IClassFixture<ApiFactory>
 
         JsonObject one = (await viewer.GetFromJsonAsync<JsonObject>($"/api/v1/rows/{row["id"]!.GetValue<long>()}"))!;
         Assert.Equal("•••", one["attrs"]!["name"].S());
+        using HttpClient op = api.PortalClient("operator");
+        Assert.Equal("•••", (await op.GetFromJsonAsync<JsonObject>($"/api/v1/rows/{row["id"]!.GetValue<long>()}"))!["attrs"]!["name"].S());
+        Assert.Equal("•••", (await op.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}"))!["items"]![0]!["attrs"]!["name"].S());
 
         using HttpClient admin = api.PortalClient("admin");
         JsonObject plain = (await admin.GetFromJsonAsync<JsonObject>($"/api/v1/rows?runId={runId}"))!["items"]![0]!.AsObject();

@@ -14,7 +14,7 @@ internal static class SavedFilterEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        RouteGroupBuilder g = api.MapGroup("/saved-filters").WithTags("Saved filters").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder g = api.MapGroup("/saved-filters").WithTags("Saved filters");
         g.MapGet("", Get).WithName("getSavedFilters");
         g.MapPut("", Save).WithName("storeSavedFilters").Produces(StatusCodes.Status412PreconditionFailed);
     }

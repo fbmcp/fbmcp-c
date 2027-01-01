@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: MIT
 
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -72,10 +71,6 @@ public sealed class MlClient(HttpClient http, IOptions<MlOptions> options)
         try
         {
             using var req = new HttpRequestMessage(method, BuildUri(o.BaseUrl, relativePath));
-            if (!string.IsNullOrWhiteSpace(o.Secret))
-            {
-                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", o.Secret);
-            }
             if (payload is not null)
             {
                 req.Content = JsonContent.Create(payload);

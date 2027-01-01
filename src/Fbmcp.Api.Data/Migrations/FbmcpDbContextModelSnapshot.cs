@@ -427,6 +427,32 @@ namespace Fbmcp.Api.Data.Migrations
                     b.ToTable("alert_transitions");
                 });
 
+            modelBuilder.Entity("Fbmcp.Api.Data.AssistantBudgetRow", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<long>("MonthlyTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("monthly_tokens");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("UpdatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("updated_by");
+
+                    b.HasKey("Id")
+                        .HasName("pk_assistant_budget");
+
+                    b.ToTable("assistant_budget", (string)null);
+                });
+
             modelBuilder.Entity("Fbmcp.Api.Data.AssistantFeedback", b =>
                 {
                     b.Property<Guid>("Id")
@@ -528,6 +554,87 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasName("pk_assistant_prompts");
 
                     b.ToTable("assistant_prompts", (string)null);
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.AssistantReservation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<string>("Model")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("model");
+
+                    b.Property<long>("Tokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("tokens");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("user_name");
+
+                    b.HasKey("Id")
+                        .HasName("pk_assistant_reservations");
+
+                    b.HasIndex("Day", "UserId")
+                        .HasDatabaseName("ix_assistant_reservations_day_user_id");
+
+                    b.ToTable("assistant_reservations", (string)null);
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.AssistantUsage", b =>
+                {
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("date")
+                        .HasColumnName("day");
+
+                    b.Property<string>("UserId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Model")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("model");
+
+                    b.Property<long>("InputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("input_tokens");
+
+                    b.Property<long>("OutputTokens")
+                        .HasColumnType("bigint")
+                        .HasColumnName("output_tokens");
+
+                    b.Property<int>("Questions")
+                        .HasColumnType("integer")
+                        .HasColumnName("questions");
+
+                    b.Property<string>("UserName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("user_name");
+
+                    b.HasKey("Day", "UserId", "Model")
+                        .HasName("pk_assistant_usage");
+
+                    b.ToTable("assistant_usage", (string)null);
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.AuditChain", b =>
@@ -804,6 +911,13 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("OwnerId")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("owner_id");
+
                     b.Property<string>("UserName")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
@@ -1013,55 +1127,6 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_home_pairs_market");
 
                     b.ToTable("home_pairs", (string)null);
-                });
-
-            modelBuilder.Entity("Fbmcp.Api.Data.HygieneSettingsRow", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasColumnName("id");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<string>("CustomRules")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("custom_rules");
-
-                    b.Property<string>("Detectors")
-                        .IsRequired()
-                        .HasColumnType("jsonb")
-                        .HasColumnName("detectors");
-
-                    b.Property<bool>("Enabled")
-                        .HasColumnType("boolean")
-                        .HasColumnName("enabled");
-
-                    b.Property<string>("Mode")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("character varying(16)")
-                        .HasColumnName("mode");
-
-                    b.Property<DateTimeOffset>("UpdatedAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("updated_at");
-
-                    b.Property<string>("UpdatedBy")
-                        .IsRequired()
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("updated_by");
-
-                    b.Property<int>("Version")
-                        .HasColumnType("integer")
-                        .HasColumnName("version");
-
-                    b.HasKey("Id")
-                        .HasName("pk_hygiene_settings");
-
-                    b.ToTable("hygiene_settings");
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.IngestRequest", b =>
@@ -1323,6 +1388,30 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("data");
 
+                    b.Property<string>("DataHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("data_hash");
+
+                    b.Property<string>("DataSalt")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("data_salt");
+
+                    b.Property<string>("Previous")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("previous");
+
+                    b.Property<string>("Seal")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("seal");
+
+                    b.Property<long?>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
                     b.Property<string>("TargetId")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -1351,8 +1440,22 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("user_name");
 
+                    b.Property<string>("WhoHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("who_hash");
+
+                    b.Property<string>("WhoSalt")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("who_salt");
+
                     b.HasKey("Id")
                         .HasName("pk_portal_actions");
+
+                    b.HasIndex("Seq")
+                        .IsUnique()
+                        .HasDatabaseName("ix_portal_actions_seq");
 
                     b.HasIndex("Time")
                         .HasDatabaseName("ix_portal_actions_time");
@@ -1361,6 +1464,49 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_portal_actions_target_type_target_id");
 
                     b.ToTable("portal_actions");
+                });
+
+            modelBuilder.Entity("Fbmcp.Api.Data.PortalActionChain", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("integer")
+                        .HasColumnName("id");
+
+                    b.Property<string>("DeletedSeal")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("deleted_seal");
+
+                    b.Property<long>("DeletedThrough")
+                        .HasColumnType("bigint")
+                        .HasColumnName("deleted_through");
+
+                    b.Property<string>("Seal")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("seal");
+
+                    b.Property<long>("Seq")
+                        .HasColumnType("bigint")
+                        .HasColumnName("seq");
+
+                    b.HasKey("Id")
+                        .HasName("pk_portal_action_chain");
+
+                    b.ToTable("portal_action_chain", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_portal_action_chain_one", "id = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            DeletedThrough = 0L,
+                            Seal = "0000000000000000000000000000000000000000000000000000000000000000",
+                            Seq = 0L
+                        });
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.ReportDocument", b =>
@@ -1491,7 +1637,10 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasDatabaseName("ix_report_documents_preset_workspace_cadence_from")
                         .HasFilter("cadence IS NOT NULL");
 
-                    b.ToTable("report_documents", (string)null);
+                    b.ToTable("report_documents", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_report_documents_automatic", "cadence IS NULL OR owner_id = 'system'");
+                        });
                 });
 
             modelBuilder.Entity("Fbmcp.Api.Data.ReportSchedule", b =>
@@ -2702,10 +2851,6 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasColumnType("character varying(64)")
                         .HasColumnName("workflow_id");
 
-                    b.Property<int>("HotRowsDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("hot_rows_days");
-
                     b.Property<int>("RunResultsDays")
                         .HasColumnType("integer")
                         .HasColumnName("run_results_days");
@@ -2719,10 +2864,6 @@ namespace Fbmcp.Api.Data.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("updated_by");
-
-                    b.Property<int>("WarmSummariesDays")
-                        .HasColumnType("integer")
-                        .HasColumnName("warm_summaries_days");
 
                     b.HasKey("WorkflowId")
                         .HasName("pk_workflow_retention_policies");

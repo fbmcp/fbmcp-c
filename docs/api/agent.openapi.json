@@ -212,6 +212,13 @@
               ],
               "format": "int32"
             }
+          },
+          {
+            "name": "configs",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -775,7 +782,9 @@
       },
       "AgentWorkflowList": {
         "required": [
-          "workflows"
+          "workflows",
+          "revisions",
+          "state"
         ],
         "type": "object",
         "properties": {
@@ -784,6 +793,20 @@
             "items": {
               "type": "string"
             }
+          },
+          "revisions": {
+            "type": "object",
+            "additionalProperties": {
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": [
+                "integer",
+                "string"
+              ],
+              "format": "int64"
+            }
+          },
+          "state": {
+            "type": "string"
           }
         }
       },

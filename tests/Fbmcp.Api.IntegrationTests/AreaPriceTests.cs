@@ -47,7 +47,7 @@ public class AreaPriceTests(ApiFactory api) : IClassFixture<ApiFactory>
             },
             ["dashboard"] = new JsonObject { ["preset"] = "real-estate", ["role"] = role, ["currency"] = "AED", ["slots"] = new JsonObject { ["homes"] = slot } },
         };
-        using HttpClient portal = api.PortalClient("operator");
+        using HttpClient portal = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         using HttpResponseMessage saved = await portal.SendAsync(req);

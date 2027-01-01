@@ -10,14 +10,14 @@ Implemented in `src/Fbmcp.Api.Core/Search/` (`SegmentQuery`, `RowSearchService`,
 - **Fast rollups**: `RowHistogramService` and `RowSeriesService` read `row_rollup_1m` and `row_rollup_num_1m` when filters allow, avoiding segment decompression.
 - **Drain pattern clustering**: `LogPatternService` samples up to `2,000` matching rows (and an optional preceding baseline window of equal span) and clusters raw log lines into Drain templates (`DrainClusterer`).
 
-| Method | Path | Policy | Description |
+| Method | Path | Permission | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/rows` | `Viewer` | Searches filtered detail rows across segments with pagination. |
-| `GET` | `/api/v1/rows/{id}` | `Viewer` | Fetches a single detail row by synthetic row ID (`(seg_id << 10) + pos`). |
-| `GET` | `/api/v1/rows/histogram` | `Viewer` | Returns bucketed row counts over time. |
-| `GET` | `/api/v1/rows/series` | `Viewer` | Returns numeric attribute time series (`count`, `min`, `max`, `sum`, `first`, `last`). |
-| `GET` | `/api/v1/rows/attrs` | `Viewer` | Lists discovered attribute keys and sample values for matching segments. |
-| `GET` | `/api/v1/rows/patterns` | `Viewer` | Groups sampled log lines into Drain templates with optional baseline comparison. |
+| `GET` | `/api/v1/rows` | `data.read` | Searches filtered detail rows across segments with pagination. |
+| `GET` | `/api/v1/rows/{id}` | `data.read` | Fetches a single detail row by synthetic row ID (`(seg_id << 10) + pos`). |
+| `GET` | `/api/v1/rows/histogram` | `data.read` | Returns bucketed row counts over time. |
+| `GET` | `/api/v1/rows/series` | `data.read` | Returns numeric attribute time series (`count`, `min`, `max`, `sum`, `first`, `last`). |
+| `GET` | `/api/v1/rows/attrs` | `data.read` | Lists discovered attribute keys and sample values for matching segments. |
+| `GET` | `/api/v1/rows/patterns` | `data.read` | Groups sampled log lines into Drain templates with optional baseline comparison. |
 
 ## Analytical Query Engine (`POST /api/v1/query`)
 
@@ -29,15 +29,15 @@ Implemented in `src/Fbmcp.Api.Core/Query/` (`AnalyticalQuery`, `QueryValidator`,
 
 ## Summaries, Categories, Measures, and Overview
 
-| Method | Path | Policy | Service | Description |
+| Method | Path | Permission | Service | Description |
 | --- | --- | --- | --- | --- |
-| `GET` | `/api/v1/overview` | `Viewer` | `OverviewQueries` | Computes workspace/workflow volume, 24h vs baseline ratios, and attention signals using `DetectionSettingsService`. |
-| `GET` | `/api/v1/summaries` | `Viewer` | `SummaryQueries` | Lists per-run grouped summary rows from `run_summaries`. |
-| `GET` | `/api/v1/summaries/totals` | `Viewer` | `SummaryQueries` | Aggregates total matched counts and time bounds across runs. |
-| `GET` | `/api/v1/categories` | `Viewer` | `CategoryQueries` | Lists per-day category counts from `run_categories`. |
-| `GET` | `/api/v1/categories/totals` | `Viewer` | `CategoryQueries` | Aggregates category value totals over a date range. |
-| `GET` | `/api/v1/measures` | `Viewer` | `MeasureQueries` | Aggregates numeric measures per dimension value from `run_measures`. |
-| `GET` | `/api/v1/measures/distribution` | `Viewer` | `MeasureQueries` | Computes percentile/bucket distributions from stored measure sketches (`MeasureSketch`). |
-| `GET` | `/api/v1/measures/changes` | `Viewer` | `MeasureChanges` | Compares measure values across time periods to surface increases and drops. |
-| `GET` | `/api/v1/measures/asof` | `Viewer` | `AsOfTotals` | Computes historical as-of measure totals for dedupe workflows using `row_history`. |
-| `POST` | `/api/v1/measures/join` | `Viewer` | `SubjectJoin` | Joins measures across multiple workflows sharing a dataset subject field (`run_subject_dims`). |
+| `GET` | `/api/v1/overview` | `data.read` | `OverviewQueries` | Computes workspace/workflow volume, 24h vs baseline ratios, and attention signals using `DetectionSettingsService`. |
+| `GET` | `/api/v1/summaries` | `data.read` | `SummaryQueries` | Lists per-run grouped summary rows from `run_summaries`. |
+| `GET` | `/api/v1/summaries/totals` | `data.read` | `SummaryQueries` | Aggregates total matched counts and time bounds across runs. |
+| `GET` | `/api/v1/categories` | `data.read` | `CategoryQueries` | Lists per-day category counts from `run_categories`. |
+| `GET` | `/api/v1/categories/totals` | `data.read` | `CategoryQueries` | Aggregates category value totals over a date range. |
+| `GET` | `/api/v1/measures` | `data.read` | `MeasureQueries` | Aggregates numeric measures per dimension value from `run_measures`. |
+| `GET` | `/api/v1/measures/distribution` | `data.read` | `MeasureQueries` | Computes percentile/bucket distributions from stored measure sketches (`MeasureSketch`). |
+| `GET` | `/api/v1/measures/changes` | `data.read` | `MeasureChanges` | Compares measure values across time periods to surface increases and drops. |
+| `GET` | `/api/v1/measures/asof` | `data.read` | `AsOfTotals` | Computes historical as-of measure totals for dedupe workflows using `row_history`. |
+| `POST` | `/api/v1/measures/join` | `data.read` | `SubjectJoin` | Joins measures across multiple workflows sharing a dataset subject field (`run_subject_dims`). |

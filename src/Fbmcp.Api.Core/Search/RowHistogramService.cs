@@ -153,6 +153,7 @@ internal sealed class RowHistogramService(SegmentQuery segments)
         if (cf.SourceKeys is not null) where.Append(" AND r.source_key = ANY(").Append(P(cf.SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');
         string bucket = $"(r.minute * {SegmentFormat.NsPerMinute} - {P(startNs, NpgsqlDbType.Bigint)}) / {P(widthNs, NpgsqlDbType.Bigint)}";
 #pragma warning disable CA2100 // Built from constants and numbered parameters only.
+        // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli -- constants and numbered parameters only
         cmd.CommandText = $"""
             SELECT {bucket} AS b, {key} AS k, sum(r.n)::bigint
             FROM row_rollup_1m r {(split is HistogramSplit.Terminal or HistogramSplit.Archive or HistogramSplit.File ? "JOIN sources src ON src.source_key = r.source_key" : "")}

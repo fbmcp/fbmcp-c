@@ -2,17 +2,9 @@
 
 `Access:SeparateUsers` (`AccessOptions`, default `false`) is for an installation whose users are strangers to each other. With the default, users work together: they share dashboards and reports and see the installation's activity.
 
-## Whose data each call answers with
+## Which calls customers have
 
-`src/Fbmcp.Api/Hosting/RouteAudiences.cs` lists every `/api/v1` call by its operation id under one of three audiences:
-
-| Audience | Meaning | With separate users |
-| :--- | :--- | :--- |
-| `Shared` | The installation's data, the same for every signed-in user. | Unchanged. |
-| `Own` | The caller's own data. | Unchanged; the services below limit it to the owner. |
-| `Staff` | Other users, or how the installation works. | Also needs the `operator` role. Calls that need `admin` still do. |
-
-`RouteAudiences.KeepStaffCalls` adds the `operator` policy to the staff calls at startup. A call that is not listed counts as a staff call. `SeparateUsersTests.Every_call_is_listed_with_its_audience` fails until a new call is listed.
+A viewer of such an installation is a customer. `Permissions.Of` in `fbmcp-a` leaves `operations.read` and `users.search` out of a customer's permissions, so the calls about how the installation runs, its agents, work items and runs among them, answer `403`. The calls with `data.read` (the same data for every signed-in user) and `own.manage` (the caller's own data) stay. `src/Fbmcp.Api/Hosting/RoutePermissions.cs` names the permission of every call ([auth-and-rbac.md](./auth-and-rbac.md)).
 
 ## Dashboards and reports
 
@@ -21,17 +13,16 @@
 - Dashboards and reports that were shared before the setting was switched on are read as private.
 - A report document is found by its owner. Automatic reports with visibility `everyone` stay readable by all users.
 
+The database enforces the same: with this setting the row rules give a user only their own dashboards, and only their own reports and the automatic ones ([database-accounts.md](./database-accounts.md)). The setup step needs the same value of the setting as the program.
+
 ## What customers do not see
 
-`RouteAudiences.HidesStaff` is true for a user without the `operator` or `admin` role. For them:
+`RoutePermissions.HidesStaff` is true for a user without `operations.read`. For them:
 
 | Answer | Left out |
 | :--- | :--- |
-| Work items, and `/stream/work` | `requestedBy`, `archives`, `setNames` |
 | `GET /workflows/{id}` | `updatedBy`, `agentId`, `warnings`, and every part of the config except `description`, `categories`, `summary` and `dataset` |
 | `GET /workflows` | `source` |
-| `GET /runs/{runId}` | `result` |
-| Agents | `host`, `fbmcpVersion`, the native versions and `licenses` |
 | `GET /licenses` | The agents' rows |
 | Assistant prompts and report schedules | `updatedBy` |
 

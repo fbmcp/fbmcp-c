@@ -163,6 +163,7 @@ internal sealed partial class RowSeriesService(SegmentQuery segments)
         if (cf.SourceKeys is not null) where.Append(" AND r.source_key = ANY(").Append(P(cf.SourceKeys, NpgsqlDbType.Array | NpgsqlDbType.Integer)).Append(')');
         string bucket = $"(r.minute * {SegmentFormat.NsPerMinute} - {P(startNs, NpgsqlDbType.Bigint)}) / {P(widthNs, NpgsqlDbType.Bigint)}";
 #pragma warning disable CA2100 // Built from constants and numbered parameters only.
+        // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli -- constants and numbered parameters only
         cmd.CommandText = $"""
             SELECT {bucket} AS b, sum(r.n)::bigint, min(r.vmin), max(r.vmax), sum(r.vsum),
                    (array_agg(r.first_ts ORDER BY r.first_ts, r.first_id))[1], (array_agg(r.first_id ORDER BY r.first_ts, r.first_id))[1],

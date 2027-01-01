@@ -1,6 +1,7 @@
 // Copyright (c) 2026 Ioannis Brant-Ioannidis
 // SPDX-License-Identifier: MIT
 
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Fbmcp.Auth;
 using Microsoft.Extensions.Caching.Memory;
@@ -13,13 +14,12 @@ namespace Fbmcp.Api.IntegrationTests;
 /// fbmcp-a, in memory. It reads the signed test tokens the way fbmcp-a reads Keycloak's, and knows the names of
 /// the users the dashboard tests share with.
 /// </summary>
-internal sealed class TestAuthApiClient() : AuthApiClient(
+internal sealed class TestAuthApiClient(TimeProvider time) : AuthApiClient(
     new HttpClient { BaseAddress = new Uri("http://fbmcp-a.test") },
     new MemoryCache(new MemoryCacheOptions()),
     Options.Create(new AuthOptions
     {
         ServiceUrl = new Uri("http://fbmcp-a.test"),
-        ServiceSecret = Secret,
         Audience = "fbmcp-c",
     }))
 {
@@ -37,8 +37,12 @@ internal sealed class TestAuthApiClient() : AuthApiClient(
         ["user-otto"] = "otto",
     };
 
+    /// <summary>Every token fbmcp-a was asked about.</summary>
+    public ConcurrentQueue<string> Asked { get; } = new();
+
     public override Task<AuthUser?> IntrospectAsync(string token, CancellationToken ct)
     {
+        Asked.Enqueue(token);
         if (string.IsNullOrEmpty(token))
         {
             return Task.FromResult<AuthUser?>(null);
@@ -65,7 +69,7 @@ internal sealed class TestAuthApiClient() : AuthApiClient(
                 roles.AddRange(list.EnumerateArray().Where(r => r.ValueKind == JsonValueKind.String).Select(r => r.GetString()!));
             }
         }
-        return Task.FromResult<AuthUser?>(new AuthUser(sub, name, roles));
+        return Task.FromResult<AuthUser?>(new AuthUser(sub, name, roles) { SignedInAt = time.GetUtcNow() });
     }
 
     public override Task<IReadOnlyList<AuthUserName>> UserNamesAsync(IReadOnlyCollection<string> userIds, CancellationToken ct) =>

@@ -25,9 +25,9 @@ public class AssistantAndReportDocumentTests(ApiFactory api) : IClassFixture<Api
     }
 
     [Fact]
-    public async Task Operators_save_a_verticals_prompt_viewers_read_it_and_a_stale_save_is_refused()
+    public async Task Admins_save_a_verticals_prompt_viewers_read_it_and_a_stale_save_is_refused()
     {
-        using HttpClient op = User("olga", "operator");
+        using HttpClient admin = User("olga", "admin");
         using HttpClient viewer = User("vera", "viewer");
 
         JsonArray all = (await viewer.GetFromJsonAsync<JsonArray>("/api/v1/assistant/prompts"))!;
@@ -39,11 +39,13 @@ public class AssistantAndReportDocumentTests(ApiFactory api) : IClassFixture<Api
         Assert.Equal(0, hotels["version"]!.GetValue<int>());
 
         var body = new { instructions = "Say RevPAR, not revenue per room.\r\nOur year starts in April.", starters = new[] { "  How was occupancy last week? ", "how was occupancy last week?" } };
-        using (HttpResponseMessage denied = await viewer.SendAsync(Put("/api/v1/assistant/prompts/hotels", body, etag)))
+        using HttpClient op = User("oscar", "operator");
+        foreach (HttpClient other in new[] { viewer, op })
         {
+            using HttpResponseMessage denied = await other.SendAsync(Put("/api/v1/assistant/prompts/hotels", body, etag));
             Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
         }
-        using (HttpResponseMessage saved = await op.SendAsync(Put("/api/v1/assistant/prompts/hotels", body, etag)))
+        using (HttpResponseMessage saved = await admin.SendAsync(Put("/api/v1/assistant/prompts/hotels", body, etag)))
         {
             Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
             JsonObject s = (await saved.Content.ReadFromJsonAsync<JsonObject>())!;
@@ -51,11 +53,11 @@ public class AssistantAndReportDocumentTests(ApiFactory api) : IClassFixture<Api
             Assert.Equal(["How was occupancy last week?"], s["starters"]!.AsArray().Select(q => q!.GetValue<string>()));
             Assert.Equal("olga", s["updatedBy"]!.GetValue<string>());
         }
-        using (HttpResponseMessage stale = await op.SendAsync(Put("/api/v1/assistant/prompts/hotels", body, etag)))
+        using (HttpResponseMessage stale = await admin.SendAsync(Put("/api/v1/assistant/prompts/hotels", body, etag)))
         {
             Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
         }
-        using (HttpResponseMessage tooLong = await op.SendAsync(Put("/api/v1/assistant/prompts/hotels", new { instructions = new string('x', 2001) }, null)))
+        using (HttpResponseMessage tooLong = await admin.SendAsync(Put("/api/v1/assistant/prompts/hotels", new { instructions = new string('x', 2001) }, null)))
         {
             Assert.Equal(HttpStatusCode.BadRequest, tooLong.StatusCode);
         }

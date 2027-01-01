@@ -3,6 +3,7 @@
 
 using System.Collections.Concurrent;
 using Fbmcp.Api.Data;
+using Fbmcp.Auth.Database;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -41,7 +42,7 @@ internal sealed partial class AutoReportRunner(IServiceScopeFactory scopes, Time
     /// <param name="makeDue">False: only finish what was made by hand.</param>
     public async Task<int?> RunAsync(bool makeDue, CancellationToken ct)
     {
-        await using AsyncServiceScope outer = scopes.CreateAsyncScope();
+        await using AsyncServiceScope outer = scopes.CreateWorkerScope();
         if (!LicensedScope.TryOpen(outer.ServiceProvider))
         {
             LogUnlicensed(log);
@@ -73,7 +74,7 @@ internal sealed partial class AutoReportRunner(IServiceScopeFactory scopes, Time
         foreach (ReportWorkspace w in await With(s => s.WorkspacesAsync(ct)))
         {
             DateTimeOffset? newest;
-            await using (AsyncServiceScope scope = scopes.CreateAsyncScope())
+            await using (AsyncServiceScope scope = scopes.CreateWorkerScope())
             {
                 newest = await scope.ServiceProvider.GetRequiredService<ReportBuilder>().NewestAsync(w.Ids, time.GetUtcNow(), ct);
             }
@@ -118,7 +119,7 @@ internal sealed partial class AutoReportRunner(IServiceScopeFactory scopes, Time
     /// <summary>Each step gets its own scope, so a failed save leaves nothing behind for the next.</summary>
     private async Task<T> With<T>(Func<AutoReportService, Task<T>> work)
     {
-        await using AsyncServiceScope scope = scopes.CreateAsyncScope();
+        await using AsyncServiceScope scope = scopes.CreateWorkerScope();
         if (!LicensedScope.TryOpen(scope.ServiceProvider)) throw new InvalidOperationException("The fbmcp-c or daph license is not usable.");
         return await work(scope.ServiceProvider.GetRequiredService<AutoReportService>());
     }

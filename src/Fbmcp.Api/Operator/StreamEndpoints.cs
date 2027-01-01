@@ -35,7 +35,7 @@ internal static class StreamEndpoints
 
     public static void Map(RouteGroupBuilder api, bool monitoring)
     {
-        RouteGroupBuilder g = api.MapGroup("/stream").WithTags("Live updates").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder g = api.MapGroup("/stream").WithTags("Live updates");
         g.MapGet("/runs/{runId}", RunStream).WithName("streamRunEvents");
         g.MapGet("/work", WorkStream).WithName("streamWork");
         if (monitoring)
@@ -77,15 +77,15 @@ internal static class StreamEndpoints
 
     /// <summary>Work items as they change, after Last-Event-ID (an updated_at time, ISO 8601).</summary>
     private static ServerSentEventsResult<WorkItemDto> WorkStream(
-        HttpContext http, FbmcpDbContext db, IOptions<AccessOptions> access, TimeProvider time, CancellationToken ct)
+        HttpContext http, FbmcpDbContext db, TimeProvider time, CancellationToken ct)
     {
         DateTimeOffset since = DateTimeOffset.TryParse(http.Request.Headers["Last-Event-ID"], CultureInfo.InvariantCulture,
             DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out DateTimeOffset t) ? t : time.GetUtcNow();
-        return TypedResults.ServerSentEvents(WorkChanges(since, access.Value.HidesStaff(http.User), db, time, ct));
+        return TypedResults.ServerSentEvents(WorkChanges(since, db, time, ct));
     }
 
     private static async IAsyncEnumerable<SseItem<WorkItemDto>> WorkChanges(
-        DateTimeOffset since, bool hideStaff, FbmcpDbContext db, TimeProvider time, [EnumeratorCancellation] CancellationToken ct)
+        DateTimeOffset since, FbmcpDbContext db, TimeProvider time, [EnumeratorCancellation] CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -102,7 +102,7 @@ internal static class StreamEndpoints
             {
                 WorkItem w = changed[i];
                 since = Sent(since, w.UpdatedAt, i + 1 < changed.Count ? changed[i + 1].UpdatedAt : null);
-                yield return new SseItem<WorkItemDto>(WorkItemDto.From(w, hideStaff), "work") { EventId = since.ToString("O", CultureInfo.InvariantCulture) };
+                yield return new SseItem<WorkItemDto>(WorkItemDto.From(w), "work") { EventId = since.ToString("O", CultureInfo.InvariantCulture) };
             }
             if (changed.Count == 0)
             {

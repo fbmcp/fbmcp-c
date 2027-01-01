@@ -29,6 +29,7 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<AuditEntryCopy> AuditEntries => Set<AuditEntryCopy>();
     public DbSet<AuditChain> AuditChains => Set<AuditChain>();
     public DbSet<PortalAction> PortalActions => Set<PortalAction>();
+    public DbSet<PortalActionChain> PortalActionChain => Set<PortalActionChain>();
     public DbSet<UsageEvent> UsageEvents => Set<UsageEvent>();
     public DbSet<StoredLicense> Licenses => Set<StoredLicense>();
     public DbSet<LicenseClock> LicenseClock => Set<LicenseClock>();
@@ -40,6 +41,9 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<SourceCursor> SourceCursors => Set<SourceCursor>();
     public DbSet<AssistantPrompt> AssistantPrompts => Set<AssistantPrompt>();
     public DbSet<AssistantFeedback> AssistantFeedback => Set<AssistantFeedback>();
+    public DbSet<AssistantUsage> AssistantUsage => Set<AssistantUsage>();
+    public DbSet<AssistantReservation> AssistantReservations => Set<AssistantReservation>();
+    public DbSet<AssistantBudgetRow> AssistantBudget => Set<AssistantBudgetRow>();
     public DbSet<ReportDocument> ReportDocuments => Set<ReportDocument>();
     public DbSet<ReportSchedule> ReportSchedules => Set<ReportSchedule>();
     public DbSet<HomeListing> HomeListings => Set<HomeListing>();
@@ -52,7 +56,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
     public DbSet<NotificationRoute> NotificationRoutes => Set<NotificationRoute>();
     public DbSet<NotificationDelivery> NotificationDeliveries => Set<NotificationDelivery>();
     public DbSet<ChangeEvent> ChangeEvents => Set<ChangeEvent>();
-    public DbSet<HygieneSettingsRow> HygieneSettings => Set<HygieneSettingsRow>();
     public DbSet<WorkflowRetentionPolicy> WorkflowRetentionPolicies => Set<WorkflowRetentionPolicy>();
     public DbSet<TraceSpan> TraceSpans => Set<TraceSpan>();
     public DbSet<TopologyEdge> TopologyEdges => Set<TopologyEdge>();
@@ -299,6 +302,23 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Data).HasColumnType("jsonb");
             e.HasIndex(x => new { x.TargetType, x.TargetId });
             e.HasIndex(x => x.Time);
+            e.Property(x => x.Previous).HasMaxLength(64);
+            e.Property(x => x.WhoSalt).HasMaxLength(32);
+            e.Property(x => x.WhoHash).HasMaxLength(64);
+            e.Property(x => x.DataSalt).HasMaxLength(32);
+            e.Property(x => x.DataHash).HasMaxLength(64);
+            e.Property(x => x.Seal).HasMaxLength(64);
+            e.HasIndex(x => x.Seq).IsUnique();
+        });
+
+        modelBuilder.Entity<PortalActionChain>(e =>
+        {
+            e.ToTable("portal_action_chain", t => t.HasCheckConstraint("ck_portal_action_chain_one", "id = 1"));
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.Seal).HasMaxLength(64);
+            e.Property(x => x.DeletedSeal).HasMaxLength(64);
+            e.HasData(new PortalActionChain());
         });
 
         modelBuilder.Entity<UsageEvent>(e =>
@@ -356,6 +376,8 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.UserId).HasMaxLength(64);
             e.Property(x => x.UserName).HasMaxLength(256);
             e.Property(x => x.Access).HasMaxLength(8);
+            // The dashboard's owner, for the row rules. The database fills it in.
+            e.Property<string>("OwnerId").HasMaxLength(64).IsRequired().ValueGeneratedOnAddOrUpdate();
             e.HasIndex(x => x.UserId);
             e.HasOne<Dashboard>().WithMany().HasForeignKey(x => x.DashboardId).OnDelete(DeleteBehavior.Cascade);
         });
@@ -400,6 +422,34 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Version).IsConcurrencyToken();
         });
 
+        modelBuilder.Entity<AssistantUsage>(e =>
+        {
+            e.ToTable("assistant_usage");
+            e.HasKey(x => new { x.Day, x.UserId, x.Model });
+            e.Property(x => x.UserId).HasMaxLength(128);
+            e.Property(x => x.Model).HasMaxLength(256);
+            e.Property(x => x.UserName).HasMaxLength(256);
+        });
+
+        modelBuilder.Entity<AssistantReservation>(e =>
+        {
+            e.ToTable("assistant_reservations");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.UserId).HasMaxLength(128);
+            e.Property(x => x.UserName).HasMaxLength(256);
+            e.Property(x => x.Model).HasMaxLength(256);
+            e.HasIndex(x => new { x.Day, x.UserId });
+        });
+
+        modelBuilder.Entity<AssistantBudgetRow>(e =>
+        {
+            e.ToTable("assistant_budget");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Id).ValueGeneratedNever();
+            e.Property(x => x.UpdatedBy).HasMaxLength(256);
+        });
+
         modelBuilder.Entity<AssistantPrompt>(e =>
         {
             e.ToTable("assistant_prompts");
@@ -428,7 +478,8 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
 
         modelBuilder.Entity<ReportDocument>(e =>
         {
-            e.ToTable("report_documents");
+            // The row rules show automatic reports to every user, so nobody else can make one.
+            e.ToTable("report_documents", t => t.HasCheckConstraint("ck_report_documents_automatic", "cadence IS NULL OR owner_id = 'system'"));
             e.HasKey(x => x.Id);
             e.Property(x => x.OwnerId).HasMaxLength(64);
             e.Property(x => x.OwnerName).HasMaxLength(256);
@@ -601,15 +652,6 @@ public sealed class FbmcpDbContext(DbContextOptions<FbmcpDbContext> options) : D
             e.Property(x => x.Entity).HasMaxLength(256);
             e.Property(x => x.Metadata).HasColumnType("jsonb");
             e.HasIndex(x => new { x.Workspace, x.Ts });
-        });
-
-        modelBuilder.Entity<HygieneSettingsRow>(e =>
-        {
-            e.HasKey(x => x.Id);
-            e.Property(x => x.Mode).HasMaxLength(16);
-            e.Property(x => x.Detectors).HasColumnType("jsonb");
-            e.Property(x => x.CustomRules).HasColumnType("jsonb");
-            e.Property(x => x.UpdatedBy).HasMaxLength(256);
         });
 
         modelBuilder.Entity<WorkflowRetentionPolicy>(e =>

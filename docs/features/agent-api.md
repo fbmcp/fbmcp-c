@@ -7,7 +7,7 @@ The Agent API implements the HTTP contract consumed by `fbmcp-w` agents (`src/Fb
 - All routes require the `agent` authorization policy (`AgentTokenHandler`, accepting `Authorization: Bearer <token>` or `X-Api-Key: <token>`).
 - Disabled agents authenticate but receive `403 Forbidden`.
 - All routes require a usable `fbmcp-c` license (`403 Forbidden` when unusable).
-- CORS is disabled on agent routes, and no rate limit is applied.
+- No rate limit is applied. The agent beside `fbmcp-c` uses its local port; an agent elsewhere comes through the proxy.
 - Agents can only act on their own `agentId` and on workflows they have registered (`AgentWorkflows.ServesAsync`); cross-agent or unregistered-workflow calls return `403`.
 
 ## Endpoints
@@ -15,10 +15,10 @@ The Agent API implements the HTTP contract consumed by `fbmcp-w` agents (`src/Fb
 | Method | Path | Operation | Description |
 | --- | --- | --- | --- |
 | `POST` | `/agents/{agentId}/register` | `registerAgent` | Registers an agent session (`sessionId`, `host`, `fbmcpVersion`, `native` library versions, `workflows`, `maxConcurrentRuns`, `licenses`). Returns `204` on success or `409` if another active session holds the same `agentId` within `Agents:ActivityWindowSeconds` (default `90s`). |
-| `GET` | `/agents/{agentId}/workflows` | `getAgentWorkflows` | Returns the ids of the workflows assigned to the agent (`workflows`). Answers `403` for another agent's id and for an unknown or disabled agent. |
+| `GET` | `/agents/{agentId}/workflows` | `getAgentWorkflows` | Returns the ids of the workflows assigned to the agent (`workflows`), the latest config revision of each (`revisions`, `0` when it has none), and a hash of both (`state`). Answers `403` for another agent's id and for an unknown or disabled agent. |
 | `GET` | `/workflows/{workflowId}/config` | `getWorkflowConfig` | Returns the latest workflow revision and `ETag` header for a workflow the agent serves. Agents only read configs; configs are authored via the operator API. |
 | `GET` | `/workflows/{workflowId}/config/{revision}` | `getWorkflowConfigRevision` | Returns a specific workflow config revision (`revision >= 1`). |
-| `GET` | `/agents/{agentId}/work?wait=30` | `pollWork` | Long-polls for pending work (`wait` in `0..60` seconds, default `30`). Updates agent last-seen activity. Returns `200` with a `WorkItemDocument` (`workId`, `workflowId`, `revision`, `archives`, `sets`, `requestedBy`, `requestId`) or `204` if none is available. |
+| `GET` | `/agents/{agentId}/work?wait=30&configs=<state>` | `pollWork` | Long-polls for pending work (`wait` in `0..60` seconds, default `30`). Updates agent last-seen activity. Returns `200` with a `WorkItemDocument` (`workId`, `workflowId`, `revision`, `archives`, `sets`, `requestedBy`, `requestId`) or `204` if none is available. Every answer carries the agent's current `state` in `X-Fbmcp-Configs`. When `configs` is sent and is not that state, the poll ends at once, so an agent learns of a changed config or assignment within `Work:PollCheckMilliseconds`. |
 | `POST` | `/work/{workId}/claim` | `claimWork` | Claims an offered or pending work item for `agentId`. Returns `200` with `LeaseDocument` (`leaseId`, `leaseSeconds`, `expiresAt`, `cancelRequested`), `409` on conflict, or `404` if unknown. |
 | `POST` | `/work/{workId}/lease` | `renewLease` | Renews an active lease using `agentId` and `leaseId`. Returns the updated `LeaseDocument` including `cancelRequested`. |
 | `POST` | `/runs/{runId}/events` | `postRunEvents` | Appends sequenced run events (`seq >= 1`, `type`, `time`, `data`) for a ULID `runId` and `workId`. Returns `204`, `404`, or `403`. |

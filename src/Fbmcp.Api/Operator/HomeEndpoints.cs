@@ -23,13 +23,13 @@ internal static class HomeEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder g = api.MapGroup("/homes").WithTags("Homes");
-        g.MapGet("", Status).WithName("getHomes").RequireAuthorization(Policies.Viewer);
-        g.MapGet("/totals", Totals).WithName("getHomeTotals").RequireAuthorization(Policies.Viewer);
-        g.MapGet("/places", Places).WithName("listHomePlaces").RequireAuthorization(Policies.Viewer);
-        g.MapGet("/areas", Areas).WithName("getHomeAreas").RequireAuthorization(Policies.Viewer);
-        g.MapPost("/compare", Compare).WithName("compareHome").RequireAuthorization(Policies.Viewer);
-        g.MapGet("/pairs", Pairs).WithName("listHomePairs").RequireAuthorization(Policies.Operator);
-        g.MapPut("/pairs/answer", Answer).WithName("answerHomePair").RequireAuthorization(Policies.Operator);
+        g.MapGet("", Status).WithName("getHomes");
+        g.MapGet("/totals", Totals).WithName("getHomeTotals");
+        g.MapGet("/places", Places).WithName("listHomePlaces");
+        g.MapGet("/areas", Areas).WithName("getHomeAreas");
+        g.MapPost("/compare", Compare).WithName("compareHome");
+        g.MapGet("/pairs", Pairs).WithName("listHomePairs");
+        g.MapPut("/pairs/answer", Answer).WithName("answerHomePair");
     }
 
     private static async Task<Ok<IReadOnlyList<HomeMarketDto>>> Status(HomeQueries homes, CancellationToken ct) =>

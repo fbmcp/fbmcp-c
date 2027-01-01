@@ -36,7 +36,8 @@ Defined in `src/Fbmcp.Api.Core/Segments/Segment.cs`:
 
 Implemented in `PortalIngestService` and mapped in `WorkflowAndWorkEndpoints.cs`:
 
-- `POST /api/v1/workflows/{workflowId}/ingest` (requires `Operator`): accepts multipart file/archive uploads (up to `PortalIngest:MaxUploadBytes`, default `512 MB`, and `PortalIngest:MaxFiles`, default `32`).
-- `GET /api/v1/ingest/upload-status` (requires `Viewer`): reports whether portal upload is enabled and configured.
+- `POST /api/v1/workflows/{workflowId}/ingest` (requires `operations.manage`): accepts multipart file/archive uploads (up to `PortalIngest:MaxUploadBytes`, default `512 MB`, and `PortalIngest:MaxFiles`, default `32`).
+- `GET /api/v1/ingest/upload-status` (requires `data.read`): reports whether portal upload is enabled and configured.
 - For each upload, `fbmcp-c` allocates an isolated per-run directory under `PortalIngest:TempDir` (or system temp), mints a temporary credential for the `portal-upload` system agent passed via `FBMCP_PORTAL_TOKEN`, spawns the bundled `fbmcp-w` binary (`PortalIngest:FbmcpWPath` or fallback `Sandbox:FbmcpWPath`) with a `PortalIngest:TimeoutSeconds` limit (default `600s`) and concurrency cap `PortalIngest:MaxConcurrent` (default `2`), and deletes the temp directory and credential on exit.
+- An upload needs usable licenses (`LicensedScope`). It registers the workflow for `portal-upload`, and points every reporter that sends to an `/ingest/` address at `Service:LocalPort` with the upload's token. No alert is raised when this agent is silent.
 - On startup, `PortalIngestService.Sweep()` removes any leftover run directories from a prior crash.

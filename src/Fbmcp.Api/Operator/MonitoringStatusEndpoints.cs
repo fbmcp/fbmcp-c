@@ -19,7 +19,7 @@ internal static class MonitoringStatusEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        RouteGroupBuilder g = api.MapGroup("/monitoring").WithTags("Monitoring").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder g = api.MapGroup("/monitoring").WithTags("Monitoring");
         g.MapGet("/status", ListStatus).WithName("listMonitoringStatus");
         g.MapGet("/{workspace}/status", GetStatus).WithName("getMonitoringStatus");
         g.MapGet("/metrics", PrometheusMetrics).WithName("getMonitoringMetrics");

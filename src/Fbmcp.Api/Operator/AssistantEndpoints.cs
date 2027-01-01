@@ -8,6 +8,7 @@ using Fbmcp.Api.Core.Assistant;
 using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Hosting;
+using Fbmcp.Auth.Database;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -22,13 +23,15 @@ internal static class AssistantEndpoints
 {
     public static void Map(RouteGroupBuilder api)
     {
-        RouteGroupBuilder g = api.MapGroup("/assistant").WithTags("Assistant").RequireAuthorization(Policies.Viewer);
+        RouteGroupBuilder g = api.MapGroup("/assistant").WithTags("Assistant");
         g.MapGet("/prompts", List).WithName("listAssistantPrompts");
         g.MapGet("/prompts/{preset}", Get).WithName("getAssistantPrompt");
-        g.MapPut("/prompts/{preset}", Save).WithName("storeAssistantPrompt").RequireAuthorization(Policies.Operator)
+        g.MapPut("/prompts/{preset}", Save).WithName("storeAssistantPrompt")
             .Produces(StatusCodes.Status412PreconditionFailed);
+        g.MapGet("/budget", Budget).WithName("getAssistantBudget").WorksAcrossUsers();
+        g.MapPut("/budget", SetBudget).WithName("storeAssistantBudget").WorksAcrossUsers();
         g.MapPost("/feedback", AddFeedback).WithName("addAssistantFeedback");
-        g.MapGet("/feedback", ListFeedback).WithName("listAssistantFeedback").RequireAuthorization(Policies.Admin);
+        g.MapGet("/feedback", ListFeedback).WithName("listAssistantFeedback").WorksAcrossUsers();
     }
 
     /// <summary>Every vertical's instructions and starter questions, in a fixed order. A vertical never saved has version 0.</summary>
@@ -50,7 +53,7 @@ internal static class AssistantEndpoints
 
     /// <summary>
     /// Replaces a vertical's instructions (at most 2,000 characters; empty: none) and starter questions (at most 6 of
-    /// 120 characters; null: the shipped ones). Operators and admins. With If-Match, only when unchanged (else 412).
+    /// 120 characters; null: the shipped ones). Admins only. With If-Match, only when unchanged (else 412).
     /// </summary>
     private static async Task<Results<Ok<AssistantPromptDto>, NotFound, ValidationProblem, StatusCodeHttpResult>> Save(
         string preset, [FromBody] SaveAssistantPromptRequest body, [FromHeader(Name = "If-Match")] string? ifMatch,
@@ -69,6 +72,24 @@ internal static class AssistantEndpoints
             new JsonObject { ["characters"] = instructions.Length, ["starters"] = starters?.Count }, ct);
         http.Response.Headers.ETag = doc.ETag;
         return TypedResults.Ok(AssistantPromptDto.From(doc));
+    }
+
+    /// <summary>The installation's tokens for this UTC month, and how many are used.</summary>
+    private static async Task<Ok<AssistantBudgetDto>> Budget(AssistantUsageService usage, CancellationToken ct) =>
+        TypedResults.Ok(AssistantBudgetDto.From(await usage.BudgetAsync(ct)));
+
+    /// <summary>Changes the monthly budget from now on. 0 pauses the assistant; there is no way to have none.</summary>
+    private static async Task<Results<Ok<AssistantBudgetDto>, ValidationProblem>> SetBudget(
+        [FromBody] SaveAssistantBudgetRequest body, ClaimsPrincipal p, AssistantUsageService usage, PortalActionLog log, CancellationToken ct)
+    {
+        if (body.MonthlyTokens is not (>= 0 and <= AssistantUsageService.MaxMonthlyTokens))
+        {
+            return TypedResults.ValidationProblem(new Dictionary<string, string[]> { ["monthlyTokens"] = [$"0-{AssistantUsageService.MaxMonthlyTokens} tokens"] });
+        }
+        PortalUser user = PortalUserClaims.Of(p);
+        AssistantBudget budget = await usage.SetBudgetAsync(body.MonthlyTokens.Value, user.Name, ct);
+        await log.RecordAsync(user, "assistant.budget.saved", "assistant-budget", "month", new JsonObject { ["monthlyTokens"] = budget.MonthlyTokens }, ct);
+        return TypedResults.Ok(AssistantBudgetDto.From(budget));
     }
 
     /// <summary>Rates one answer up or down, with the question, the answer's text and an optional comment.</summary>

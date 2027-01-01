@@ -28,10 +28,13 @@ FBMCPC_TEST_POSTGRES="Host=localhost;Username=postgres;Password=postgres" \
   dotnet test fbmcp-c.slnx -c Release --no-build
 ```
 
-Run the API locally (configured via `src/Fbmcp.Api/appsettings.json`, `appsettings.Local.json`, or environment variables):
+Run the API locally (configured via `src/Fbmcp.Api/appsettings.json`, `appsettings.Local.json`, or environment variables). It needs its certificate, made by `scripts/service-certificates.sh` in `fbmcp-docker`:
 
 ```bash
-dotnet run --project src/Fbmcp.Api
+# ACTIVITY_SEAL_KEY: 32 characters or more, the same at every start. With another one, the record of staff actions counts as changed.
+# After each update: the tables and row rules, as the owner of the database. The accounts fbmcpc_app and fbmcpc_worker must exist.
+ConnectionStrings__Migrations="Host=localhost;Database=fbmcpc;Username=postgres;Password=postgres" dotnet run --project src/Fbmcp.Api -- migrate
+Service__Certificates=/path/to/certificates/fbmcp-c Activity__SealKey="$ACTIVITY_SEAL_KEY" dotnet run --project src/Fbmcp.Api
 ```
 
 Update committed OpenAPI snapshots in `docs/api/` when HTTP contracts change:

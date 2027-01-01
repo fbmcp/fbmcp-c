@@ -14,14 +14,9 @@ internal sealed class DatabaseHealthCheck(FbmcpDbContext db) : IHealthCheck
     {
         try
         {
-            if (!await db.Database.CanConnectAsync(cancellationToken))
-            {
-                return HealthCheckResult.Unhealthy("the database cannot be reached");
-            }
-            IEnumerable<string> pending = await db.Database.GetPendingMigrationsAsync(cancellationToken);
-            return pending.Any()
-                ? HealthCheckResult.Unhealthy("migrations are not applied: " + string.Join(", ", pending))
-                : HealthCheckResult.Healthy();
+            return await db.Database.CanConnectAsync(cancellationToken)
+                ? HealthCheckResult.Healthy()
+                : HealthCheckResult.Unhealthy("the database cannot be reached");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

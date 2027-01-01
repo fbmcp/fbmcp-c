@@ -9,6 +9,7 @@ using Fbmcp.Api.Core.Portal;
 using Fbmcp.Api.Core.ReportDocuments;
 using Fbmcp.Api.Core;
 using Fbmcp.Api.Hosting;
+using Fbmcp.Auth.Database;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Options;
@@ -16,7 +17,7 @@ using Microsoft.Extensions.Options;
 namespace Fbmcp.Api.Operator;
 
 /// <summary>
-/// The schedules of the automatic reports: read by all, changed by operators and
+/// The schedules of the automatic reports: read by all, changed by
 /// admins. The reports themselves are report documents.
 /// </summary>
 internal static class ReportScheduleEndpoints
@@ -24,9 +25,9 @@ internal static class ReportScheduleEndpoints
     public static void Map(RouteGroupBuilder api)
     {
         RouteGroupBuilder g = api.MapGroup("/report-schedules").WithTags("Report schedules");
-        g.MapGet("", List).WithName("listReportSchedules").RequireAuthorization(Policies.Viewer);
-        g.MapPut("", Save).WithName("storeReportSchedule").RequireAuthorization(Policies.Operator);
-        g.MapPost("/produce", Produce).WithName("produceReport").RequireAuthorization(Policies.Operator);
+        g.MapGet("", List).WithName("listReportSchedules");
+        g.MapPut("", Save).WithName("storeReportSchedule");
+        g.MapPost("/produce", Produce).WithName("produceReport").WorksAcrossUsers();
     }
 
     private static async Task<Ok<IReadOnlyList<ReportScheduleDto>>> List(

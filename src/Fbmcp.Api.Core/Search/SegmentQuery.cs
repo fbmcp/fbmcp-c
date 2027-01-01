@@ -340,6 +340,7 @@ internal sealed class SegmentQuery(
                 keyset = $" AND (s.ts_max, s.seg_id) < (${cmd.Parameters.Count - 1}, ${cmd.Parameters.Count})";
             }
 #pragma warning disable CA2100 // Built from constants, dates and numbered parameters only.
+            // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli -- constants and numbered parameters only
             cmd.CommandText = $"SELECT {Columns}{(data ? ", s.data" : "")} FROM row_segments s WHERE {where} AND s.timed_rows > 0{keyset} ORDER BY s.ts_max DESC, s.seg_id DESC LIMIT {limit - list.Count}";
 #pragma warning restore CA2100
             await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
@@ -360,6 +361,7 @@ internal sealed class SegmentQuery(
             await using var cmd = new NpgsqlCommand { Connection = conn };
             string where = f.Where(cmd) + WindowClause(w);
 #pragma warning disable CA2100
+            // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli -- constants and numbered parameters only
             cmd.CommandText = $"SELECT {Columns}, s.data FROM row_segments s WHERE {where} AND s.timed_rows < s.row_count ORDER BY s.seg_id DESC";
 #pragma warning restore CA2100
             await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(ct);
@@ -428,6 +430,7 @@ internal sealed class SegmentQuery(
                 where += $" AND s.ts_max < ${cmd.Parameters.Count}";
             }
 #pragma warning disable CA2100
+            // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli -- constants and numbered parameters only
             cmd.CommandText = $"SELECT COALESCE(sum(s.{column}), 0)::bigint FROM row_segments s WHERE {where}";
 #pragma warning restore CA2100
             total += (long)(await cmd.ExecuteScalarAsync(ct))!;
@@ -501,6 +504,7 @@ internal sealed class SegmentQuery(
                 await using var cmd = new NpgsqlCommand { Connection = conn };
                 string where = f.Where(cmd) + WindowClause(w) + (extra is null ? "" : " AND " + extra);
 #pragma warning disable CA2100
+                // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli -- constants and numbered parameters only
                 cmd.CommandText = $"SELECT {Columns}, s.data FROM row_segments s WHERE {where}";
 #pragma warning restore CA2100
                 await using NpgsqlDataReader r = await cmd.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, stop.Token);

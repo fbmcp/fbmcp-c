@@ -22,12 +22,12 @@
 
 ## Endpoints
 
-| Method | Path | Policy | Description |
+| Method | Path | Permission | Description |
 | --- | --- | --- | --- |
-| `GET` | `/api/v1/homes` | `Viewer` | Returns matching status per market (`home_markets`). |
-| `GET` | `/api/v1/homes/totals` | `Viewer` | Returns deduplicated home counts and cross-agency totals. |
-| `GET` | `/api/v1/homes/places` | `Viewer` | Lists known areas/places for supported cities. |
-| `GET` | `/api/v1/homes/areas` | `Viewer` | Returns per-area asking price metrics (`AreaPriceQueries`). |
-| `POST` | `/api/v1/homes/compare` | `Viewer` | Compares a subject property against comparable listings and area prices (`AskingPriceQueries`). |
-| `GET` | `/api/v1/homes/pairs` | `Operator` | Lists candidate listing pairs for human verification. |
-| `PUT` | `/api/v1/homes/pairs/answer` | `Operator` | Records an operator's match/non-match decision for a candidate pair. |
+| `GET` | `/api/v1/homes` | `data.read` | Returns matching status per market (`home_markets`). |
+| `GET` | `/api/v1/homes/totals` | `data.read` | Returns deduplicated home counts and cross-agency totals. |
+| `GET` | `/api/v1/homes/places` | `data.read` | Lists known areas/places for supported cities. |
+| `GET` | `/api/v1/homes/areas` | `data.read` | Returns per-area asking price metrics (`AreaPriceQueries`). |
+| `POST` | `/api/v1/homes/compare` | `data.read` | Compares a subject property against comparable listings and area prices (`AskingPriceQueries`). |
+| `GET` | `/api/v1/homes/pairs` | `operations.manage` | Lists candidate listing pairs for human verification. |
+| `PUT` | `/api/v1/homes/pairs/answer` | `operations.manage` | Records an operator's match/non-match decision for a candidate pair. |

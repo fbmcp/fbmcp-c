@@ -19,7 +19,7 @@ internal sealed class PartitionService(FbmcpDbContext db, SegmentCatalog catalog
     ///: one pass a day, not several while rows arrive.
     /// </summary>
     public async Task AnalyzeAsync(CancellationToken ct) =>
-        await db.Database.ExecuteSqlRawAsync("ANALYZE row_segments; ANALYZE row_rollup_1m; ANALYZE row_rollup_num_1m; ANALYZE sources", ct);
+        await db.Database.ExecuteSqlRawAsync("SELECT fbmcpc_analyze_rows()", ct);
 
     /// <summary>
     /// Deletes the segments of the days that end before <paramref name="before"/>, and the rollups of those days: whole
@@ -39,9 +39,7 @@ internal sealed class PartitionService(FbmcpDbContext db, SegmentCatalog catalog
             // The partition of rows without a time is kept.
             if (TryParsePartitionEnd(name, out DateTimeOffset end) && end <= before && end.Year > 1970)
             {
-#pragma warning disable EF1002 // The name was read from pg_class and matched the yyyyMM pattern.
-                await db.Database.ExecuteSqlRawAsync($"DROP TABLE {name}", ct);
-#pragma warning restore EF1002
+                await db.Database.ExecuteSqlAsync($"SELECT fbmcpc_drop_month({DateOnly.FromDateTime(end.UtcDateTime).AddMonths(-1)})", ct);
                 dropped.Add(name);
             }
         }

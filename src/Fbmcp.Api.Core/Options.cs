@@ -60,6 +60,12 @@ public sealed class RetentionOptions
     /// <summary>Portal usage events.</summary>
     public int UsageDays { get; set; } = 365;
 
+    /// <summary>What portal users changed.</summary>
+    public int PortalActionsDays { get; set; } = 365;
+
+    /// <summary>Questions, tokens and ratings of the AI assistant.</summary>
+    public int AssistantDays { get; set; } = 365;
+
     /// <summary>How often the maintenance job (partitions, retention) runs.</summary>
     public int IntervalHours { get; set; } = 24;
 }
@@ -161,11 +167,8 @@ public sealed class AssistOptions
 {
     public const string Section = "Assist";
 
-    /// <summary>The address inside the network, for example http://fbmcp-assist:5100.</summary>
+    /// <summary>The address inside the network, for example https://fbmcp-assist:5100.</summary>
     public string BaseUrl { get; set; } = "";
-
-    /// <summary>The secret both services share (fbmcp-assist: Internal:Secret). Not fbmcp-a's service secret.</summary>
-    public string Secret { get; set; } = "";
 
     public int TimeoutSeconds { get; set; } = 180;
 }
@@ -175,11 +178,8 @@ public sealed class MlOptions
 {
     public const string Section = "Ml";
 
-    /// <summary>The internal address inside the network, for example http://fbmcp-ml:5250.</summary>
+    /// <summary>The internal address inside the network, for example https://fbmcp-ml:5250.</summary>
     public string BaseUrl { get; set; } = "";
-
-    /// <summary>Optional shared Bearer token (fbmcp-ml: FBMCP_ML_API_TOKEN).</summary>
-    public string Secret { get; set; } = "";
 
     public int TimeoutSeconds { get; set; } = 60;
 }
@@ -203,9 +203,6 @@ public sealed class AlertsOptions
 
     /// <summary>Optional internal base URL of fbmcp-crud monitoring API for auto-incidents.</summary>
     public string IncidentsBaseUrl { get; set; } = "";
-
-    /// <summary>Optional shared Bearer or service token for fbmcp-crud auto-incident calls.</summary>
-    public string IncidentsSecret { get; set; } = "";
 
     /// <summary>Optional public portal URL used in notification deep-links.</summary>
     public string PortalBaseUrl { get; set; } = "";
@@ -244,7 +241,7 @@ public sealed class MonitoringOptions
     public bool Enabled { get; set; } = true;
 
     /// <summary>
-    /// When true (and Portal:Path is not set), operator API calls and automatic reports require fbmcp-c's license
+    /// When true, operator API calls and automatic reports require fbmcp-c's license
     /// without requiring a daph portal license.
     /// </summary>
     public bool Headless { get; set; }

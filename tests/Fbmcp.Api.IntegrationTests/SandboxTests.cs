@@ -124,8 +124,8 @@ public class SandboxTests(SandboxApiFactory api) : IClassFixture<SandboxApiFacto
     [Fact]
     public async Task Status_reports_the_engine_and_the_limits()
     {
-        using HttpClient op = As("sam", "operator");
-        JsonObject status = (await op.GetFromJsonAsync<JsonObject>("/api/v1/sandbox/status"))!;
+        using HttpClient admin = As("sam", "admin");
+        JsonObject status = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/sandbox/status"))!;
         Assert.True(status["available"]!.GetValue<bool>());
         Assert.Equal("0.0.0-fake", status["engineVersion"].S());
         Assert.Equal(4096, status["maxUploadBytes"]!.GetValue<long>());
@@ -144,8 +144,8 @@ public class SandboxTests(SandboxApiFactory api) : IClassFixture<SandboxApiFacto
         try
         {
             Dictionary<string, int> before = await api.WithDb(CountRows);
-            using HttpClient op = As("ola", "operator");
-            using HttpResponseMessage res = await op.PostAsync("/api/v1/sandbox/run",
+            using HttpClient admin = As("ola", "admin");
+            using HttpResponseMessage res = await admin.PostAsync("/api/v1/sandbox/run",
                 Paste("wf-paste", $"first\n{Marker}\nthird\n", machineName: "TERM-42", fileName: "../../etc/odd name.log"));
             Assert.Equal(HttpStatusCode.OK, res.StatusCode);
             JsonObject body = (await res.Content.ReadFromJsonAsync<JsonObject>())!;
@@ -191,11 +191,11 @@ public class SandboxTests(SandboxApiFactory api) : IClassFixture<SandboxApiFacto
     public async Task No_log_line_holds_the_input_or_its_name()
     {
         const string Marker = "LOGGED-SECRET-91c2";
-        using HttpClient op = As("lou", "operator");
-        Assert.Equal(HttpStatusCode.OK, (await op.PostAsync("/api/v1/sandbox/run",
+        using HttpClient admin = As("lou", "admin");
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/v1/sandbox/run",
             Paste("wf-log", Marker + "\n", fileName: "zz-hidden-name.log"))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await op.PostAsync("/api/v1/sandbox/run", Paste("crash", Marker))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await op.PostAsync("/api/v1/sandbox/run",
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/v1/sandbox/run", Paste("crash", Marker))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/v1/sandbox/run",
             Upload("crash", Encoding.UTF8.GetBytes(Marker), "zz-hidden-name.zip"))).StatusCode);
         Assert.NotEmpty(api.Logs);
         Assert.DoesNotContain(api.Logs, l => l.Contains(Marker, StringComparison.Ordinal));
@@ -205,8 +205,8 @@ public class SandboxTests(SandboxApiFactory api) : IClassFixture<SandboxApiFacto
     [Fact]
     public async Task An_upload_keeps_its_name_for_the_terminal()
     {
-        using HttpClient op = As("uma", "operator");
-        using HttpResponseMessage res = await op.PostAsync("/api/v1/sandbox/run", Upload("wf-up", "a\nb\n"u8.ToArray(), "TERM-9_logs.txt"));
+        using HttpClient admin = As("uma", "admin");
+        using HttpResponseMessage res = await admin.PostAsync("/api/v1/sandbox/run", Upload("wf-up", "a\nb\n"u8.ToArray(), "TERM-9_logs.txt"));
         Assert.Equal(HttpStatusCode.OK, res.StatusCode);
         JsonObject body = (await res.Content.ReadFromJsonAsync<JsonObject>())!;
         Assert.Equal("T-TERM-9_logs.txt", body["run"]!["terminals"]![0]!["terminal"].S());
@@ -217,18 +217,18 @@ public class SandboxTests(SandboxApiFactory api) : IClassFixture<SandboxApiFacto
     [Fact]
     public async Task Bad_requests_are_refused_before_anything_runs()
     {
-        using HttpClient op = As("bea", "operator");
+        using HttpClient admin = As("bea", "admin");
         var notJson = new MultipartFormDataContent { { new StringContent("not json"), "config" }, { new StringContent("x"), "text" } };
-        Assert.Equal(HttpStatusCode.BadRequest, (await op.PostAsync("/api/v1/sandbox/run", notJson)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync("/api/v1/sandbox/run", notJson)).StatusCode);
         var noInput = new MultipartFormDataContent { { new StringContent("{}"), "config" } };
-        Assert.Equal(HttpStatusCode.BadRequest, (await op.PostAsync("/api/v1/sandbox/run", noInput)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync("/api/v1/sandbox/run", noInput)).StatusCode);
         MultipartFormDataContent both = Upload("wf", "a"u8.ToArray(), "a.log");
         both.Add(new StringContent("b"), "text");
-        Assert.Equal(HttpStatusCode.BadRequest, (await op.PostAsync("/api/v1/sandbox/run", both)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PostAsync("/api/v1/sandbox/run", both)).StatusCode);
 
-        using HttpResponseMessage big = await op.PostAsync("/api/v1/sandbox/run", Upload("wf-big", new byte[5000], "big.log"));
+        using HttpResponseMessage big = await admin.PostAsync("/api/v1/sandbox/run", Upload("wf-big", new byte[5000], "big.log"));
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, big.StatusCode);
-        using HttpResponseMessage bigPaste = await op.PostAsync("/api/v1/sandbox/run", Paste("wf-big", new string('x', 5000)));
+        using HttpResponseMessage bigPaste = await admin.PostAsync("/api/v1/sandbox/run", Paste("wf-big", new string('x', 5000)));
         Assert.Equal(HttpStatusCode.RequestEntityTooLarge, bigPaste.StatusCode);
         Assert.Empty(Directory.EnumerateFileSystemEntries(api.SandboxRoot));
     }
@@ -236,27 +236,27 @@ public class SandboxTests(SandboxApiFactory api) : IClassFixture<SandboxApiFacto
     [Fact]
     public async Task Each_user_gets_a_few_runs_a_minute()
     {
-        using HttpClient op = As("rae", "operator");
+        using HttpClient admin = As("rae", "admin");
         for (int i = 0; i < 3; i++)
         {
-            Assert.Equal(HttpStatusCode.OK, (await op.PostAsync("/api/v1/sandbox/run", Paste("wf-rate", "a"))).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await admin.PostAsync("/api/v1/sandbox/run", Paste("wf-rate", "a"))).StatusCode);
         }
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await op.PostAsync("/api/v1/sandbox/run", Paste("wf-rate", "a"))).StatusCode);
-        using HttpClient other = As("roy", "operator");
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await admin.PostAsync("/api/v1/sandbox/run", Paste("wf-rate", "a"))).StatusCode);
+        using HttpClient other = As("roy", "admin");
         Assert.Equal(HttpStatusCode.OK, (await other.PostAsync("/api/v1/sandbox/run", Paste("wf-rate", "a"))).StatusCode);
     }
 
     [Fact]
     public async Task Engine_failures_say_what_stopped_the_run()
     {
-        using HttpClient op = As("fay", "operator");
-        using HttpResponseMessage crash = await op.PostAsync("/api/v1/sandbox/run", Paste("crash", "a"));
+        using HttpClient admin = As("fay", "admin");
+        using HttpResponseMessage crash = await admin.PostAsync("/api/v1/sandbox/run", Paste("crash", "a"));
         Assert.Equal(HttpStatusCode.OK, crash.StatusCode);
         JsonObject body = (await crash.Content.ReadFromJsonAsync<JsonObject>())!;
         Assert.Equal("failed", body["status"].S());
         Assert.Equal("something broke", body["message"].S());
 
-        using HttpResponseMessage license = await op.PostAsync("/api/v1/sandbox/run", Paste("license", "a"));
+        using HttpResponseMessage license = await admin.PostAsync("/api/v1/sandbox/run", Paste("license", "a"));
         Assert.Equal(HttpStatusCode.ServiceUnavailable, license.StatusCode);
         Assert.Empty(Directory.EnumerateFileSystemEntries(api.SandboxRoot));
     }
@@ -267,12 +267,12 @@ public class SandboxOffTests(ApiFactory api) : IClassFixture<ApiFactory>
     [Fact]
     public async Task A_server_without_the_sandbox_says_why()
     {
-        using HttpClient op = api.PortalClient("operator");
-        JsonObject status = (await op.GetFromJsonAsync<JsonObject>("/api/v1/sandbox/status"))!;
+        using HttpClient admin = api.PortalClient("admin");
+        JsonObject status = (await admin.GetFromJsonAsync<JsonObject>("/api/v1/sandbox/status"))!;
         Assert.False(status["available"]!.GetValue<bool>());
         Assert.Contains("turned off", status["reason"].S(), StringComparison.Ordinal);
         var form = new MultipartFormDataContent { { new StringContent("{}"), "config" }, { new StringContent("a"), "text" } };
-        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await op.PostAsync("/api/v1/sandbox/run", form)).StatusCode);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await admin.PostAsync("/api/v1/sandbox/run", form)).StatusCode);
     }
 }
 

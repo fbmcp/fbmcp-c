@@ -101,7 +101,7 @@ public abstract class HomesBase(HomesApi api) : IClassFixture<HomesApi>
             ["subject"] = new JsonObject { ["field"] = "listing_id", ["label"] = "Listing" },
             ["dashboard"] = new JsonObject { ["preset"] = "real-estate", ["role"] = "listings", ["currency"] = currency },
         };
-        using HttpClient portal = Api.PortalClient("operator");
+        using HttpClient portal = Api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{id}/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
         using HttpResponseMessage r = await portal.SendAsync(req);
@@ -149,7 +149,7 @@ public abstract class HomesBase(HomesApi api) : IClassFixture<HomesApi>
             using HttpClient first = await Api.IngestClient("agent-" + workflow, workflow);
             _tokens[workflow] = token = first.DefaultRequestHeaders.Authorization!.Parameter!;
         }
-        HttpClient c = Api.CreateClient();
+        HttpClient c = Api.Outside();
         c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return c;
     }

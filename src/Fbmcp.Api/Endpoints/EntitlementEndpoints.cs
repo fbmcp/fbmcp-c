@@ -44,7 +44,6 @@ internal static class EntitlementEndpoints
             }
         })
         .WithName("getEntitlements")
-        .RequireAuthorization(Policies.Operator)
         .ExcludeFromDescription();
     }
 }

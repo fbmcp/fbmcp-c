@@ -26,7 +26,6 @@ public sealed class AssistedApiFactory : ApiFactory
     {
         base.ConfigureWebHost(builder);
         builder.UseSetting("Assist:BaseUrl", "http://assist.test");
-        builder.UseSetting("Assist:Secret", "test-only");
         builder.ConfigureServices(s => s.AddHttpClient<ReportSummaryClient>().ConfigurePrimaryHttpMessageHandler(() => new Handler(Assist)));
     }
 
@@ -41,7 +40,6 @@ public sealed class AssistedApiFactory : ApiFactory
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal("http://assist.test/internal/v1/report-summary", request.RequestUri!.ToString());
-            Assert.Equal(["test-only"], request.Headers.GetValues(ReportSummaryClient.SecretHeader));
             Assert.Null(request.Headers.Authorization);
             var body = (await request.Content!.ReadFromJsonAsync<JsonObject>(cancellationToken))!;
             assist.Asked.Add(body);
@@ -71,10 +69,10 @@ public class AutoReportTests(AssistedApiFactory api) : IClassFixture<AssistedApi
         JsonObject config = Helpers.Workflow(workflow);
         config["dataset"] = dataset;
         if (rules is not null) config["rules"] = JsonNode.Parse(rules);
-        using HttpClient op = api.PortalClient("operator");
+        using HttpClient admin = api.PortalClient("admin");
         using var req = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/workflows/{workflow}/config") { Content = JsonContent.Create(new { config }) };
         req.Headers.IfNoneMatch.Add(EntityTagHeaderValue.Any);
-        using HttpResponseMessage r = await op.SendAsync(req);
+        using HttpResponseMessage r = await admin.SendAsync(req);
         Assert.True(r.StatusCode == HttpStatusCode.OK, await r.Content.ReadAsStringAsync());
     }
 
@@ -367,9 +365,10 @@ public class AutoReportTests(AssistedApiFactory api) : IClassFixture<AssistedApi
     }
 
     [Fact]
-    public async Task Operators_change_schedules_make_reports_and_delete_them_and_viewers_do_not()
+    public async Task Admins_change_schedules_and_operators_make_reports_and_delete_them()
     {
         string title = await Monitoring();
+        using HttpClient admin = api.PortalClient("admin");
         using HttpClient op = api.PortalClient("operator");
         using HttpClient viewer = api.PortalClient("viewer");
         object Body(bool enabled, bool useAi, string cadence = "weekly") => new { preset = "monitoring", workspace = title, cadence, enabled, useAi };
@@ -377,9 +376,10 @@ public class AutoReportTests(AssistedApiFactory api) : IClassFixture<AssistedApi
         Assert.Equal(["daily:False:True", "weekly:True:True", "monthly:False:True"], mine.Select(s => $"{s["cadence"].S()}:{s["enabled"]!.GetValue<bool>()}:{s["useAi"]!.GetValue<bool>()}"));
 
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.PutAsJsonAsync("/api/v1/report-schedules", Body(false, false))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await op.PutAsJsonAsync("/api/v1/report-schedules", Body(false, false))).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await op.PutAsJsonAsync("/api/v1/report-schedules", Body(true, true, "hourly"))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await op.PutAsJsonAsync("/api/v1/report-schedules", new { preset = "monitoring", workspace = "nowhere", cadence = "weekly", enabled = true, useAi = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await op.PutAsJsonAsync("/api/v1/report-schedules", Body(false, false))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/report-schedules", Body(false, false))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.PutAsJsonAsync("/api/v1/report-schedules", Body(true, true, "hourly"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await admin.PutAsJsonAsync("/api/v1/report-schedules", new { preset = "monitoring", workspace = "nowhere", cadence = "weekly", enabled = true, useAi = true })).StatusCode);
         await Round();
         Assert.Empty(await Reports(title));
 
@@ -394,7 +394,7 @@ public class AutoReportTests(AssistedApiFactory api) : IClassFixture<AssistedApi
         Assert.Equal(HttpStatusCode.OK, (await op.PostAsJsonAsync("/api/v1/report-schedules/produce", Make("2026-11-02"))).StatusCode);
         Assert.Equal(first["id"].S(), Assert.Single(await Reports(title))["id"].S());
 
-        Assert.Equal(HttpStatusCode.OK, (await op.PutAsJsonAsync("/api/v1/report-schedules", Body(true, false))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.PutAsJsonAsync("/api/v1/report-schedules", Body(true, false))).StatusCode);
         await Round();
         JsonObject newest = (await Reports(title)).Single(r => r["id"].S() != first["id"].S());
         Assert.Equal(HttpStatusCode.Forbidden, (await viewer.DeleteAsync($"/api/v1/report-documents/{newest["id"].S()}")).StatusCode);

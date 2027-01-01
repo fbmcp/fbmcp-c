@@ -39,6 +39,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Fbmcp.Api.Data/Fbmcp.Api.Data.csproj" />
+    <ProjectReference Include="$(FbmcpARoot)/src/Fbmcp.Auth.Database/Fbmcp.Auth.Database.csproj" />
     <ProjectReference Include="../Fbmcp.Api.Integrity.Generators/Fbmcp.Api.Integrity.Generators.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />

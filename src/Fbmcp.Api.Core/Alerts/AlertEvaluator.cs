@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Fbmcp.Api.Core.Configs;
+using Fbmcp.Api.Core.Ingest;
 using Fbmcp.Api.Core.Search;
 using Fbmcp.Api.Core.Settings;
 using Fbmcp.Api.Data;
@@ -134,8 +135,9 @@ internal sealed partial class AlertEvaluator(
         // 4. Agent offline alerts (dead-man's-switch)
         double agentStaleMin = defaults["agentStaleMinutes"];
         DateTimeOffset staleCutoff = now.AddMinutes(-agentStaleMin);
+        // The agent of the uploads in the portal runs only while there is one.
         List<Agent> offlineAgents = await db.Agents.AsNoTracking()
-            .Where(a => !a.Disabled && (a.LastSeenAt == null || a.LastSeenAt < staleCutoff))
+            .Where(a => !a.Disabled && a.Id != PortalIngestService.SystemAgentId && (a.LastSeenAt == null || a.LastSeenAt < staleCutoff))
             .ToListAsync(ct);
         string defaultWorkspace = workflowMeta.Values.FirstOrDefault(m => m.Preset == "monitoring")?.Workspace ?? "monitoring";
         foreach (Agent ag in offlineAgents)
